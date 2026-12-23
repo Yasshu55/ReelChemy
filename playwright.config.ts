@@ -1,34 +1,49 @@
-import { existsSync } from "node:fs";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import { defineConfig } from "@playwright/test";
+import { fakeAuthSettings } from "./apps/web/tests/fixtures.ts";
+import live from "./playwright.live.config.ts";
+import { STAND_IN } from "./tests/fixtures/offline-fetch.mjs";
 
-// The live test. It uses the Neon test branch, the R2 test bucket and paid
-// speech credit, so run it only when needed. playwright.offline.config.ts runs
-// the same test for free.
-const envFile = path.join(import.meta.dirname, ".env.local");
-if (existsSync(envFile)) process.loadEnvFile(envFile);
+// Runs every browser test against stand-ins, for free. No request leaves this
+// machine, and nothing in .env.local is used:
+//   pnpm exec playwright test
+if (process.env.E2E_OFFLINE !== "1") {
+  // Playwright's worker processes load this file again and keep these values.
+  Object.assign(process.env, {
+    ...fakeAuthSettings(),
+    E2E_OFFLINE: "1",
+    APP_ORIGIN: "http://localhost:3000",
+    DATABASE_URL: "postgresql://app:pw@db.offline.example/app",
+    R2_ACCOUNT_ID: "a".repeat(32),
+    R2_ACCESS_KEY_ID: "b".repeat(32),
+    R2_SECRET_ACCESS_KEY: "c".repeat(64),
+    R2_BUCKET: "reelchemy-offline",
+    DEEPGRAM_API_KEY: "offline-deepgram-key",
+    SARVAM_API_KEY: "offline-sarvam-key-0",
+    NEXT_TELEMETRY_DISABLED: "1",
+  });
+}
+const preload = pathToFileURL(
+  path.join(import.meta.dirname, "tests/fixtures/offline-fetch.mjs"),
+).href;
 
 export default defineConfig({
-  testDir: "tests",
-  testMatch: "*.live.spec.ts",
-  // Never pay twice for one run.
-  retries: 0,
-  workers: 1,
-  timeout: 12 * 60_000,
-  reporter: "list",
-  // Traces and videos would hold signed URLs and session cookies.
-  use: {
-    baseURL: "http://localhost:3000",
-    // The installed Chrome, with an empty profile. Playwright's own Chromium
-    // cannot play H.264.
-    channel: "chrome",
-    trace: "off",
-    video: "off",
-  },
-  webServer: {
-    command: "node scripts/dev.mjs",
-    url: "http://localhost:3000/login",
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
+  // Not defineConfig(live, ...), which would also start the live server.
+  ...live,
+  testMatch: "*.spec.ts",
+  webServer: [
+    {
+      command: "node tests/fixtures/stand-in.mjs",
+      url: `${STAND_IN}/health`,
+      reuseExistingServer: false,
+    },
+    {
+      command: "node scripts/dev.mjs",
+      url: "http://localhost:3000/login",
+      reuseExistingServer: false,
+      timeout: 120_000,
+      env: { NODE_OPTIONS: `--import=${preload}` },
+    },
+  ],
 });

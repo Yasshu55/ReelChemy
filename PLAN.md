@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 2.5. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 2.6. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -210,7 +210,17 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Fixed a bug from 2.1: decodeWav read the file header as sound when given a Node Buffer, as the export worker will do. Browsers were not affected.
   - For 2.5: the Player needs a shared audio tag for the soundtrack and each of up to 12 sounds, so numberOfSharedAudioTags must be at least 13.
   - Schema/env changes: none.
-- [ ] **2.5 Player.** Create W/app/editor/[id]/{page,Studio,Preview}.tsx. DoD — `pnpm exec playwright test tests/player.spec.ts` checks cold and warm playback, repeated seeks within one settled frame, token/URL renewal at same playhead and stale audio URL cleanup.
+- [x] **2.5 Player.** Create W/app/editor/[id]/{page,Studio,Preview}.tsx. DoD — `pnpm exec playwright test tests/player.spec.ts` checks cold and warm playback, repeated seeks within one settled frame, token/URL renewal at same playhead and stale audio URL cleanup.
+  - Status: the DoD tests pass offline in Chrome, twice in a row. They read the frame number from the pixels. Not tried yet: real R2, a real phone clip, other browsers, and listening to the result.
+  - Files: those named above, plus usePlayer.ts beside them, W/lib/{project-client,playhead}.ts, W/app/dashboard/ProjectStatus.tsx (Edit link), apps/web/tests/studio.test.ts, R/TalkingHeadComp.tsx, packages/remotion/tests/composition.test.ts, tests/{player,ingest.live}.spec.ts, tests/fixtures/{browser,project}.ts, tests/fixtures/numbered.mjs, playwright{,.live}.config.ts, docs/local.md.
+  - Browser tests now run offline and for free by default: `pnpm exec playwright test`. The paid live run needs `-c playwright.live.config.ts`. playwright.offline.config.ts is gone.
+  - For later browser tests: seedProject in tests/fixtures/project.ts makes a ready project with a numbered clip, and shownFrame reads the picture. 4.4 can reuse them instead of a new markers.mjs.
+  - The editor page itself holds no project data and does not check the session. Studio reads everything through the API, which can renew a session without leaving the page.
+  - Media links are renewed five minutes before they end, and once after a media error. The playhead stays.
+  - The Player corrects picture or sound once either drifts 0.15 s. With Remotion's 0.45 s the sound sat up to 0.2 s off, and with 0.1 s playback once stalled for four seconds. In both final runs the picture was typically within 1 frame of the playhead and the sound within 1.5 to 4.
+  - When the cuts change, movePlayhead keeps the same picture on screen. 2.7 is its first real use, and must also check that the old soundtrack is released then.
+  - Remotion prints a note about its license in the console. It is free for individuals and small companies. The owner should confirm that this applies before launch.
+  - Schema/env changes: none.
 - [ ] **2.6 Version store.** Create W/db/{versions.ts,migrations/0003_versions.sql} and A/projects/[id]/edl/{manual,undo,redo}/route.ts. DoD — `pnpm exec vitest run tests/history.live.test.ts` proves atomic append, duplicate request replay, stale 409, owner isolation, multi-undo/redo and branch invalidation.
 - [ ] **2.7 Manual controls.** Create W/app/editor/[id]/{Transcript,Controls,History}.tsx and edit Studio.tsx. DoD — `pnpm exec playwright test tests/manual.spec.ts` changes text, filler, emphasis, segment, preset, colors and threshold, reloads, restores through history and resolves a stale edit with one canonical EDL.
 

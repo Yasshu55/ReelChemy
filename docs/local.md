@@ -108,13 +108,15 @@ The same browser test runs in two ways. Both need Google Chrome, FFmpeg, free po
 Offline, with stand-ins for Neon, R2, Deepgram and Sarvam. It is free, ignores `.env.local` and contacts nobody:
 
 ```powershell
-pnpm exec playwright test -c playwright.offline.config.ts
+pnpm exec playwright test
 ```
+
+This runs all browser tests. The editor's tests make their own clip, so they need only Chrome and FFmpeg. To run one file, add its path, such as `tests/player.spec.ts`.
 
 Live, with the real services. **This uses paid speech credit** for two transcriptions of the clip, about 6 R2 writes and 15 R2 reads, and some Neon compute. Run it once, with the account owner's agreement, after a change that the offline run cannot prove:
 
 ```powershell
-pnpm exec playwright test tests/ingest.live.spec.ts
+pnpm exec playwright test -c playwright.live.config.ts
 ```
 
 To repeat only one provider, add `-g "sarvam turns"` or `-g "deepgram turns"`.

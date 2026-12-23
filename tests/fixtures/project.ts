@@ -1,0 +1,121 @@
+// A ready project in the stand-ins, without uploading or transcribing.
+import { randomUUID } from "node:crypto";
+import type { BrowserContext, Page } from "@playwright/test";
+import { eq } from "../../apps/web/tests/drizzle.ts";
+import type { Db } from "../../apps/web/src/db/client.ts";
+import { edlVersions, projects, users } from "../../apps/web/src/db/schema.ts";
+import type { WebEnv } from "../../apps/web/src/lib/env.ts";
+import { mediaKeys, RETENTION_MS } from "../../apps/web/src/lib/ingest.ts";
+import { presign } from "../../apps/web/src/lib/r2.ts";
+import { createSession } from "../../apps/web/src/lib/refresh.ts";
+import {
+  applyPatch,
+  compileInitialEdl,
+  type EdlOperation,
+
+} from "../../packages/edl/src/index.ts";
+import { makeNumberedMedia, readFrameNumber } from "./numbered.mjs";
+
+const SECONDS = 12;
+/** Two long pauses and one "um". Together they give three cuts. */
+export const silences = [
+  { startMs: 3_000, endMs: 4_500 },
+  { startMs: 7_000, endMs: 8_100 },
+];
+const isSilent = (ms: number) =>
+  silences.some(({ startMs, endMs }) => ms < endMs && ms + 400 > startMs);
+/** A word every half second, except in the pauses. */
+export const words = Array.from({ length: SECONDS * 2 }, (_, i) => i * 500)
+  .filter((startMs) => !isSilent(startMs))
+  .map((startMs, i) => ({
+    id: `w_${String(i + 1).padStart(4, "0")}`,
+    text: startMs === 1_500 ? "um" : `word${i + 1}`,
+    startMs,
+    endMs: startMs + 400,
+    confidence: 0.9,
+    isFiller: startMs === 1_500,
+    timing: "measured" as const,
+  }));
+
+let media: ReturnType<typeof makeNumberedMedia> | undefined;
+
+export async function seedProject(
+  { env, db }: { env: WebEnv; db: Db },
+  { operations = [] as EdlOperation[], expiresInMs = RETENTION_MS } = {},
+) {
+  media ??= makeNumberedMedia(SECONDS);
+  const { durationMs, master, audio } = await media;
+  const [userId, id, jobId, versionId] = [1, 2, 3, 4].map(() => randomUUID()) as [
+    string, string, string, string,
+  ];
+  const keys = mediaKeys(id, jobId);
+  for (const [key, body, type] of [
+    [keys.playbackKey, master, "video/mp4"],
+    [keys.audioKey, audio, "audio/wav"],
+  ] as const) {
+    const url = await presign(env, { method: "PUT", key, expiresInSeconds: 60 });
+    await fetch(url, { method: "PUT", headers: { "content-type": type }, body });
+  }
+  const analysis = { sourceDurationMs: durationMs, silences };
+  let edl = compileInitialEdl(words, analysis);
+  if (operations.length > 0) {
+    const patched = applyPatch(edl, { summary: "seed", operations }, analysis, "seed");
+    if (!patched.ok) throw new Error(patched.error.message);
+    edl = patched.edl;
+  }
+  await db.insert(users).values({ id: userId, email: `${userId}@e2e.test` });
+  await db.insert(projects).values({
+    id,
+    userId,
+    title: "Numbered clip",
+    status: "ready",
+    rawVideoKey: `raw/${userId}/${id}.mp4`,
+    expectedBytes: 1,
+    rawDurationMs: durationMs,
+    ...keys,
+    mediaExpiresAt: new Date(Date.now() + expiresInMs),
+    ingestJobId: jobId,
+    silencesJson: silences,
+  });
+  await db.insert(edlVersions).values({
+    id: versionId,
+    projectId: id,
+    versionNumber: 1,
+    requestId: jobId,
+    source: "initial_auto",
+    edlJson: edl,
+  });
+  await db.update(projects).set({ currentEdlVersionId: versionId }).where(eq(projects.id, id));
+  return { id, userId, versionId, edl, analysis };
+}
+
+/** A whole session, including the cookie that renews it. */
+export async function startSession(
+  context: BrowserContext,
+  { env, db }: { env: WebEnv; db: Db },
+  userId: string,
+): Promise<void> {
+  const cookies = await createSession({ env, db }, userId);
+  await context.addCookies(
+    cookies.map((cookie) => {
+      const [pair = "", ...attributes] = cookie.split("; ");
+      const at = pair.indexOf("=");
+      const path = attributes.find((a) => a.startsWith("Path="))?.slice(5) ?? "/";
+      const { hostname: domain } = new URL(env.APP_ORIGIN);
+      return { name: pair.slice(0, at), value: pair.slice(at + 1), domain, path, httpOnly: true, sameSite: "Lax" as const };
+    }),
+  );
+}
+
+/** The source frame the preview shows, read from its pixels. */
+export async function shownFrame(page: Page): Promise<number> {
+  const box = await page.locator(".__remotion-player").boundingBox();
+  if (!box) throw new Error("no player on the page");
+  const width = Math.floor(box.width);
+  // Above the captions and below the titles.
+  const png = await page.screenshot({
+    clip: { x: Math.ceil(box.x), y: Math.round(box.y + box.height * 0.32), width, height: 4 },
+  });
+  return readFrameNumber(png, width);
+}
+

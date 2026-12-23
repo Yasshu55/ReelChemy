@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import {
@@ -50,7 +51,18 @@ export function ProjectStatus({
   }
 
   if (status === "ready") {
-    return <span className="text-sm text-green-300">Ready</span>;
+    return (
+      <span className="flex items-center gap-3 text-sm">
+        <span className="text-green-300">Ready</span>
+        <Link
+          href={`/editor/${projectId}`}
+          aria-label={`Edit: ${title}`}
+          className="shrink-0 rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-900"
+        >
+          Edit
+        </Link>
+      </span>
+    );
   }
   if (status === "ingesting") {
     return (

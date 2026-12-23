@@ -1,0 +1,188 @@
+"use client";
+
+import type { EdlV1 } from "@reelchemy/edl";
+import {
+  buildAudioTrack,
+  getVideoMetadata,
+  TalkingHeadComp,
+} from "@reelchemy/remotion";
+import { Player, type PlayerRef } from "@remotion/player";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { formatFrame, movePlayhead } from "@/lib/playhead";
+import { usePlayerFrame, usePlayerState } from "./usePlayer";
+
+/** The soundtrack, plus at most 12 sound effects. */
+const AUDIO_TAGS = 13;
+
+interface PreviewProps {
+  edl: EdlV1;
+  masterUrl: string;
+  audioUrl: string;
+  player: PlayerRef | null;
+  setPlayer: (player: PlayerRef | null) => void;
+  /** Called when the stored video or sound cannot be read. */
+  onMediaError: () => void;
+}
+
+/** The sound from ingest. Read once, because new URLs give the same file. */
+function useSourceAudio(audioUrl: string, onError: () => void) {
+  const [source, setSource] = useState<Uint8Array | null>(null);
+  useEffect(() => {
+    if (source) return;
+    const abort = new AbortController();
+    const load = async () => {
+      const response = await fetch(audioUrl, { signal: abort.signal });
+      if (!response.ok) throw new Error("sound not available");
+      setSource(new Uint8Array(await response.arrayBuffer()));
+    };
+    load().catch(() => {
+      if (!abort.signal.aborted) onError();
+    });
+    return () => abort.abort();
+  }, [audioUrl, source, onError]);
+  return source;
+}
+
+/**
+ * The edit to draw, always together with the soundtrack for its cuts. Only a
+ * change of the cuts builds a new soundtrack.
+ */
+function usePlayable(edl: EdlV1, source: Uint8Array | null) {
+  const cuts = useMemo(() => JSON.stringify(edl.keepSegments), [edl]);
+  const [track, setTrack] = useState<{ cuts: string; edl: EdlV1; url: string } | null>(null);
+  const latest = useRef(edl);
+  latest.current = edl;
+
+  // Before painting, so no frame ever shows new cuts with the old sound.
+  useLayoutEffect(() => {
+    if (!source) return;
+    const { current } = latest;
+    const wav = buildAudioTrack(source, current.keepSegments);
+    const url = URL.createObjectURL(new Blob([wav], { type: "audio/wav" }));
+    setTrack({ cuts, edl: current, url });
+  }, [cuts, source]);
+  // Runs once the next track is in use, or when the editor closes.
+  useEffect(() => () => {
+    if (track) URL.revokeObjectURL(track.url);
+  }, [track]);
+
+  if (!track) return null;
+  return { edl: track.cuts === cuts ? edl : track.edl, soundUrl: track.url };
+}
+
+export function Preview(props: PreviewProps) {
+  const { edl, masterUrl, audioUrl, player, setPlayer, onMediaError } = props;
+  const source = useSourceAudio(audioUrl, onMediaError);
+  const playable = usePlayable(edl, source);
+  const shown = playable?.edl;
+  const soundUrl = playable?.soundUrl;
+
+  const inputProps = useMemo(
+    () =>
+      shown && soundUrl
+        ? { edl: shown, videoUrl: masterUrl, audioUrl: soundUrl, onVideoError: onMediaError }
+        : null,
+    [shown, soundUrl, masterUrl, onMediaError],
+  );
+
+  // Stay on the same picture when a cut before it changes.
+  const keeps = shown?.keepSegments;
+  const previousKeeps = useRef(keeps);
+  useEffect(() => {
+    const before = previousKeeps.current;
+    previousKeeps.current = keeps;
+    if (!player || !before || !keeps || before === keeps) return;
+    const frame = player.getCurrentFrame();
+    const target = movePlayhead(before, keeps, frame);
+    if (target !== frame) player.seekTo(target);
+  }, [keeps, player]);
+
+  if (!shown || !inputProps) {
+    return (
+      <Frame>
+        <p role="status" className="text-sm text-neutral-300">
+          Loading preview…
+        </p>
+      </Frame>
+    );
+  }
+  const metadata = getVideoMetadata(shown);
+  return (
+    <div className="flex flex-col gap-3">
+      <Frame>
+        <Player
+          ref={setPlayer}
+          component={TalkingHeadComp}
+          inputProps={inputProps}
+          durationInFrames={metadata.durationInFrames}
+          fps={metadata.fps}
+          compositionWidth={metadata.width}
+          compositionHeight={metadata.height}
+          numberOfSharedAudioTags={AUDIO_TAGS}
+          clickToPlay
+          style={{ width: "100%", height: "100%" }}
+        />
+      </Frame>
+      <Transport player={player} durationInFrames={metadata.durationInFrames} />
+    </div>
+  );
+}
+
+function Frame({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="mx-auto flex aspect-9/16 h-[min(70dvh,40rem)] items-center justify-center overflow-hidden rounded-xl bg-black">
+      {children}
+    </div>
+  );
+}
+
+const button =
+  "rounded-lg border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-900";
+
+function Transport({
+  player,
+  durationInFrames,
+}: {
+  player: PlayerRef | null;
+  durationInFrames: number;
+}) {
+  const last = durationInFrames - 1;
+  const frame = Math.min(usePlayerFrame(player), last);
+  const { playing, waiting, muted } = usePlayerState(player);
+  return (
+    <div className="flex items-center gap-3">
+      <button
+        type="button"
+        className={`${button} w-16`}
+        // The event is what lets the browser start the sound.
+        onClick={(event) => player?.toggle(event)}
+      >
+        {playing ? "Pause" : "Play"}
+      </button>
+      <input
+        type="range"
+        aria-label="Position"
+        aria-valuetext={formatFrame(frame)}
+        min={0}
+        max={last}
+        value={frame}
+        onChange={(event) => player?.seekTo(event.target.valueAsNumber)}
+        className="min-w-0 flex-1 accent-white"
+      />
+      <span className="text-sm tabular-nums text-neutral-300">
+        {formatFrame(frame)} / {formatFrame(durationInFrames)}
+      </span>
+      <button
+        type="button"
+        className={button}
+        aria-pressed={muted}
+        onClick={() => (muted ? player?.unmute() : player?.mute())}
+      >
+        Mute
+      </button>
+      <span role="status" className="sr-only">
+        {waiting ? "Loading video" : ""}
+      </span>
+    </div>
+  );
+}

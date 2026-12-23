@@ -1,0 +1,160 @@
+"use client";
+
+import type { PlayerRef } from "@remotion/player";
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  type Media,
+  type Project,
+  readProject,
+  type ReadProblem,
+} from "@/lib/project-client";
+import { sessionClient } from "@/lib/session-client";
+import { Preview } from "./Preview";
+
+const PROBLEMS: Record<ReadProblem, string> = {
+  signed_out: "Your session ended. Please sign in again.",
+  not_found: "This project does not exist.",
+  media_expired: "This video was deleted after 7 days. Please upload it again.",
+  not_ready: "This video is not ready to edit yet.",
+  failed: "The project could not be loaded.",
+};
+/** Media URLs last two hours. Renew them this long before they end. */
+const RENEW_BEFORE_MS = 5 * 60_000;
+/** Waits this long before trying again after a problem. */
+const RETRY_MS = 15_000;
+/** Links signed within one second are identical, so the browser would not retry. */
+const NEW_LINK_MS = 1_100;
+
+/**
+ * Keeps the signed URLs usable. New ones replace the old while the playhead
+ * stays where it is. The edit is never touched.
+ */
+function useMedia(projectId: string, first: Media) {
+  const [media, setMedia] = useState(first);
+  const [broken, setBroken] = useState(false);
+  const renewing = useRef(false);
+  const renewedAt = useRef(0);
+
+  const renew = useCallback(async (delayMs = 0) => {
+    if (renewing.current) return;
+    renewing.current = true;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    renewedAt.current = Date.now();
+    const result = await readProject(sessionClient().apiFetch, projectId);
+    renewing.current = false;
+    if (result.ok) setMedia(result.media);
+    setBroken(!result.ok);
+  }, [projectId]);
+
+  useEffect(() => {
+    const due = Date.parse(media.expiresAt) - RENEW_BEFORE_MS;
+    const check = () => {
+      const now = Date.now();
+      if (now >= due && now - renewedAt.current >= RETRY_MS) void renew();
+    };
+    // Checks often instead of setting one long timer, which stops while the
+    // computer sleeps.
+    const timer = setInterval(check, 5_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [media, renew]);
+
+  /** New URLs fix an expired one. If they did not help, ask the user. */
+  const onMediaError = useCallback(() => {
+    if (renewing.current) return;
+    if (Date.now() - renewedAt.current < RETRY_MS) setBroken(true);
+    else void renew(NEW_LINK_MS);
+  }, [renew]);
+
+  return { media, broken, renew, onMediaError };
+}
+
+export function Studio({ projectId }: { projectId: string }) {
+  const [loaded, setLoaded] = useState<{
+    project: Project;
+    current: NonNullable<Project["current"]>;
+    media: Media;
+  } | null>(null);
+  const [problem, setProblem] = useState<ReadProblem | null>(null);
+
+  const load = useCallback(async () => {
+    setProblem(null);
+    const result = await readProject(sessionClient().apiFetch, projectId);
+    if (result.ok) setLoaded(result);
+    else setProblem(result.problem);
+  }, [projectId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  return (
+    <main className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-6 px-6 py-6">
+      <header className="flex items-center gap-4">
+        <Link href="/dashboard" className="text-sm text-neutral-300 hover:text-white">
+          ← Projects
+        </Link>
+        <h1 className="truncate text-lg font-semibold">
+          {loaded?.project.title ?? "Editor"}
+        </h1>
+      </header>
+      {loaded ? (
+        <Workspace projectId={projectId} {...loaded} />
+      ) : problem ? (
+        <div role="alert" className="flex items-center gap-4">
+          <p>{PROBLEMS[problem]}</p>
+          {problem === "failed" && (
+            <button type="button" className="underline" onClick={() => void load()}>
+              Try again
+            </button>
+          )}
+          {problem === "signed_out" && (
+            <Link href="/login" className="underline">
+              Sign in
+            </Link>
+          )}
+        </div>
+      ) : (
+        <p role="status" className="text-neutral-300">
+          Loading project…
+        </p>
+      )}
+    </main>
+  );
+}
+
+function Workspace({
+  projectId,
+  current,
+  media: firstMedia,
+}: {
+  projectId: string;
+  current: NonNullable<Project["current"]>;
+  media: Media;
+}) {
+  const [player, setPlayer] = useState<PlayerRef | null>(null);
+  const { media, broken, renew, onMediaError } = useMedia(projectId, firstMedia);
+  return (
+    <section aria-label="Preview" className="mx-auto w-full max-w-md">
+      <Preview
+        edl={current.edl}
+        masterUrl={media.masterUrl}
+        audioUrl={media.audioUrl}
+        player={player}
+        setPlayer={setPlayer}
+        onMediaError={onMediaError}
+      />
+      {broken && (
+        <p role="alert" className="mt-3 text-sm text-red-300">
+          The video could not be loaded.{" "}
+          <button type="button" className="underline" onClick={() => void renew()}>
+            Try again
+          </button>
+        </p>
+      )}
+    </section>
+  );
+}

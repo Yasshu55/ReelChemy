@@ -143,7 +143,11 @@ describe.each(fixtures)("with $name", ({ keeps, parts }) => {
     expect(sounds).toHaveLength(1);
     const [sound, parents] = sounds[0]!;
     expect(parents).toEqual([]);
-    expect(sound.props).toEqual({ src: "blob:joined", pauseWhenBuffering: true });
+    expect(sound.props).toEqual({
+      src: "blob:joined",
+      pauseWhenBuffering: true,
+      acceptableTimeShiftInSeconds: 0.15,
+    });
   });
 });
 

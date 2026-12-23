@@ -5,8 +5,8 @@
 //
 // This uses paid speech credit. See docs/local.md before running it.
 import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
+import { addSession, routeStorage } from "./fixtures/browser.ts";
 import { eq, inArray } from "../apps/web/tests/drizzle.ts";
 import { createDb } from "../apps/web/src/db/client.ts";
 import {
@@ -16,7 +16,6 @@ import {
   rateLimits,
   users,
 } from "../apps/web/src/db/schema.ts";
-import { signAccessToken } from "../apps/web/src/lib/auth.ts";
 import { parseWebEnv } from "../apps/web/src/lib/env.ts";
 import type { ProjectView } from "../apps/web/src/lib/project-view.ts";
 import { presign } from "../apps/web/src/lib/r2.ts";
@@ -40,30 +39,8 @@ async function signIn(
   userId: string,
   waitUntil: "load" | "commit" = "load",
 ): Promise<Page> {
-  const value = await signAccessToken(env, userId);
-  await context.addCookies([
-    { name: "rc_access", value, url: env.APP_ORIGIN, httpOnly: true, sameSite: "Lax" },
-  ]);
-  if (offline) {
-    // The browser cannot load offline-fetch.mjs, so pass storage on from here.
-    await context.route(/\.r2\.cloudflarestorage\.com\//, async (route) => {
-      const request = route.request();
-      const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*", "access-control-allow-methods": "*" };
-      if (request.method() === "OPTIONS") return route.fulfill({ status: 204, headers: cors });
-      const { range, "content-type": type = "" } = request.headers();
-      const response = await fetch(request.url(), {
-        method: request.method(),
-        headers: { ...(range ? { range } : {}), ...(type ? { "content-type": type } : {}) },
-        // Playwright does not expose the bytes of an uploaded file.
-        ...(request.method() === "PUT" ? { body: await readFile(clip) } : {}),
-      });
-      await route.fulfill({
-        status: response.status,
-        headers: { ...Object.fromEntries(response.headers), ...cors },
-        body: Buffer.from(await response.arrayBuffer()),
-      });
-    });
-  }
+  await addSession(context, env, userId);
+  if (offline) await routeStorage(context, { upload: clip });
   const page = await context.newPage();
   await page.goto("/dashboard", { waitUntil });
   return page;

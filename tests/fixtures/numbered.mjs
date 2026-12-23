@@ -1,0 +1,60 @@
+// A clip whose picture is its own frame number, so a test can read which frame
+// is on screen. Made with FFmpeg and the real ingest code.
+import { execFileSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import { createMaster } from "../../workers/media-worker/src/master.mjs";
+import { probeMedia } from "../../workers/media-worker/src/probe.mjs";
+import { withJobDirectory } from "../../workers/media-worker/src/process.mjs";
+import { ffmpeg, mediaTools } from "./media.mjs";
+
+/** Nine bars of equal width. The first one is the lowest bit. */
+const BITS = 9;
+const BAR = 12;
+
+/**
+ * The master and sound that ingest would store. At most 17 seconds, because
+ * the bars count to 511.
+ *
+ * @param {number} seconds
+ */
+export function makeNumberedMedia(seconds) {
+  const { signal } = new AbortController();
+  return withJobDirectory(async (directory) => {
+    const clip = path.join(directory, "clip.mp4");
+    const width = BITS * BAR;
+    await ffmpeg([
+      "-f", "lavfi", "-i",
+      `nullsrc=size=${width}x192:rate=30:duration=${seconds},format=gray,geq=lum='235*mod(floor(N/pow(2,floor(X/${BAR}))),2)',scale=1080:1920:flags=neighbor,format=yuv420p`,
+      "-f", "lavfi", "-i", `sine=frequency=440:sample_rate=48000:duration=${seconds}`,
+      "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", clip,
+    ]);
+    const info = await probeMedia(mediaTools, clip, { signal });
+    const made = await createMaster(mediaTools, clip, info, directory, { signal });
+    return {
+      durationMs: info.durationMs,
+      master: await readFile(made.masterFile),
+      audio: await readFile(made.audioFile),
+    };
+  });
+}
+
+/**
+ * Reads the number from a screenshot of a strip of the picture.
+ *
+ * @param {Buffer} png as wide as the picture
+ * @param {number} width
+ */
+export function readFrameNumber(png, width) {
+  const gray = execFileSync(
+    mediaTools.FFMPEG_PATH,
+    ["-v", "error", "-i", "-", "-vf", `scale=${width}:1`, "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+    { input: png, windowsHide: true },
+  );
+  let number = 0;
+  for (let bit = 0; bit < BITS; bit += 1) {
+    const at = Math.floor(((bit + 0.5) * width) / BITS);
+    if ((gray[at] ?? 0) > 120) number |= 1 << bit;
+  }
+  return number;
+}

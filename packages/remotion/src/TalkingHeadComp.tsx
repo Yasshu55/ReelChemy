@@ -10,6 +10,8 @@ export type TalkingHeadProps = {
   videoUrl: string;
   /** The WAV from buildAudioTrack for this same edl, not the source audio. */
   audioUrl: string;
+  /** Player only. Without it, Remotion logs the signed URL on an error. */
+  onVideoError?: () => void;
 };
 
 /** How long before a cut its next part starts loading in the Player. */
@@ -22,6 +24,13 @@ const PREMOUNT_FRAMES = 30;
  */
 const INSIDE_FRAME = 0.01;
 
+/**
+ * How far picture or sound may drift from the playhead before the Player
+ * corrects it. Remotion's own limit, 0.45 s, lets lips and voice come apart.
+ * Below 0.15 s the corrections themselves can make playback stall.
+ */
+const MAX_DRIFT_SECONDS = 0.15;
+
 /** Size and length for both the Player and the export. */
 export function getVideoMetadata({ keepSegments, meta }: EdlV1) {
   return {
@@ -33,7 +42,12 @@ export function getVideoMetadata({ keepSegments, meta }: EdlV1) {
 }
 
 /** The one video that both the Player and the export draw (SPEC.md §7.4). */
-export function TalkingHeadComp({ edl, videoUrl, audioUrl }: TalkingHeadProps) {
+export function TalkingHeadComp({
+  edl,
+  videoUrl,
+  audioUrl,
+  onVideoError,
+}: TalkingHeadProps) {
   return (
     <AbsoluteFill style={{ backgroundColor: "black" }}>
       {buildSchedule(edl.keepSegments).ranges.map((range) => {
@@ -52,6 +66,8 @@ export function TalkingHeadComp({ edl, videoUrl, audioUrl }: TalkingHeadProps) {
               trimBefore={range.sourceStartFrame + INSIDE_FRAME}
               durationInFrames={durationInFrames}
               pauseWhenBuffering
+              acceptableTimeShiftInSeconds={MAX_DRIFT_SECONDS}
+              {...(onVideoError ? { onError: onVideoError } : {})}
               // Fills 9:16 and crops the rest evenly, so wide clips lose their
               // sides instead of getting black bars.
               style={{ width: "100%", height: "100%", objectFit: "cover" }}
@@ -62,7 +78,11 @@ export function TalkingHeadComp({ edl, videoUrl, audioUrl }: TalkingHeadProps) {
       <CaptionLayer edl={edl} />
       <Cues edl={edl} />
       {/* Outside the cuts: it is already joined, so it must never restart. */}
-      <Html5Audio src={audioUrl} pauseWhenBuffering />
+      <Html5Audio
+        src={audioUrl}
+        pauseWhenBuffering
+        acceptableTimeShiftInSeconds={MAX_DRIFT_SECONDS}
+      />
     </AbsoluteFill>
   );
 }
