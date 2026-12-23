@@ -1,0 +1,28 @@
+{
+  "rules": [
+    {
+      "id": "expire-raw-after-7-days",
+      "enabled": true,
+      "conditions": { "prefix": "raw/" },
+      "deleteObjectsTransition": {
+        "condition": { "type": "Age", "maxAge": 604800 }
+      }
+    },
+    {
+      "id": "expire-derived-after-7-days",
+      "enabled": true,
+      "conditions": { "prefix": "derived/" },
+      "deleteObjectsTransition": {
+        "condition": { "type": "Age", "maxAge": 604800 }
+      }
+    },
+    {
+      "id": "abort-incomplete-multipart-after-7-days",
+      "enabled": true,
+      "conditions": { "prefix": "" },
+      "abortMultipartUploadsTransition": {
+        "condition": { "type": "Age", "maxAge": 604800 }
+      }
+    }
+  ]
+}

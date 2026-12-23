@@ -65,6 +65,9 @@ importers:
       '@remotion/player':
         specifier: 'catalog:'
         version: 4.0.551(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      aws4fetch:
+        specifier: 1.0.20
+        version: 1.0.20
       next:
         specifier: 16.5.3
         version: 16.5.3(@playwright/test@1.66.1)(@types/node@22.20.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

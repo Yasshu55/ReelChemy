@@ -8,7 +8,17 @@ import { parseWorkerEnv } from "../workers/media-worker/src/env.mjs";
 
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");
-const dev = { NODE_ENV: "development", APP_ORIGIN: "http://localhost:3000" };
+const r2 = {
+  R2_ACCOUNT_ID: "a".repeat(32),
+  R2_ACCESS_KEY_ID: "b".repeat(32),
+  R2_SECRET_ACCESS_KEY: "c".repeat(64),
+  R2_BUCKET: "reelchemy-test",
+};
+const dev = {
+  NODE_ENV: "development",
+  APP_ORIGIN: "http://localhost:3000",
+  ...r2,
+};
 
 describe("web settings", () => {
   it("accepts plain http on localhost in development", () => {
@@ -47,6 +57,17 @@ describe("web settings", () => {
       "APP_ORIGIN: missing",
     );
   });
+
+  it.each(Object.keys(r2))("requires a well-formed %s", (name) => {
+    expect(() => parseWebEnv({ ...dev, [name]: "" })).toThrow(
+      `${name}: missing`,
+    );
+    const bad = "Not/Valid";
+    expect(() => parseWebEnv({ ...dev, [name]: bad })).toThrow(
+      `${name}: must be`,
+    );
+    expect(() => parseWebEnv({ ...dev, [name]: bad })).not.toThrow(bad);
+  });
 });
 
 describe("worker settings", () => {
@@ -68,34 +89,39 @@ describe("doctor", () => {
 
   it("names bad and missing settings without their values", async () => {
     const checks = await checkSettings({
+      ...r2,
       APP_ORIGIN: secret,
       R2_SECRET_ACCESS_KEY: secret,
+      GOOGLE_CLIENT_SECRET: secret,
     });
     const text = JSON.stringify(checks);
     expect(text).not.toContain(secret);
     expect(text).toContain("APP_ORIGIN: must be an exact origin");
-    expect(text).toContain("missing R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_BUCKET");
+    expect(text).toContain("R2_SECRET_ACCESS_KEY: must be 64");
+    expect(text).toContain('"missing GOOGLE_CLIENT_ID"');
     expect(checks.find((c) => c.name === "Web settings")?.status).toBe("fail");
   });
 
   it("runs as a script, reports versions and never prints secrets", async () => {
-    const { stdout, stderr } = await run(
+    const { code, stdout, stderr } = await run(
       process.execPath,
       [path.join(root, "scripts", "doctor.mjs")],
-      {
-        env: {
-          ...process.env,
-          NODE_ENV: "development",
-          APP_ORIGIN: dev.APP_ORIGIN,
-          DATABASE_URL: secret,
-          R2_SECRET_ACCESS_KEY: secret,
-        },
-      },
+      { env: { ...process.env, ...dev, DATABASE_URL: secret } },
+    ).then(
+      (output) => ({ code: 0, ...output }),
+      (error: { code: number; stdout: string; stderr: string }) => error,
     );
+    // The doctor must fail on an unsupported Node version, and only then.
+    const [major = 0, minor = 0] = process.versions.node.split(".").map(Number);
+    const supported = major === 22 && minor >= 19;
+    expect(stdout).toMatch(supported ? /^ok +Node\.js/m : /^fail +Node\.js/m);
+    expect(stdout.match(/^fail/gm) ?? []).toHaveLength(supported ? 0 : 1);
+    expect(code).toBe(supported ? 0 : 1);
     expect(stdout).toContain(process.versions.node);
     expect(stdout).toMatch(/pnpm +\d+\.\d+\.\d+/);
     expect(stdout).toContain("is writable");
     expect(stdout + stderr).not.toContain(secret);
+    expect(stdout + stderr).not.toContain(r2.R2_SECRET_ACCESS_KEY);
   }, 60_000);
 
   it("never selects a .cmd shim on Windows", () => {

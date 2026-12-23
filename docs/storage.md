@@ -1,0 +1,56 @@
+# R2 storage
+
+Media lives in one private R2 bucket. Browsers and workers reach it only through short-lived signed URLs from `apps/web/src/lib/r2.ts`.
+
+## Set up a test bucket
+
+1. In the Cloudflare dashboard, open R2 and create a bucket such as `reelchemy-test`. Leave public access off, and do not choose a jurisdiction.
+2. Open **Manage API tokens** and create a token with **Object Read & Write**, limited to that bucket.
+3. Copy the Access Key ID and the Secret Access Key. The secret is shown only once.
+4. Fill in the four `R2_` settings in `.env.local`.
+
+## Apply the policies
+
+The app's token cannot change bucket settings, so apply these as yourself. `wrangler login` opens your browser. In PowerShell, from the repository root:
+
+```powershell
+$bucket = "reelchemy-test"
+pnpm --filter @reelchemy/web exec wrangler login
+pnpm --filter @reelchemy/web exec wrangler r2 bucket cors set $bucket --file ../../infra/r2/cors.json
+pnpm --filter @reelchemy/web exec wrangler r2 bucket lifecycle set $bucket --file ../../infra/r2/lifecycle.json
+```
+
+Each `set` replaces every existing rule of that kind on the bucket.
+
+`infra/r2/*.json` use Wrangler's format. The dashboard's CORS editor expects a different one, so do not paste them there.
+
+## Live check
+
+Wait about 30 seconds after changing CORS, then run:
+
+```powershell
+pnpm exec vitest run tests/r2.live.test.ts
+```
+
+It writes a few tiny objects under unique keys and deletes them. It covers:
+
+- the upload preflight, and a denied foreign origin
+- exact uploads, and rejection of a longer, shorter, wrongly typed or chunked one
+- separately signed HEAD, a 206 byte range, and ETag-bound reads
+- unsigned access
+- seven-day expiry on `raw/` and `derived/`
+
+**Direct uploads stay disabled until this passes.** If R2 accepts a wrong size, do not enable them. Use a streaming upload endpoint that enforces the size instead, as SPEC.md §6.2 requires.
+
+The check uses Node, which sends the same requests a browser would but does not enforce CORS itself. Ticket 1.14 uploads through a real browser.
+
+## Keys and retention
+
+| Prefix | Content | Kept for |
+|---|---|---|
+| `raw/{userId}/{projectId}.{ext}` | Original upload | 7 days |
+| `derived/` | Playback master and audio made at ingest | 7 days |
+
+Expired objects are usually removed within 24 hours of their expiry time, so the app must check `mediaExpiresAt` itself. Finished exports must not use either prefix, or they expire too.
+
+When you add a deployed origin, add its exact value to `infra/r2/cors.json` and apply it again.

@@ -18,6 +18,19 @@ export const WebEnvSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]),
     APP_ORIGIN: OriginSchema,
+    // Private bucket and an Object Read & Write key limited to it.
+    R2_ACCOUNT_ID: z
+      .string()
+      .regex(/^[0-9a-f]{32}$/, "must be 32 lowercase hex characters"),
+    R2_ACCESS_KEY_ID: z
+      .string()
+      .regex(/^[0-9a-f]{32}$/, "must be 32 lowercase hex characters"),
+    R2_SECRET_ACCESS_KEY: z
+      .string()
+      .regex(/^[0-9a-f]{64}$/, "must be 64 lowercase hex characters"),
+    R2_BUCKET: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a bucket name"),
   })
   .superRefine((env, ctx) => {
     const url = new URL(env.APP_ORIGIN);

@@ -11,7 +11,7 @@ Local development uses plain `http://localhost:3000`. You do not need a local ce
 | FFmpeg and FFprobe | 6 or later | ticket 1.8 | `winget install Gyan.FFmpeg` |
 | WSL 2 with Ubuntu | any current | ticket 3.5 | `wsl --install` |
 
-Other Node major versions fail at `pnpm install`, because the workspace pins Node 22.
+The workspace targets Node 22. On another major version pnpm only warns, but the doctor fails. With nvm-windows, run `nvm install 22` and then `nvm use 22`.
 
 ## First run
 
@@ -42,7 +42,7 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 |---|---|---|---|
 | `APP_ORIGIN` | web | 0.2 | Exact origin, no trailing slash. HTTPS is required in production |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | worker | 0.2 | Optional |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | web | 0.8 | Test bucket only |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | web | 0.8 | Required. Test bucket only |
 | `DATABASE_URL` | web | 1.1 | Neon test branch |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | |
@@ -54,14 +54,9 @@ A setting takes effect once its ticket adds it to `env.ts` or `env.mjs`. Setting
 
 Use separate test resources. Live tests write and delete data.
 
-### Cloudflare R2, before ticket 0.8
+### Cloudflare R2
 
-1. In the Cloudflare dashboard, open R2 and create a private bucket such as `reelchemy-test`. Leave public access off.
-2. Open **Manage API tokens** and create a token with **Object Read & Write**, limited to that bucket.
-3. Copy the Access Key ID and Secret Access Key. The secret is shown only once.
-4. Put the account ID, both keys and the bucket name in `.env.local`.
-
-That token cannot change bucket configuration, so it cannot apply the CORS and lifecycle rules in ticket 0.8. Apply those from the dashboard, or with Wrangler after `pnpm --filter @reelchemy/web exec wrangler login`. The app then never holds an admin key.
+Follow [storage.md](storage.md).
 
 ### Neon, before ticket 1.1
 

@@ -48,7 +48,13 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Keeps are recomputed once, and only when a patch deletes or restores words or segments or changes the threshold. Other edits leave them unchanged.
   - Schema/env changes: none.
   - Layer 0 offline tickets are complete. 0.8 waits for review and R2 credentials.
-- [ ] **0.8 Storage gate.** Create infra/r2/{cors.json,lifecycle.json}, W/lib/r2.ts, docs/storage.md, playwright.config.ts and tests/fixtures/origin.html. Add typed R2 settings to W/lib/env.ts and .env.example. Apply policies to test bucket. DoD — `pnpm exec playwright test tests/r2.live.spec.ts` proves browser PUT, size/type mismatch rejection, denied origin, HEAD and 206. Block direct upload if exact size cannot be enforced. Verify expiry rule on raw and derived inputs.
+- [ ] **0.8 Storage gate.** Create infra/r2/{cors.json,lifecycle.json}, W/lib/r2.ts and docs/storage.md. Add typed R2 settings to W/lib/env.ts and .env.example. Apply policies to test bucket. DoD — `pnpm exec vitest run tests/r2.live.test.ts` proves PUT, preflight, size/type mismatch rejection, denied origin, HEAD, 206 and the expiry rule on raw and derived inputs. Block direct upload if exact size cannot be enforced.
+  - Status: code complete, live check pending. Tick this row only after the DoD command passes on the real bucket. See docs/storage.md.
+  - Changed by request: a Node/fetch check replaces the Playwright setup. playwright.config.ts and tests/fixtures/origin.html are not created here, so ticket 1.14 or the first Playwright ticket must add the config. A real browser upload is first tested in 1.14.
+  - Files: those named above, plus apps/web/package.json, pnpm-lock.yaml (aws4fetch 1.0.20), scripts/doctor.mjs, docs/local.md, tests/{env,r2,r2.live}.test.ts, and SPEC.md §6.2 (CORS origin is http://localhost:3000).
+  - Env added, all required by the web app: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET.
+  - Convention: worker-made inputs go under derived/, which expires with raw/. Exports must use another prefix.
+  - Also fixed: the 0.2 doctor test no longer fails on an unsupported Node version, where the doctor correctly exits with code 1.
 
 ## Layer 1 · Identity, uploads and ingest
 

@@ -1,0 +1,14 @@
+{
+  "rules": [
+    {
+      "id": "browser-media",
+      "allowed": {
+        "origins": ["http://localhost:3000"],
+        "methods": ["PUT", "GET", "HEAD"],
+        "headers": ["Content-Type", "Range", "If-Range"]
+      },
+      "exposeHeaders": ["ETag", "Accept-Ranges", "Content-Range", "Content-Length"],
+      "maxAgeSeconds": 600
+    }
+  ]
+}
