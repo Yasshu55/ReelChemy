@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 0.7.
+- Current implementation ticket is 0.8.
 
 ## How to run a ticket
 
@@ -41,7 +41,13 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - compileInitialEdl(words, analysis) builds v1. deriveKeepSegments(inputs) is the one §7.3 implementation and is shared with the reducer.
   - Interpretations of §7.3: padding does not apply at the source edges and stops at a deleted filler, so no sliver of silence remains beside it. If silence alone would erase the source, silences are ignored on every recompute, so an all-silent clip stays playable. Vendor words over 64 characters are shortened for captions. Raw evidence is unchanged.
   - Schema/env changes: none.
-- [ ] **0.7 Patch reducer.** Create E/patcher.ts and update E/index.ts. DoD — `pnpm exec vitest run tests/patcher.test.ts` exercises every op, rejects invalid wordId and nested anchors atomically, preserves manual edits across recompile, restores cuts and rejects zero frames.
+- [x] **0.7 Patch reducer.** Create E/patcher.ts and update E/index.ts. DoD — `pnpm exec vitest run tests/patcher.test.ts` exercises every op, rejects invalid wordId and nested anchors atomically, preserves manual edits across recompile, restores cuts and rejects zero frames.
+  - Files: packages/edl/src/patcher.ts, packages/edl/src/index.ts, packages/edl/tests/patcher.test.ts.
+  - Signature: applyPatch(edl, patch, analysis, requestId) returns {ok, edl} or {ok: false, error: {code, operationIndex, reference, message}}. SPEC.md shows three arguments, but §4 also derives added IDs from the request ID, so it is a fourth argument supplied by the route. Routes log error.reference.
+  - Added IDs are overlay_{requestId}_{index} and sfx_{requestId}_{index}.
+  - Keeps are recomputed once, and only when a patch deletes or restores words or segments or changes the threshold. Other edits leave them unchanged.
+  - Schema/env changes: none.
+  - Layer 0 offline tickets are complete. 0.8 waits for review and R2 credentials.
 - [ ] **0.8 Storage gate.** Create infra/r2/{cors.json,lifecycle.json}, W/lib/r2.ts, docs/storage.md, playwright.config.ts and tests/fixtures/origin.html. Add typed R2 settings to W/lib/env.ts and .env.example. Apply policies to test bucket. DoD — `pnpm exec playwright test tests/r2.live.spec.ts` proves browser PUT, size/type mismatch rejection, denied origin, HEAD and 206. Block direct upload if exact size cannot be enforced. Verify expiry rule on raw and derived inputs.
 
 ## Layer 1 · Identity, uploads and ingest
