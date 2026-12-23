@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 2.7. Ticket 2.6 still needs its live Neon check. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 3.1. Ticket 2.6 still needs its live Neon check. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -230,7 +230,14 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - For 3.3: call appendVersion with source "ai_prompt", promptText and model.
   - Undo and redo create no version, so their request IDs are kept on the project, the last 50. Without them a late repeat could move twice.
   - Schema changes: projects.history_request_ids uuid[], and the functions append_version and move_version. Env changes: none.
-- [ ] **2.7 Manual controls.** Create W/app/editor/[id]/{Transcript,Controls,History}.tsx and edit Studio.tsx. DoD — `pnpm exec playwright test tests/manual.spec.ts` changes text, filler, emphasis, segment, preset, colors and threshold, reloads, restores through history and resolves a stale edit with one canonical EDL.
+- [x] **2.7 Manual controls.** Create W/app/editor/[id]/{Transcript,Controls,History}.tsx and edit Studio.tsx. DoD — `pnpm exec playwright test tests/manual.spec.ts` changes text, filler, emphasis, segment, preset, colors and threshold, reloads, restores through history and resolves a stale edit with one canonical EDL.
+  - Status: the DoD test passes offline in Chrome (5 of 5). Not tried yet: a real project on Neon and R2, other browsers, a phone screen.
+  - Files: those named above, plus W/app/editor/[id]/{Preview.tsx,styles.ts,useDraft.ts}, W/lib/{edit-store,transcript}.ts, apps/web/tests/studio.test.ts, tests/{manual,player}.spec.ts, tests/fixtures/{editor,project}.ts.
+  - W/lib/edit-store.ts is the only way the browser changes a project. It sends operations one at a time and shows only what the server saved. A lost answer is repeated once with the same requestId. After a refusal it reloads the project and drops the changes queued behind the refused one. Ticket 3.4 should give it the version that a chat edit saved.
+  - useDraft shows a choice at once while it saves. Sliders and colors save after resting 400 ms, so one drag makes one version.
+  - Tested: when cuts change, the picture under the playhead stays and only one soundtrack is kept in memory.
+  - No manual controls for title cards or sound cues, since no ticket asks for them. The chat adds them in Layer 3, and undo removes them.
+  - No schema or env change.
 
 ## Layer 3 · Prompt edits
 

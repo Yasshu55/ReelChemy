@@ -1,0 +1,164 @@
+"use client";
+
+import {
+  type CaptionPreset,
+  type CaptionStyle,
+  type EdlV1,
+  MAX_SILENCE_THRESHOLD_MS,
+  MIN_SILENCE_THRESHOLD_MS,
+} from "@reelchemy/edl";
+import type { EditStore } from "@/lib/edit-store";
+import { heading } from "./styles";
+import { useDraft } from "./useDraft";
+
+const PRESETS: [CaptionPreset, string][] = [
+  ["bold-pop", "Bold pop"],
+  ["highlight-box", "Highlight box"],
+  ["minimal-clean", "Minimal clean"],
+];
+/** Dragging gives many values. Saves one once it has rested this long. */
+const SETTLE_MS = 400;
+
+export function Controls({ edl, store }: { edl: EdlV1; store: EditStore }) {
+  const style = edl.captionStyle;
+  const change = (patch: Partial<CaptionStyle>) =>
+    store.edit("Change caption style", { op: "update_caption_style", patch });
+  const [preset, choosePreset] = useDraft(style.preset, (value) => change({ preset: value }));
+  const [uppercase, chooseUppercase] = useDraft(style.uppercase, (value) =>
+    change({ uppercase: value }),
+  );
+  return (
+    <section aria-label="Style and pauses" className="flex flex-col gap-5">
+      <fieldset className="flex flex-col gap-2">
+        <legend className={`${heading} mb-2`}>Caption style</legend>
+        <div className="flex flex-wrap gap-2">
+          {PRESETS.map(([value, name]) => (
+            <label
+              key={value}
+              className="cursor-pointer rounded-lg border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-900 has-checked:border-white has-checked:bg-neutral-800 has-focus-visible:outline-2 has-focus-visible:outline-white"
+            >
+              <input
+                type="radio"
+                name="preset"
+                className="sr-only"
+                checked={preset === value}
+                onChange={() => choosePreset(value)}
+              />
+              {name}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+      <div className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
+        <Setting
+          label="Text color"
+          type="color"
+          value={style.textColor.toLowerCase()}
+          onCommit={(textColor) => change({ textColor: textColor.toUpperCase() })}
+        />
+        <Setting
+          label="Highlight color"
+          type="color"
+          value={style.highlightColor.toLowerCase()}
+          onCommit={(highlightColor) => change({ highlightColor: highlightColor.toUpperCase() })}
+        />
+        <Setting
+          label="Size"
+          type="range"
+          min={36}
+          max={96}
+          value={style.fontSize}
+          onCommit={(value) => change({ fontSize: Number(value) })}
+        />
+        <Setting
+          label="Position"
+          name="Caption position"
+          type="range"
+          min={15}
+          max={85}
+          value={style.positionY}
+          show={(value) => `${value}%`}
+          onCommit={(value) => change({ positionY: Number(value) })}
+        />
+        <Setting
+          label="Words at once"
+          type="range"
+          min={1}
+          max={5}
+          value={style.wordsPerLine}
+          onCommit={(value) => change({ wordsPerLine: Number(value) })}
+        />
+        <label className="flex items-center justify-between gap-3 text-sm">
+          Capital letters
+          <input
+            type="checkbox"
+            className="size-4 accent-white"
+            checked={uppercase}
+            onChange={(event) => chooseUppercase(event.target.checked)}
+          />
+        </label>
+      </div>
+      <div className="flex flex-col gap-2">
+        <h2 className={heading}>Pauses</h2>
+        <Setting
+          label="Cut pauses longer than"
+          type="range"
+          min={MIN_SILENCE_THRESHOLD_MS}
+          max={MAX_SILENCE_THRESHOLD_MS}
+          step={50}
+          value={edl.silenceThresholdMs}
+          show={(value) => `${(Number(value) / 1_000).toFixed(2)} s`}
+          onCommit={(value) =>
+            store.edit("Change pause length", {
+              op: "set_silence_threshold",
+              thresholdMs: Number(value),
+            })
+          }
+        />
+      </div>
+    </section>
+  );
+}
+
+/** Shows a value while it is being changed, and the saved one otherwise. */
+function Setting({
+  label,
+  name = label,
+  type,
+  value,
+  show = String,
+  onCommit,
+  ...range
+}: {
+  label: string;
+  /** For screen readers, if the label alone is not clear. */
+  name?: string;
+  type: "color" | "range";
+  value: string | number;
+  show?: (value: string) => string;
+  onCommit: (value: string) => Promise<void>;
+  min?: number;
+  max?: number;
+  step?: number;
+}) {
+  const [current, choose] = useDraft(String(value), onCommit, SETTLE_MS);
+  return (
+    <label className="flex items-center justify-between gap-3 text-sm">
+      <span className="shrink-0">{label}</span>
+      <span className="flex min-w-0 items-center gap-2">
+        <input
+          type={type}
+          aria-label={name}
+          value={current}
+          {...range}
+          {...(type === "range" ? { "aria-valuetext": show(current) } : {})}
+          onChange={(event) => choose(event.target.value)}
+          className={type === "color" ? "h-8 w-12 cursor-pointer" : "min-w-0 accent-white"}
+        />
+        {type === "range" && (
+          <span className="w-14 text-right tabular-nums text-neutral-300">{show(current)}</span>
+        )}
+      </span>
+    </label>
+  );
+}

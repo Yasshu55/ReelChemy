@@ -9,6 +9,7 @@ import {
 import { Player, type PlayerRef } from "@remotion/player";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatFrame, movePlayhead } from "@/lib/playhead";
+import { button } from "./styles";
 import { usePlayerFrame, usePlayerState } from "./usePlayer";
 
 /** The soundtrack, plus at most 12 sound effects. */
@@ -135,9 +136,6 @@ function Frame({ children }: { children: React.ReactNode }) {
     </div>
   );
 }
-
-const button =
-  "rounded-lg border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-900";
 
 function Transport({
   player,

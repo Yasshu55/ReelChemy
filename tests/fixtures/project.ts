@@ -41,7 +41,12 @@ let media: ReturnType<typeof makeNumberedMedia> | undefined;
 
 export async function seedProject(
   { env, db }: { env: WebEnv; db: Db },
-  { operations = [] as EdlOperation[], expiresInMs = RETENTION_MS } = {},
+  {
+    operations = [] as EdlOperation[],
+    expiresInMs = RETENTION_MS,
+    /** A word whose time the speech provider did not give. */
+    estimatedWordId = "",
+  } = {},
 ) {
   media ??= makeNumberedMedia(SECONDS);
   const { durationMs, master, audio } = await media;
@@ -57,7 +62,10 @@ export async function seedProject(
     await fetch(url, { method: "PUT", headers: { "content-type": type }, body });
   }
   const analysis = { sourceDurationMs: durationMs, silences };
-  let edl = compileInitialEdl(words, analysis);
+  const spoken = words.map((word) =>
+    word.id === estimatedWordId ? { ...word, timing: "interpolated" as const } : word,
+  );
+  let edl = compileInitialEdl(spoken, analysis);
   if (operations.length > 0) {
     const patched = applyPatch(edl, { summary: "seed", operations }, analysis, "seed");
     if (!patched.ok) throw new Error(patched.error.message);

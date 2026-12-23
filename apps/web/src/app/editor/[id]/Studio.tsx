@@ -2,7 +2,14 @@
 
 import type { PlayerRef } from "@remotion/player";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { createEditStore } from "@/lib/edit-store";
 import {
   type Media,
   type Project,
@@ -10,7 +17,10 @@ import {
   type ReadProblem,
 } from "@/lib/project-client";
 import { sessionClient } from "@/lib/session-client";
+import { Controls } from "./Controls";
+import { History } from "./History";
 import { Preview } from "./Preview";
+import { Transcript } from "./Transcript";
 
 const PROBLEMS: Record<ReadProblem, string> = {
   signed_out: "Your session ended. Please sign in again.",
@@ -128,33 +138,56 @@ export function Studio({ projectId }: { projectId: string }) {
 
 function Workspace({
   projectId,
+  project,
   current,
   media: firstMedia,
 }: {
   projectId: string;
+  project: Project;
   current: NonNullable<Project["current"]>;
   media: Media;
 }) {
   const [player, setPlayer] = useState<PlayerRef | null>(null);
   const { media, broken, renew, onMediaError } = useMedia(projectId, firstMedia);
+  const [store] = useState(() =>
+    createEditStore({
+      apiFetch: sessionClient().apiFetch,
+      projectId,
+      initial: { current, canUndo: project.canUndo, canRedo: project.canRedo },
+    }),
+  );
+  const snapshot = useSyncExternalStore(
+    store.subscribe,
+    store.getSnapshot,
+    store.getSnapshot,
+  );
+  // The one edit that the preview, the transcript and the controls all show.
+  const { edl } = snapshot.saved.current;
   return (
-    <section aria-label="Preview" className="mx-auto w-full max-w-md">
-      <Preview
-        edl={current.edl}
-        masterUrl={media.masterUrl}
-        audioUrl={media.audioUrl}
-        player={player}
-        setPlayer={setPlayer}
-        onMediaError={onMediaError}
-      />
-      {broken && (
-        <p role="alert" className="mt-3 text-sm text-red-300">
-          The video could not be loaded.{" "}
-          <button type="button" className="underline" onClick={() => void renew()}>
-            Try again
-          </button>
-        </p>
-      )}
-    </section>
+    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+      <section aria-label="Preview" className="w-full lg:sticky lg:top-6">
+        <Preview
+          edl={edl}
+          masterUrl={media.masterUrl}
+          audioUrl={media.audioUrl}
+          player={player}
+          setPlayer={setPlayer}
+          onMediaError={onMediaError}
+        />
+        {broken && (
+          <p role="alert" className="mt-3 text-sm text-red-300">
+            The video could not be loaded.{" "}
+            <button type="button" className="underline" onClick={() => void renew()}>
+              Try again
+            </button>
+          </p>
+        )}
+      </section>
+      <div className="flex min-w-0 flex-col gap-8">
+        <History snapshot={snapshot} store={store} />
+        <Controls edl={edl} store={store} />
+        <Transcript edl={edl} store={store} player={player} />
+      </div>
+    </div>
   );
 }

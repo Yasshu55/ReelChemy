@@ -1,65 +1,20 @@
 /// <reference lib="dom" />
 // Plays a numbered clip in the real editor. Runs offline and for free.
 import { expect, type Page, test } from "@playwright/test";
-import { createDb } from "../apps/web/src/db/client.ts";
-import { parseWebEnv } from "../apps/web/src/lib/env.ts";
+import { buildSchedule, type EdlV1 } from "../packages/edl/src/index.ts";
 import {
-  buildSchedule,
-  type EdlV1,
-  mapOutputFrameToSourceFrame,
-} from "../packages/edl/src/index.ts";
-import { routeStorage, type StorageOptions } from "./fixtures/browser.ts";
-import "./fixtures/offline-fetch.mjs";
-import { seedProject, shownFrame, startSession } from "./fixtures/project.ts";
+  db,
+  env,
+  expectPicture,
+  expectSeek,
+  frameOf,
+  liveSounds,
+  open,
+  position,
+} from "./fixtures/editor.ts";
+import { seedProject, startSession } from "./fixtures/project.ts";
 
-const env = parseWebEnv({ ...process.env, NODE_ENV: "test" });
-const db = createDb(env.DATABASE_URL);
 test.describe.configure({ timeout: 90_000 });
-
-const position = (page: Page) => page.getByRole("slider", { name: "Position" });
-const frameOf = async (page: Page) => Number(await position(page).inputValue());
-
-/** Opens a new project in the editor and collects anything that goes wrong. */
-async function open(
-  page: Page,
-  storage: StorageOptions = {},
-  options: Parameters<typeof seedProject>[1] = {},
-) {
-  const project = await seedProject({ env, db }, options);
-  const context = page.context();
-  await startSession(context, { env, db }, project.userId);
-  await routeStorage(context, storage);
-  const problems: string[] = [];
-  page.on("pageerror", (error) => problems.push(error.message));
-  await page.addInitScript(() => {
-    const live = new Set<string>();
-    Object.assign(window, { liveSounds: live });
-    const { createObjectURL, revokeObjectURL } = URL;
-    URL.createObjectURL = (value) => {
-      const url = createObjectURL.call(URL, value);
-      if (value instanceof Blob && value.type === "audio/wav") live.add(url);
-      return url;
-    };
-    URL.revokeObjectURL = (url) => {
-      live.delete(url);
-      revokeObjectURL.call(URL, url);
-    };
-  });
-  await page.goto(`/editor/${project.id}`);
-  return { ...project, problems };
-}
-
-/** Moves the playhead and waits until the picture is exactly the right one. */
-async function expectSeek(page: Page, edl: EdlV1, frame: number) {
-  await position(page).fill(String(frame));
-  await expectPicture(page, edl, frame);
-}
-async function expectPicture(page: Page, edl: EdlV1, frame: number) {
-  const expected = mapOutputFrameToSourceFrame(buildSchedule(edl.keepSegments), frame);
-  await expect
-    .poll(() => shownFrame(page), { message: `picture at frame ${frame}`, timeout: 10_000 })
-    .toBe(expected);
-}
 
 /**
  * Follows playback from the media elements themselves. Differences are in
@@ -217,12 +172,10 @@ test("recovers from a refused link, and says so when it cannot", async ({ page }
 test("keeps one soundtrack in memory, and none after leaving", async ({ page }) => {
   const { edl } = await open(page);
   await expectSeek(page, edl, 10);
-  const live = () =>
-    page.evaluate(() => (window as unknown as { liveSounds: Set<string> }).liveSounds.size);
-  expect(await live()).toBe(1);
+  expect(await liveSounds(page)).toBe(1);
   await page.getByRole("link", { name: "Projects" }).click();
   await expect(page.getByRole("heading", { name: "Your projects" })).toBeVisible();
-  expect(await live()).toBe(0);
+  expect(await liveSounds(page)).toBe(0);
   await expect(page.getByRole("link", { name: "Edit: Numbered clip" })).toBeVisible();
 });
 
