@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 3.5. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 4.1. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -278,7 +278,14 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Traces go out after the response with after() from next/server. For 3.5: check that this also works on workerd.
   - edit-store's ask() waits its turn like any change. It asks again only after a lost answer, with the same requestId, and never pays twice. Messages in the chat are not kept after a reload.
   - Browser tests set the AI's answers and Langfuse's behaviour with PUT /control on the stand-in, and read what both received with GET.
-- [ ] **3.5 Runtime gate.** Create scripts/check-bundle.mjs and update docs/local.md. DoD — `pnpm exec vitest run tests/runtime.live.test.ts` on WSL/Linux builds OpenNext, scans for CLI/media imports, starts workerd preview and exercises authenticated mocked-worker flow plus a live sarvam-105b patch. Record CPU measurements where available. Local timings alone cannot certify Free.
+- [x] **3.5 Runtime gate.** Create scripts/check-bundle.mjs and update docs/local.md. DoD — `pnpm exec vitest run tests/runtime.live.test.ts` on WSL/Linux builds OpenNext, scans for CLI/media imports, starts workerd preview and exercises authenticated mocked-worker flow plus a live sarvam-105b patch. Record CPU measurements where available. Local timings alone cannot certify Free.
+  - Status: passed on Ubuntu in WSL on 2026-12-23, 7 of 7, including one real sarvam-105b edit: valid on the first try in 1.6 s, 1708 input and 123 output tokens, 0 thinking. That call used paid credit, so ask before LIVE_SARVAM=1.
+  - Files: those named above, plus tests/{runtime.live,check-bundle}.test.ts, W/lib/llm/no-vercel.ts, apps/web/next.config.ts. Env and schema changes: none. LIVE_SARVAM is read only by the test.
+  - The test runs the output of wrangler deploy --dry-run in Miniflare, not `opennextjs-cloudflare preview`, so outside requests can be answered by stand-ins. It is the same workerd and the exact deployment files.
+  - Found and fixed: the AI SDK brought @vercel/oidc with execa and cross-spawn into the server code. next.config.ts replaces that package with no-vercel.ts. Its path is relative to apps/web, and a wrong path is ignored without an error, so keep check-bundle in the deployment steps of Layer 6.
+  - Size: 1607 KiB compressed of 3072 on Workers Free. after() works in workerd, so traces are sent.
+  - Processor time: 10–18 ms per request locally against 10 ms on Workers Free, see docs/local.md. This cannot certify Free. Expect to need Workers Paid, and measure on a real deployment in Layer 6.
+  - OpenNext cannot build on Windows without symlink rights. Use a copy in WSL.
 
 ## Layer 4 · Frozen export
 

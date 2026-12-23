@@ -17,7 +17,10 @@ const nextConfig: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   // Stops Next.js from picking a lockfile in a parent folder as the root.
-  turbopack: { root: repoRoot },
+  turbopack: {
+    root: repoRoot,
+    resolveAlias: { "@vercel/oidc": "./src/lib/llm/no-vercel.ts" },
+  },
   outputFileTracingRoot: repoRoot,
   // Shared packages ship TypeScript source.
   transpilePackages: ["@reelchemy/edl", "@reelchemy/remotion"],

@@ -142,4 +142,39 @@ The test signs in as two users it creates itself, not through Google. It deletes
 
 ## Workers preview
 
-`pnpm --filter @reelchemy/web preview` builds with OpenNext and serves the app in workerd. Run it in WSL or Linux. Ticket 3.5 makes this a gate.
+The app is deployed to Cloudflare Workers, which run it in workerd, not in Node.js. OpenNext makes that build. It fails on Windows, which refuses the symlinks it needs, so run it in WSL or Linux.
+
+Use a separate copy of the repository inside the WSL home folder, with Node 22 and pnpm 10.34.10 for Linux and its own `pnpm install`. Do not run `pnpm install` for WSL in the Windows folder. In that copy:
+
+```bash
+pnpm exec vitest run tests/runtime.live.test.ts
+```
+
+This takes about a minute and is free. It builds the app, makes the files that a deployment would upload, checks them, and runs them in workerd in production mode. The database, storage, media worker, AI and Langfuse are stand-ins, and it needs no `.env.local`. Port 4199 must be free.
+
+With `LIVE_SARVAM=1` and `SARVAM_API_KEY` set, it also sends one real AI edit, or two requests if the answer needs a repair. That uses Sarvam credit.
+
+To check only the files, for example before a deployment:
+
+```bash
+pnpm --filter @reelchemy/web exec opennextjs-cloudflare build
+node scripts/check-bundle.mjs
+```
+
+It fails if the server code contains the media worker, tools that start programs, test code or a value from `.env.local`, or is larger than the 3 MiB (compressed) of Workers Free.
+
+### Processor time
+
+Workers Free allows 10 ms of processor time per request. The test prints the time per request of the whole local workerd process, warm, as an average of 100 requests. Two runs on 2026-12-23 in WSL:
+
+| Route | ms |
+|---|---|
+| A static file | 2 |
+| `GET /.well-known/jwks.json`, no database | 5–8 |
+| `GET /login`, signed out | 12–15 |
+| `GET /dashboard` | 15–18 |
+| `GET /editor/[id]` | 10–12 |
+| `GET /api/projects/[id]` | 14–15 |
+| `POST /api/projects/[id]/edl/manual` | 10–12 |
+
+These include the overhead of the local tools and are not what Cloudflare bills, so they cannot prove that Free is enough. They are close to or above its limit, so plan for Workers Paid until real numbers from a deployment say otherwise.

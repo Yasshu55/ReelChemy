@@ -82,7 +82,8 @@ test("saves what was asked, shows it, and takes it back", async ({ page }) => {
   await expect(log(page)).toContainText("Working on it…");
   await expect(chat(page).getByRole("button", { name: "Send" })).toBeDisabled();
 
-  await expect(status(page)).toHaveText("Version 2 saved");
+  // The dev server compiles this route on its first use, which takes seconds.
+  await expect(status(page)).toHaveText("Version 2 saved", { timeout: 30_000 });
   await expect(log(page).getByText(summary, { exact: true })).toBeVisible();
   await expect(log(page).locator("b, a")).toHaveCount(0);
   await expect(box(page)).toHaveValue("");
