@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.12. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 1.13. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -141,7 +141,18 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - The language is detected automatically. Sarvam gives no word confidence. Only its verbatim mode is documented to keep filler words, so the default mode may leave none to remove. The mode "translate" is refused because it has no word times.
   - Check in 1.14: that the "Accepted" state means "not started", and that the upload to Sarvam's storage accepts our headers. The documentation does not state either.
   - Schema changes: none. Env added: SARVAM_API_KEY (worker, optional). The mode comes from projects.sttMode, so it has no setting.
-- [ ] **1.12 Worker orchestration.** Create M/ingest.mjs and edit M/local-server.mjs. DoD — `pnpm exec vitest run tests/ingest-worker.test.ts` verifies probe before billing, adapter-only calls, immutable output keys, batch ID callback, signed success/error and cleanup on abort.
+- [x] **1.12 Worker orchestration.** Create M/ingest.mjs and edit M/local-server.mjs. DoD — `pnpm exec vitest run tests/ingest-worker.test.ts` verifies probe before billing, adapter-only calls, immutable output keys, batch ID callback, signed success/error and cleanup on abort.
+  - Status: the DoD tests pass on Windows with FFmpeg 9.1. They run whole jobs through the real worker server with stand-ins for R2, the speech providers and the web app.
+  - Files: M/ingest.mjs, M/upload.mjs (new, writes results to R2), M/local-server.mjs, tests/ingest-worker.test.ts, docs/storage.md.
+  - Order: download, probe, master, analysis, store both files, then transcribe. Nothing is billed until everything free has worked.
+  - For 1.13, dispatchJob input: {projectId, source: {url, etag, bytes}, outputs: {masterUrl, audioUrl}, stt: {provider, mode, batchId}}. batchId is projects.providerJobId or null. The source URL must be signed with if-match, for raw/{userId}/{projectId}.{ext}.
+  - For 1.13, output URLs: sign a PUT for derived/{projectId}/{jobId}/master.mp4 (video/mp4) and audio.wav (audio/wav), each with the headers content-type and "if-none-match": "*". The size is not known yet, so it cannot be signed. The URLs must outlive the ingest deadline. The webhook must compute both keys itself and compare them with the event.
+  - For 1.13, events: {type: "batch", batchId}, {type: "succeeded", latencyMs, durationMs, frames, playbackKey, audioKey, analysis, transcript, transcriptRaw} and {type: "failed", latencyMs, errorCode}. All include jobId. The first succeeded or failed is final, because a failed event can follow a succeeded one whose answer got lost.
+  - Answer a batch event with 2xx only after providerJobId is saved. Any other answer stops the job before it is billed.
+  - errorCode is a prefix plus the code of the failing step: media_, download_, process_, upload_, stt_ or ingest_. Only media_ means the user must choose another file.
+  - Check in 1.14: that real R2 accepts the signed if-none-match PUT. Cloudflare documents it, but tests/r2.live.test.ts does not cover it.
+  - Known gap: the worker has no limit on jobs running at once.
+  - Schema/env changes: none.
 - [ ] **1.13 Ingest lifecycle.** Create A/projects/[id]/{ingest/route.ts,route.ts}, A/webhooks/worker/ingest/route.ts and W/db/migrations/0002_ingest.sql. Edit W/db/projects.ts and dashboard Upload.tsx. DoD — `pnpm exec vitest run tests/ingest-db.live.test.ts` proves owner-only dispatch, single v1 and terminal run on duplicate callback, stale attempt rejection, timeout, 410 expiry and renewable playback URLs.
 - [ ] **1.14 End-to-end ingest.** Create tests/fixtures/speech.md and update docs/local.md with consented fixture paths. DoD — `pnpm exec playwright test tests/ingest.live.spec.ts` uploads a 45 s MP4 through each provider, checks ready status, timed captions, stored analysis and one run per job. Confirm second account cannot access either project.
 
