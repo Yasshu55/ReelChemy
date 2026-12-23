@@ -8,6 +8,7 @@ import { z } from "zod";
 export const MAX_SOURCE_DURATION_MS = 60_000;
 export const MIN_SILENCE_THRESHOLD_MS = 150;
 export const MAX_SILENCE_THRESHOLD_MS = 1_500;
+export const DEFAULT_PADDING_MS = 60;
 export const MAX_WORD_LENGTH = 64;
 /** Bounds the ID lists in one operation. 60 s of speech is about 200 words. */
 export const MAX_WORD_IDS = 2_000;
@@ -148,7 +149,7 @@ export const EdlV1Schema = z
       sourceDurationMs: z.number().int().positive().max(MAX_SOURCE_DURATION_MS),
     }),
     silenceThresholdMs: SilenceThresholdSchema.default(MIN_SILENCE_THRESHOLD_MS),
-    paddingMs: z.number().int().min(0).max(200).default(60),
+    paddingMs: z.number().int().min(0).max(200).default(DEFAULT_PADDING_MS),
     manualCuts: z.array(KeepSegmentSchema).default([]),
     keepSegments: z.array(KeepSegmentSchema).min(1),
     words: z.array(WordTokenSchema),

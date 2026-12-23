@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 0.6.
+- Current implementation ticket is 0.7.
 
 ## How to run a ticket
 
@@ -36,7 +36,11 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - buildSchedule(keepSegments) returns {ranges, durationInFrames}. Each range lists the exact keeps inside it, which 2.1 needs to silence cuts too short to remove a frame.
   - For 2.x: use mapOutputFrameToSourceFrame for exact seeks. mapOutputFrameToSourceMs returns whole milliseconds, so it can be one frame early when a keep ends within 1 ms of a frame start.
   - Schema/env changes: none.
-- [ ] **0.6 Initial compile.** Create E/compiler.ts. DoD — `pnpm exec vitest run tests/compiler.test.ts` checks the §7.3 um fixture, uh overlapping silence, 150 ms detection and adjustable filtering, protected interpolations, initial hook, empty and all-silent media.
+- [x] **0.6 Initial compile.** Create E/compiler.ts. DoD — `pnpm exec vitest run tests/compiler.test.ts` checks the §7.3 um fixture, uh overlapping silence, 150 ms detection and adjustable filtering, protected interpolations, initial hook, empty and all-silent media.
+  - Files: packages/edl/src/compiler.ts, packages/edl/src/{index,schema}.ts (adds the DEFAULT_PADDING_MS constant), packages/edl/tests/compiler.test.ts.
+  - compileInitialEdl(words, analysis) builds v1. deriveKeepSegments(inputs) is the one §7.3 implementation and is shared with the reducer.
+  - Interpretations of §7.3: padding does not apply at the source edges and stops at a deleted filler, so no sliver of silence remains beside it. If silence alone would erase the source, silences are ignored on every recompute, so an all-silent clip stays playable. Vendor words over 64 characters are shortened for captions. Raw evidence is unchanged.
+  - Schema/env changes: none.
 - [ ] **0.7 Patch reducer.** Create E/patcher.ts and update E/index.ts. DoD — `pnpm exec vitest run tests/patcher.test.ts` exercises every op, rejects invalid wordId and nested anchors atomically, preserves manual edits across recompile, restores cuts and rejects zero frames.
 - [ ] **0.8 Storage gate.** Create infra/r2/{cors.json,lifecycle.json}, W/lib/r2.ts, docs/storage.md, playwright.config.ts and tests/fixtures/origin.html. Add typed R2 settings to W/lib/env.ts and .env.example. Apply policies to test bucket. DoD — `pnpm exec playwright test tests/r2.live.spec.ts` proves browser PUT, size/type mismatch rejection, denied origin, HEAD and 206. Block direct upload if exact size cannot be enforced. Verify expiry rule on raw and derived inputs.
 
