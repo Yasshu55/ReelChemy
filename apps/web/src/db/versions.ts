@@ -12,12 +12,18 @@ export async function findVersion(
   userId: string,
   projectId: string,
   versionId: string,
-): Promise<{ edl: EdlV1; analysis: Analysis; mediaExpiresAt: Date | null } | null> {
+): Promise<{
+  edl: EdlV1;
+  analysis: Analysis;
+  mediaExpiresAt: Date | null;
+  isCurrent: boolean;
+} | null> {
   const [found] = await db
     .select({
       edl: edlVersions.edlJson,
       silences: projects.silencesJson,
       mediaExpiresAt: projects.mediaExpiresAt,
+      currentId: projects.currentEdlVersionId,
     })
     .from(projects)
     .innerJoin(edlVersions, eq(edlVersions.projectId, projects.id))
@@ -30,9 +36,35 @@ export async function findVersion(
       ),
     );
   if (!found) return null;
-  const { edl, silences, mediaExpiresAt } = found;
+  const { edl, silences, mediaExpiresAt, currentId } = found;
   const { sourceDurationMs } = edl.meta;
-  return { edl, analysis: { sourceDurationMs, silences: silences ?? [] }, mediaExpiresAt };
+  return {
+    edl,
+    analysis: { sourceDurationMs, silences: silences ?? [] },
+    mediaExpiresAt,
+    isCurrent: currentId === versionId,
+  };
+}
+
+/** The summary of the version that a request already made, or null. */
+export async function findSummary(
+  db: Db,
+  userId: string,
+  projectId: string,
+  requestId: string,
+): Promise<string | null> {
+  const [found] = await db
+    .select({ patch: edlVersions.patchJson })
+    .from(projects)
+    .innerJoin(edlVersions, eq(edlVersions.projectId, projects.id))
+    .where(
+      and(
+        eq(projects.id, projectId),
+        eq(projects.userId, userId),
+        eq(edlVersions.requestId, requestId),
+      ),
+    );
+  return found?.patch?.summary ?? null;
 }
 
 const OutcomeSchema = z.object({

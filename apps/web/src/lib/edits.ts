@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   appendVersion,
   type ChangeOutcome,
+  findSummary,
   findVersion,
   moveVersion,
   readEditState,
@@ -10,8 +11,12 @@ import {
 import { requireAuth } from "./auth";
 import { HttpError, readJson } from "./http";
 import { parseProjectId } from "./ingest";
+import type { LlmProvider } from "./llm";
+import { MAX_PROMPT_LENGTH, type PatchFailureCode, requestPatch } from "./llm/patch";
 import { requireOrigin } from "./origin";
+import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
+import { recordPatchRun } from "./telemetry";
 
 /**
  * requestId makes a repeated request harmless. expectedVersionId is the version
@@ -22,6 +27,11 @@ const ChangeSchema = z.strictObject({
   expectedVersionId: z.uuid(),
 });
 const EditSchema = ChangeSchema.extend({ patch: EdlPatchResponseSchema });
+const PromptSchema = ChangeSchema.extend({
+  prompt: z.string().trim().min(1).max(MAX_PROMPT_LENGTH),
+});
+/** AI edits per user in ten minutes. */
+const MAX_PROMPTS = 20;
 /** Enough to toggle every word of the longest clip at once. */
 const MAX_EDIT_LENGTH = 100_000;
 
@@ -30,6 +40,7 @@ async function answer(
   userId: string,
   projectId: string,
   outcome: ChangeOutcome,
+  extra: { summary?: string } = {},
 ): Promise<Response> {
   if (outcome === "missing") throw new HttpError(404, "not_found");
   if (outcome === "stale") throw new HttpError(409, "stale_version");
@@ -37,7 +48,7 @@ async function answer(
   // After a duplicate this can be newer than what the request once made.
   const state = await readEditState(db, userId, projectId);
   if (!state) throw new HttpError(404, "not_found");
-  return Response.json(state, { headers: { "cache-control": "no-store" } });
+  return Response.json({ ...state, ...extra }, { headers: { "cache-control": "no-store" } });
 }
 
 /** Applies the operations of the manual controls and saves the result. */
@@ -75,6 +86,87 @@ export async function saveManualEdit(
     { source: "manual_ui", patch, edl: result.edl },
   );
   return answer(context, userId, projectId, outcome);
+}
+
+const LLM_STATUS: Partial<Record<PatchFailureCode, number>> = {
+  llm_timeout: 504,
+  llm_cancelled: 499,
+  llm_limited: 503,
+  llm_rejected: 502,
+  llm_unavailable: 502,
+  llm_truncated: 502,
+  llm_filtered: 502,
+  llm_bad_answer: 502,
+};
+
+/** Asks the model for operations, then saves them like a manual edit. */
+export async function savePromptEdit(
+  request: Request,
+  id: string,
+  context: AuthContext & { llm: LlmProvider | null },
+): Promise<Response> {
+  const { env, db, llm } = context;
+  requireOrigin(request, env);
+  const { userId } = await requireAuth(request, env);
+  const projectId = parseProjectId(id);
+  const { requestId, expectedVersionId, prompt } = await readJson(request, PromptSchema);
+  if (!llm) throw new HttpError(503, "ai_not_configured");
+
+  // Everything below is checked before the call, because each call costs money.
+  const repeated = await findSummary(db, userId, projectId, requestId);
+  if (repeated !== null) {
+    return answer(context, userId, projectId, "duplicate", { summary: repeated });
+  }
+  const base = await findVersion(db, userId, projectId, expectedVersionId);
+  if (!base) throw new HttpError(404, "not_found");
+  if ((base.mediaExpiresAt?.getTime() ?? 0) <= Date.now()) {
+    throw new HttpError(410, "media_expired");
+  }
+  if (!base.isCurrent) throw new HttpError(409, "stale_version");
+  await takeToken(db, `prompt:${userId}`, MAX_PROMPTS);
+  // The first one with this ID may still be waiting for its answer.
+  await takeToken(db, `prompt-request:${userId}:${requestId}`, 1).catch((error: unknown) => {
+    throw error instanceof HttpError ? new HttpError(409, "already_requested") : error;
+  });
+
+  const result = await requestPatch({
+    llm,
+    edl: base.edl,
+    analysis: base.analysis,
+    prompt,
+    requestId,
+    signal: request.signal,
+  });
+  const record = (errorCode: string | null) =>
+    recordPatchRun(db, { userId, projectId }, llm, result.run, errorCode);
+  if (!result.ok) {
+    const { code, reason } = result;
+    await record(code);
+    console.warn(`AI edit failed: ${code}`);
+    const status = LLM_STATUS[code] ?? 422;
+    if (reason === undefined) throw new HttpError(status, code);
+    return Response.json(
+      { error: code, summary: reason },
+      { status, headers: { "cache-control": "no-store" } },
+    );
+  }
+
+  const { patch, edl } = result;
+  let outcome: ChangeOutcome;
+  try {
+    outcome = await appendVersion(
+      db,
+      { userId, projectId, requestId, expectedVersionId },
+      { source: "ai_prompt", patch, edl, promptText: prompt, model: llm.model },
+    );
+  } catch (error) {
+    await record("not_saved");
+    throw error;
+  }
+  // The user may have changed the video while the model was thinking.
+  const saved = outcome === "recorded" || outcome === "duplicate";
+  await record(saved ? null : outcome === "stale" ? "stale_version" : "not_saved");
+  return answer(context, userId, projectId, outcome, { summary: patch.summary });
 }
 
 export async function moveHistory(

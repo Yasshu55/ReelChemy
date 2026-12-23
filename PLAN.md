@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 3.3. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 3.4. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -259,7 +259,16 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - For 3.3: asked for yellow captions, the model made textColor equal to highlightColor, which hides emphasis. The system prompt must tell it to keep the two apart.
   - There is no JSON mode and no exact thinking switch here, so LLM_REASONING is ignored. costUsd is the program's own estimate, not a bill.
   - Env added, all optional: ALLOW_LOCAL_CLI_LLM, LOCAL_CLI_PATH, LOCAL_CLI_PORT. LLM_PROVIDER also accepts local-cli. Schema changes: none.
-- [ ] **3.3 Patch service.** Create W/lib/llm/patch.ts and A/projects/[id]/edl/prompt/route.ts. Edit W/db/versions.ts and W/lib/telemetry.ts. DoD — `pnpm exec vitest run tests/prompt.test.ts` rejects >500 chars, throttles per user, limits repair to one, rejects invented IDs and stale heads, records success/failure usage without partial writes.
+- [x] **3.3 Patch service.** Create W/lib/llm/patch.ts and A/projects/[id]/edl/prompt/route.ts. Edit W/db/versions.ts and W/lib/telemetry.ts. DoD — `pnpm exec vitest run tests/prompt.test.ts` rejects >500 chars, throttles per user, limits repair to one, rejects invented IDs and stale heads, records success/failure usage without partial writes.
+  - Status: the DoD tests pass offline with a stand-in model on an in-process Postgres. The final system prompt has not been sent to a real model yet. The one real call in 3.2 used an earlier, shorter draft.
+  - Files: those named above, plus W/lib/edits.ts (savePromptEdit), apps/web/tests/prompt.test.ts.
+  - Body: {requestId, expectedVersionId, prompt} with 1–500 characters. The answer is the edit state plus summary, as for the other edl routes.
+  - Errors: 409 stale_version or already_requested, 410 media_expired, 422 with the reducer's code, 422 no_edit with the model's reason in summary, 429 rate_limited, 503 ai_not_configured or llm_limited, 502 or 504 with the llm_* code, 499 llm_cancelled.
+  - For 3.4: a new try needs a new requestId. A repeat with the same ID never calls the model again. It gets the saved result, or already_requested while the first is running or after it failed. So edit-store's automatic repeat is safe, but it must then read the project instead of showing an error. Show summary as plain text.
+  - Limit: 20 AI edits per user in ten minutes. Everything is checked before the call, since each call costs money.
+  - Only a broken format is repaired, once. A wrong ID refuses the whole edit without a repair.
+  - One pipeline_runs row per edit, with stage ai_patch and the totals of both calls. estimatedCostUsd is null unless the provider reports it. Prompts are kept in edl_versions.promptText and never logged.
+  - Schema and env changes: none.
 - [ ] **3.4 Tracing and chat.** Create W/lib/llm/tracing.ts and W/app/editor/[id]/Chat.tsx. Edit Studio.tsx, W/lib/llm/patch.ts, W/lib/env.ts and .env.example for Langfuse. DoD — `pnpm exec playwright test tests/chat.spec.ts` shows summary and preview from saved EDL, undoes edit, handles trace outage and asserts redacted spans with retry totals.
 - [ ] **3.5 Runtime gate.** Create scripts/check-bundle.mjs and update docs/local.md. DoD — `pnpm exec vitest run tests/runtime.live.test.ts` on WSL/Linux builds OpenNext, scans for CLI/media imports, starts workerd preview and exercises authenticated mocked-worker flow plus a live sarvam-105b patch. Record CPU measurements where available. Local timings alone cannot certify Free.
 
