@@ -38,7 +38,7 @@ A production-grade, browser-based AI video editor for 9:16 vertical talking-head
 | **Speech-to-Text** | `SttProvider` | Default Deepgram `model=nova-3&smart_format=true&utterances=true&filler_words=true&punctuate=true` or Sarvam `saaras:v4` with word timing. See §7.2. |
 | **Video Engine (Shared)** | Remotion 4.x (`@remotion/player` + `@remotion/renderer`) | Share one composition and edit schedule. Verify parity against decoded output (§7.4). |
 | **Media & Render Worker** | Modal (Serverless Container: Debian Bookworm + Node 22 + FFmpeg + Chromium Headless Shell) | Handles two jobs: (1) `ingest` (`ffprobe`, FFmpeg `silencedetect`, PCM extraction and provider-neutral transcription) and (2) `render` (pre-bundled Remotion `renderMedia()` -> H.264 MP4 -> upload to R2). Also runnable locally via Docker/Node during dev. |
-| **LLM Gateway** | Vercel AI SDK + `LlmProvider` abstraction | `LocalCliProvider` (dev-only: `claude -p`, `codex exec`, `opencode run`) and `ApiProvider` (OpenRouter, Google AI Studio, Cerebras, Groq, and **Sarvam Token Factory** at `https://api.sarvam.ai/v1` for `sarvam-105b` only). |
+| **LLM Gateway** | Vercel AI SDK + `LlmProvider` abstraction | `LocalCliProvider` (dev-only: `claude -p`. Others are refused until their isolation is proven) and `ApiProvider` (OpenRouter, Google AI Studio, Cerebras, Groq, and **Sarvam Token Factory** at `https://api.sarvam.ai/v1` for `sarvam-105b` only). |
 | **Observability** | Langfuse (`@langfuse/vercel-ai-sdk`) + Postgres `pipeline_runs` table | Tracks token counts, thinking tokens, schema retry counts, latency, and end-to-end USD cost per video. |
 
 

@@ -61,6 +61,9 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. Without them only manual edits work. `google`, `openrouter`, `cerebras`, `groq` or `sarvam` |
 | `LLM_REASONING` | web | 3.1 | Optional, default `none`. Models that always think refuse `none`, so give those their lowest level |
 | `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CEREBRAS_API_KEY`, `GROQ_API_KEY` | web | 3.1 | Only the chosen vendor's key is needed |
+| `ALLOW_LOCAL_CLI_LLM` | web, local AI | 3.2 | Development only. Must be exactly `true` for `LLM_PROVIDER=local-cli` |
+| `LOCAL_CLI_PATH` | local AI | 3.2 | Optional. Full path of `claude.exe` if it is not on PATH |
+| `LOCAL_CLI_PORT` | web, local AI | 3.2 | Optional, default 4101 |
 
 A setting takes effect once its ticket adds it to `env.ts` or `env.mjs`. Setting it earlier is harmless.
 
@@ -73,6 +76,16 @@ To change the signing key without signing anyone out:
 1. Add the new public key to `JWT_PUBLIC_KEYS`, deploy, and wait 5 minutes for caches of `/.well-known/jwks.json` to expire.
 2. Point `JWT_PRIVATE_KEY` and `JWT_ACTIVE_KID` at the new key, and deploy.
 3. Wait at least 16 minutes for old tokens to expire, then remove the old public key.
+
+### Local AI tool
+
+For development, prompts can go to the Claude Code program on this computer instead of a paid API. It uses your own Claude sign-in and counts toward its limits.
+
+1. Install Claude Code and run `claude` once to sign in. A native `claude.exe` is needed. The `.cmd` file of an npm install is refused.
+2. In `.env.local` set `LLM_PROVIDER=local-cli`, `LLM_MODEL=haiku` and `ALLOW_LOCAL_CLI_LLM=true`. If `claude.exe` is not on PATH, also set `LOCAL_CLI_PATH`.
+3. Run `pnpm dev`. It then also starts the local AI server on `127.0.0.1:4101`.
+
+The tool runs without tools, settings, MCP servers or your project folder, and an answer is refused if it reports any of them as active. The web app does not start in production with this provider.
 
 ## Accounts
 

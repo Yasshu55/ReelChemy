@@ -27,7 +27,7 @@ const dev = {
   ...required,
 };
 
-const defaults = { INGEST_DEADLINE_SECONDS: 900, LLM_REASONING: "none" };
+const defaults = { INGEST_DEADLINE_SECONDS: 900, LLM_REASONING: "none", LOCAL_CLI_PORT: 4101 };
 
 describe("web settings", () => {
   it("requires a loopback worker, separate keys and a sane deadline", () => {
@@ -146,6 +146,7 @@ describe("worker settings", () => {
       FFMPEG_PATH: "ffmpeg",
       FFPROBE_PATH: "ffprobe",
       WORKER_PORT: 4100,
+      LOCAL_CLI_PORT: 4101,
       ...worker,
     });
   });

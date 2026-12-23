@@ -1,12 +1,21 @@
 // Starts the web app and the media worker together. Stops both when either
 // ends. Runs their JavaScript entry points directly, so no shell is involved.
 import { execFileSync, spawn } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { parseEnv } from "node:util";
 import "./sync-assets.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const web = path.join(root, "apps", "web");
 const env = { ...process.env, NODE_ENV: "development" };
+const envFile = path.join(root, ".env.local");
+// The shell wins over the file, as in every process started below.
+/** @type {Record<string, string | undefined>} */
+const settings = {
+  ...(existsSync(envFile) ? parseEnv(readFileSync(envFile, "utf8")) : {}),
+  ...process.env,
+};
 
 const commands = [
   {
@@ -28,6 +37,16 @@ const commands = [
       path.join(root, "workers", "media-worker", "src", "local-server.mjs"),
     ],
   },
+  // Only on request. It also refuses to start without ALLOW_LOCAL_CLI_LLM=true.
+  ...(settings.LLM_PROVIDER === "local-cli"
+    ? [
+        {
+          name: "local AI",
+          cwd: root,
+          args: [path.join(root, "workers", "media-worker", "dev", "cli-server.mjs")],
+        },
+      ]
+    : []),
 ];
 
 let stopping = false;

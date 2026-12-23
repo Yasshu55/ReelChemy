@@ -129,8 +129,8 @@ export const WebEnvSchema = z
       .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a bucket name"),
     // The model for prompt edits. Without one, only manual edits work.
     LLM_PROVIDER: z
-      .enum(["google", "openrouter", "cerebras", "groq", "sarvam"], {
-        error: "must be google, openrouter, cerebras, groq or sarvam",
+      .enum(["google", "openrouter", "cerebras", "groq", "sarvam", "local-cli"], {
+        error: "must be google, openrouter, cerebras, groq, sarvam or local-cli",
       })
       .optional(),
     LLM_MODEL: z
@@ -142,6 +142,9 @@ export const WebEnvSchema = z
         error: "must be none, minimal, low, medium or high",
       })
       .default("none"),
+    // Development only. LLM_PROVIDER=local-cli needs the first one set to true.
+    ALLOW_LOCAL_CLI_LLM: z.enum(["true", "false"], { error: "must be true or false" }).optional(),
+    LOCAL_CLI_PORT: z.coerce.number("must be a port").int().min(1024).max(65535).default(4101),
     GEMINI_API_KEY: ApiKeySchema,
     OPENROUTER_API_KEY: ApiKeySchema,
     CEREBRAS_API_KEY: ApiKeySchema,
@@ -174,8 +177,23 @@ export const WebEnvSchema = z
     }
 
     if (env.LLM_PROVIDER) {
-      const key = LLM_KEYS[env.LLM_PROVIDER];
-      for (const name of ["LLM_MODEL", key] as const) {
+      const local = env.LLM_PROVIDER === "local-cli";
+      if (local && env.NODE_ENV !== "development") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["LLM_PROVIDER"],
+          message: "may be local-cli only in development",
+        });
+      }
+      if (local && env.ALLOW_LOCAL_CLI_LLM !== "true") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["LLM_PROVIDER"],
+          message: "local-cli needs ALLOW_LOCAL_CLI_LLM=true",
+        });
+      }
+      const key = env.LLM_PROVIDER === "local-cli" ? null : LLM_KEYS[env.LLM_PROVIDER];
+      for (const name of key ? (["LLM_MODEL", key] as const) : (["LLM_MODEL"] as const)) {
         if (env[name] !== undefined) continue;
         ctx.addIssue({
           code: "custom",

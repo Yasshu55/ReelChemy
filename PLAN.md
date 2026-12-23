@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 3.2. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 3.3. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -250,7 +250,14 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - LlmError never holds the prompt, answer, key or vendor message. It keeps the usage of an answer that was cut off or refused, since that is billed. Record it. Unknown counts are null. Only OpenRouter reports a cost.
   - getLlmProvider(env) returns null when no model is set up. 3.3 must answer that clearly.
   - Env added, all optional: LLM_PROVIDER, LLM_MODEL, LLM_REASONING, GEMINI_API_KEY, OPENROUTER_API_KEY, CEREBRAS_API_KEY, GROQ_API_KEY. The web app now also reads SARVAM_API_KEY. Schema changes: none.
-- [ ] **3.2 Local adapter.** Create workers/media-worker/dev/{local-cli,cli-server}.mjs and W/lib/llm/local-client.ts. Edit scripts/dev.mjs, W/lib/llm/index.ts, M/env.mjs and .env.example for dev guards, executable allowlist and loopback authentication. DoD — `pnpm exec vitest run tests/cli.test.ts` exercises both negative guards, Windows argv, literal hostile prompts, disabled tools, timeout and no production fallback.
+- [x] **3.2 Local adapter.** Create workers/media-worker/dev/{local-cli,cli-server}.mjs and W/lib/llm/local-client.ts. Edit scripts/dev.mjs, W/lib/llm/index.ts, M/env.mjs and .env.example for dev guards, executable allowlist and loopback authentication. DoD — `pnpm exec vitest run tests/cli.test.ts` exercises both negative guards, Windows argv, literal hostile prompts, disabled tools, timeout and no production fallback.
+  - Status: the DoD test passes offline against a stand-in program. The real Claude Code 2.1.331 was also run on Windows while signed out: it accepts every flag, reports no tools, servers or skills, and its sign-in error arrives as llm_rejected. No signed-in answer has been requested yet, because it uses the owner's Claude plan. Ask first.
+  - Files: those named above, plus W/lib/env.ts, M/process.mjs (stdin, folder and environment options), tests/{cli,env}.test.ts, tests/fixtures/fake-cli.mjs, docs/local.md, SPEC.md, AGENTS.md (Sarvam null, as in 3.1).
+  - Only a native Claude Code is allowed. codex and opencode are refused, because nobody has proven here that all their tools can be turned off.
+  - The prompt goes through stdin as JSON with "@" escaped, since "@path" in a prompt attaches a file even without tools. Every answer is refused unless the program itself reports zero tools and MCP servers.
+  - The server answers POST /llm, signed like a worker job with WORKER_DISPATCH_KEY. A repeated signature is refused, two calls may run at once, and the program is stopped after 120 s or when the caller leaves.
+  - There is no JSON mode and no exact thinking switch here, so LLM_REASONING is ignored. costUsd is the program's own estimate, not a bill.
+  - Env added, all optional: ALLOW_LOCAL_CLI_LLM, LOCAL_CLI_PATH, LOCAL_CLI_PORT. LLM_PROVIDER also accepts local-cli. Schema changes: none.
 - [ ] **3.3 Patch service.** Create W/lib/llm/patch.ts and A/projects/[id]/edl/prompt/route.ts. Edit W/db/versions.ts and W/lib/telemetry.ts. DoD — `pnpm exec vitest run tests/prompt.test.ts` rejects >500 chars, throttles per user, limits repair to one, rejects invented IDs and stale heads, records success/failure usage without partial writes.
 - [ ] **3.4 Tracing and chat.** Create W/lib/llm/tracing.ts and W/app/editor/[id]/Chat.tsx. Edit Studio.tsx, W/lib/llm/patch.ts, W/lib/env.ts and .env.example for Langfuse. DoD — `pnpm exec playwright test tests/chat.spec.ts` shows summary and preview from saved EDL, undoes edit, handles trace outage and asserts redacted spans with retry totals.
 - [ ] **3.5 Runtime gate.** Create scripts/check-bundle.mjs and update docs/local.md. DoD — `pnpm exec vitest run tests/runtime.live.test.ts` on WSL/Linux builds OpenNext, scans for CLI/media imports, starts workerd preview and exercises authenticated mocked-worker flow plus a live sarvam-105b patch. Record CPU measurements where available. Local timings alone cannot certify Free.

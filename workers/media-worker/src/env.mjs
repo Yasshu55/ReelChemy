@@ -32,6 +32,10 @@ export const WorkerEnvSchema = z.object({
   // The web app. Results are sent only to this origin.
   APP_ORIGIN: z.string().refine(isExactOrigin, "must be an exact origin"),
   WORKER_PORT: z.coerce.number("must be a port").int().min(1024).max(65535).default(4100),
+  // Development only. See dev/local-cli.mjs.
+  ALLOW_LOCAL_CLI_LLM: z.enum(["true", "false"], "must be true or false").optional(),
+  LOCAL_CLI_PATH: z.string().optional(),
+  LOCAL_CLI_PORT: z.coerce.number("must be a port").int().min(1024).max(65535).default(4101),
   // One key per direction. The web app has the same two.
   WORKER_DISPATCH_KEY: keySchema,
   WORKER_CALLBACK_KEY: keySchema,

@@ -10,12 +10,14 @@ export class ProcessError extends Error {
   /**
    * @param {ProcessErrorCode} code
    * @param {string} [stderr] end of the program's error output, for debugging
+   * @param {string} [stdout] only when the program ended with an error code
    */
-  constructor(code, stderr = "") {
+  constructor(code, stderr = "", stdout = "") {
     super(`process ${code}`);
     this.name = "ProcessError";
     this.code = code;
     this.stderr = stderr;
+    this.stdout = stdout;
   }
 }
 
@@ -36,6 +38,9 @@ function childEnvironment() {
  * @property {number} timeoutMs
  * @property {AbortSignal} [signal]
  * @property {number} [maxOutputBytes] limit for stdout
+ * @property {string} [input] text for stdin. Without it, stdin is closed
+ * @property {string} [cwd]
+ * @property {Record<string, string>} [env] added to the few variables passed on
  */
 
 /**
@@ -48,15 +53,19 @@ function childEnvironment() {
  * @returns {Promise<string>}
  */
 export function runProcess(file, args, options) {
-  const { timeoutMs, signal, maxOutputBytes = 10_000_000 } = options;
+  const { timeoutMs, signal, maxOutputBytes = 10_000_000, input, cwd, env } = options;
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new ProcessError("aborted"));
     const child = spawn(file, args, {
-      env: childEnvironment(),
+      env: { ...childEnvironment(), ...env },
       shell: false,
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: ["pipe", "pipe", "pipe"],
       windowsHide: true,
+      ...(cwd === undefined ? {} : { cwd }),
     });
+    // A program may end before it has read everything.
+    child.stdin.on("error", () => {});
+    child.stdin.end(input ?? "");
     /** @type {ProcessErrorCode | null} */
     let failure = null;
     /** @param {ProcessErrorCode} code */
@@ -94,8 +103,11 @@ export function runProcess(file, args, options) {
       if (child.pid === undefined) return;
       settle();
       if (failure) reject(new ProcessError(failure, stderr));
-      else if (code !== 0) reject(new ProcessError("failed", stderr));
-      else resolve(Buffer.concat(output).toString("utf8"));
+      else {
+        const stdout = Buffer.concat(output).toString("utf8");
+        if (code !== 0) reject(new ProcessError("failed", stderr, stdout));
+        else resolve(stdout);
+      }
     });
   });
 }
