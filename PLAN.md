@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 0.3.
+- Current implementation ticket is 0.4.
 
 ## How to run a ticket
 
@@ -21,7 +21,11 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Env added: APP_ORIGIN (web, required), FFMPEG_PATH and FFPROBE_PATH (worker, optional). docs/local.md fixes the names of later settings.
   - Per the CLAUDE.md override, no local CA is documented and HTTPS is required for APP_ORIGIN only in production.
   - Manual check: run `node scripts/doctor.mjs` in PowerShell. Its Windows pnpm and WSL lookups were not run on Windows.
-- [ ] **0.3 Source contracts.** Create E/{schema,index}.ts. Define strict EDL, analysis, transcript and operation schemas including manual cuts and timing provenance. DoD — `pnpm exec vitest run tests/schema.test.ts` rejects extra keys, bad bounds, duplicate IDs and guessed timestamps, preserves omitted style fields.
+- [x] **0.3 Source contracts.** Create E/{schema,index}.ts. Define strict EDL, analysis, transcript and operation schemas including manual cuts and timing provenance. DoD — `pnpm exec vitest run tests/schema.test.ts` rejects extra keys, bad bounds, duplicate IDs and guessed timestamps, preserves omitted style fields.
+  - Files: packages/edl/src/{schema,index}.ts, packages/edl/tests/schema.test.ts.
+  - Schema notes: AnalysisSchema is {sourceDurationMs, silences}. TranscriptInputWordSchema is the only contract with nullable times. TranscriptSchema holds repaired words with IDs. EdlV1 also rejects duplicate IDs, overlapping words or keeps, times past the source and dangling anchors. Word ID lists are capped at 2000 per operation.
+  - Raw vendor JSON is not part of TranscriptSchema. Store it separately in projects.transcriptRawJson.
+  - Env changes: none.
 - [ ] **0.4 Timestamp repair.** Create E/normalize.ts. DoD — `pnpm exec vitest run tests/normalize.test.ts` covers overlapping measured words, one-sided nulls, odd gaps, leading/trailing runs, all-null failure, empty input and null confidence.
 - [ ] **0.5 Frame schedule.** Create E/timeline.ts. DoD — `pnpm exec vitest run tests/timeline.test.ts` checks start, exclusive end, EOF, removed time, subframe gaps, reverse lookup and 100 joins against explicit source frame IDs.
 - [ ] **0.6 Initial compile.** Create E/compiler.ts. DoD — `pnpm exec vitest run tests/compiler.test.ts` checks the §7.3 um fixture, uh overlapping silence, 150 ms detection and adjustable filtering, protected interpolations, initial hook, empty and all-silent media.

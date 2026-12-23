@@ -1,2 +1,1 @@
-// Contracts are added in ticket 0.3.
-export {};
+export * from "./schema.ts";
