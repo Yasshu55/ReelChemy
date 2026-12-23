@@ -14,6 +14,32 @@ const OriginSchema = z.string().refine(
   },
 );
 
+const coordinate = z.string().regex(/^[\w-]{43}$/);
+/** Strict, so a private `d` can never sit in the published set. */
+const PublicJwkSchema = z.strictObject({
+  kty: z.literal("EC"),
+  crv: z.literal("P-256"),
+  x: coordinate,
+  y: coordinate,
+  kid: z.string().min(1),
+  alg: z.literal("ES256"),
+  use: z.literal("sig"),
+});
+export type PublicJwk = z.infer<typeof PublicJwkSchema>;
+const PrivateJwkSchema = PublicJwkSchema.extend({ d: coordinate });
+const JwksSchema = z.strictObject({ keys: z.array(PublicJwkSchema).min(1) });
+
+function parseJson<T>(schema: z.ZodType<T>, text: string): T | null {
+  try {
+    return schema.safeParse(JSON.parse(text)).data ?? null;
+  } catch {
+    return null;
+  }
+}
+export const parsePrivateJwk = (text: string) =>
+  parseJson(PrivateJwkSchema, text);
+export const parsePublicJwks = (text: string) => parseJson(JwksSchema, text);
+
 /** Errors must not repeat the value, because it contains the password. */
 const DatabaseUrlSchema = z.string().refine(
   (value) => {
@@ -35,6 +61,18 @@ export const WebEnvSchema = z
     NODE_ENV: z.enum(["development", "test", "production"]),
     APP_ORIGIN: OriginSchema,
     DATABASE_URL: DatabaseUrlSchema,
+    // Session tokens. `node scripts/auth-keys.mjs` creates these.
+    JWT_ISSUER: OriginSchema,
+    JWT_AUDIENCE: z.string().regex(/^[\w.-]+$/, "must be a plain name"),
+    JWT_ACTIVE_KID: z.string().regex(/^[\w-]+$/, "must be a plain key ID"),
+    JWT_PRIVATE_KEY: z.string().refine((text) => parsePrivateJwk(text), {
+      abort: true,
+      error: "must be a private ES256 JWK",
+    }),
+    JWT_PUBLIC_KEYS: z.string().refine((text) => parsePublicJwks(text), {
+      abort: true,
+      error: "must be a set of public ES256 JWKs",
+    }),
     // Private bucket and an Object Read & Write key limited to it.
     R2_ACCOUNT_ID: z
       .string()
@@ -50,6 +88,30 @@ export const WebEnvSchema = z
       .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a bucket name"),
   })
   .superRefine((env, ctx) => {
+    // The published set must be able to verify what the private key signs.
+    const signing = parsePrivateJwk(env.JWT_PRIVATE_KEY);
+    const published = parsePublicJwks(env.JWT_PUBLIC_KEYS)?.keys ?? [];
+    const match = published.filter((key) => key.kid === env.JWT_ACTIVE_KID);
+    if (signing?.kid !== env.JWT_ACTIVE_KID) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["JWT_PRIVATE_KEY"],
+        message: "must have the active key ID",
+      });
+    }
+    if (
+      match.length !== 1 ||
+      match[0]?.x !== signing?.x ||
+      match[0]?.y !== signing?.y ||
+      new Set(published.map((key) => key.kid)).size !== published.length
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["JWT_PUBLIC_KEYS"],
+        message: "must include the active key once, with unique key IDs",
+      });
+    }
+
     const url = new URL(env.APP_ORIGIN);
     if (url.protocol === "https:") return;
     if (env.NODE_ENV === "production") {

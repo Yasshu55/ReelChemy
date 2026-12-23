@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
+import { fakeAuthSettings } from "../apps/web/tests/fixtures.ts";
 import { parseWebEnv } from "../apps/web/src/lib/env.ts";
 import { checkSettings, pnpmCandidates } from "../scripts/doctor.mjs";
 import { parseWorkerEnv } from "../workers/media-worker/src/env.mjs";
@@ -17,6 +18,7 @@ const r2 = {
 const databasePassword = "db-password-that-must-not-print";
 const required = {
   ...r2,
+  ...fakeAuthSettings(),
   DATABASE_URL: `postgresql://app:${databasePassword}@db.example.com/app`,
 };
 const dev = {
@@ -71,6 +73,23 @@ describe("web settings", () => {
   ])("rejects the incomplete database URL %s", (url) => {
     expect(() => parseWebEnv({ ...dev, DATABASE_URL: url })).toThrow(
       "DATABASE_URL: must be",
+    );
+  });
+
+  it("rejects a private key inside the published set", () => {
+    const keys = JSON.stringify({ keys: [JSON.parse(dev.JWT_PRIVATE_KEY)] });
+    expect(() => parseWebEnv({ ...dev, JWT_PUBLIC_KEYS: keys })).toThrow(
+      "JWT_PUBLIC_KEYS: must be",
+    );
+  });
+
+  it("requires the published set to match the signing key", () => {
+    const other = fakeAuthSettings();
+    expect(() =>
+      parseWebEnv({ ...dev, JWT_PUBLIC_KEYS: other.JWT_PUBLIC_KEYS }),
+    ).toThrow("JWT_PUBLIC_KEYS: must include the active key");
+    expect(() => parseWebEnv({ ...dev, JWT_ACTIVE_KID: "other" })).toThrow(
+      "JWT_PRIVATE_KEY: must have the active key ID",
     );
   });
 

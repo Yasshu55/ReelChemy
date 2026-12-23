@@ -1,3 +1,4 @@
+import path from "node:path";
 import { configDefaults, defineConfig } from "vitest/config";
 
 // Live tests need real credentials, so they run only when named explicitly,
@@ -5,6 +6,10 @@ import { configDefaults, defineConfig } from "vitest/config";
 const liveRequested = process.argv.some((arg) => arg.includes(".live."));
 
 export default defineConfig({
+  // Matches the path alias in apps/web/tsconfig.json.
+  resolve: {
+    alias: { "@": path.resolve(import.meta.dirname, "apps/web/src") },
+  },
   test: {
     environment: "node",
     include: [

@@ -20,6 +20,7 @@ In PowerShell, from the repository root:
 ```powershell
 pnpm install
 Copy-Item .env.example .env.local
+node scripts/auth-keys.mjs
 node scripts/doctor.mjs
 pnpm typecheck
 pnpm test
@@ -44,11 +45,22 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `FFMPEG_PATH`, `FFPROBE_PATH` | worker | 0.2 | Optional |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | web | 0.8 | Required. Test bucket only |
 | `DATABASE_URL` | web | 1.1 | Required. Neon test branch |
+| `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_ACTIVE_KID`, `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEYS` | web | 1.2 | Required. Created by `node scripts/auth-keys.mjs` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | |
 | `SARVAM_API_KEY` | worker, later web | 1.11 | |
 
 A setting takes effect once its ticket adds it to `env.ts` or `env.mjs`. Setting it earlier is harmless.
+
+### Session keys
+
+`node scripts/auth-keys.mjs` adds any missing session settings to `.env.local`. It never replaces or prints a value.
+
+To change the signing key without signing anyone out:
+
+1. Add the new public key to `JWT_PUBLIC_KEYS`, deploy, and wait 5 minutes for caches of `/.well-known/jwks.json` to expire.
+2. Point `JWT_PRIVATE_KEY` and `JWT_ACTIVE_KID` at the new key, and deploy.
+3. Wait at least 16 minutes for old tokens to expire, then remove the old public key.
 
 ## Accounts
 
