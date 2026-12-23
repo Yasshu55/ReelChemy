@@ -1,3 +1,5 @@
+import type { z } from "zod";
+
 /** An expected refusal. The code is safe to show to the caller. */
 export class HttpError extends Error {
   readonly status: number;
@@ -32,4 +34,26 @@ export async function respond(
       },
     );
   }
+}
+
+/** Reads a small JSON body and validates it. */
+export async function readJson<T>(
+  request: Request,
+  schema: z.ZodType<T>,
+  maxLength = 10_000,
+): Promise<T> {
+  if (Number(request.headers.get("content-length") ?? 0) > maxLength) {
+    throw new HttpError(413, "body_too_large");
+  }
+  const text = await request.text();
+  if (text.length > maxLength) throw new HttpError(413, "body_too_large");
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new HttpError(400, "invalid_request");
+  }
+  const result = schema.safeParse(value);
+  if (!result.success) throw new HttpError(400, "invalid_request");
+  return result.data;
 }

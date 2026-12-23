@@ -30,7 +30,10 @@ vi.mock("next/headers", () => ({
     },
   }),
 }));
+// The dashboard lists projects, so it needs the in-process database.
+vi.mock("../src/db/client.ts", () => ({ getDb: () => db }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: () => undefined }),
   redirect: (url: string) => {
     throw new Error(`redirect ${url}`);
   },

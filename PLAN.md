@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.6. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 1.7. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -88,7 +88,14 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Pages: server pages call getPageUserId() and redirect to /login?resume, which renews the session if the refresh cookie is still valid. The dashboard is a placeholder until 1.6.
   - Schema changes: none. Env added, required by the web app: AUTH_COOKIE_SECRET (created by scripts/auth-keys.mjs), GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET.
 - [ ] **1.5 Password boundary.** Create A/auth/{register,login}/route.ts, W/lib/password.ts and W/app/(auth)/signup/page.tsx. Edit login page, W/lib/env.ts and .env.example for default-off paid setting. DoD — `pnpm exec vitest run tests/password.test.ts` proves Free never invokes a KDF, paid fixture verifies salted hashes, throttles failures and issues identical cookies. Keep disabled until paid CPU measurement passes.
-- [ ] **1.6 Upload API.** Create A/uploads/presign/route.ts, W/db/projects.ts and W/app/dashboard/Upload.tsx. Edit dashboard page. DoD — `pnpm exec vitest run tests/upload.test.ts` checks UUID keys, exact byte ceiling, bad extensions, owner scope, Origin, expired signatures and upload failure recovery.
+- [x] **1.6 Upload API.** Create A/uploads/presign/route.ts, W/db/projects.ts and W/app/dashboard/Upload.tsx. Edit dashboard page. DoD — `pnpm exec vitest run tests/upload.test.ts` checks UUID keys, exact byte ceiling, bad extensions, owner scope, Origin, expired signatures and upload failure recovery.
+  - Status: 22 of 22 DoD tests pass. The dashboard was checked in a browser with a simulated transfer. Manual check still open: one real upload from the browser to the R2 test bucket.
+  - Files: those named above, plus W/lib/{uploads,upload-rules,upload-client,http}.ts, apps/web/tests/{upload,google}.test.ts.
+  - POST /api/uploads/presign takes {filename, contentLength, projectId?} and returns {projectId, uploadUrl, contentType}. The PUT must send exactly that contentType. A retry passes projectId and gets a new URL for the same project and key. Any mismatch is 404. Limit: 30 per user and ten minutes.
+  - The 60-second check in the browser is a convenience only. Files whose duration it cannot read still upload, so 1.8 must enforce it.
+  - For 1.13: a project stays "uploading" after its PUT succeeds, because only a HEAD can prove the file arrived. A URL stays valid for ten minutes, so the object can still be replaced until then. Bind ingest to the ETag. Abandoned uploads leave a project row and need a cleanup or delete action.
+  - Every query in W/db/projects.ts filters by userId. Validate JSON bodies with readJson.
+  - Schema/env changes: none.
 - [ ] **1.7 Signed local transport.** Create W/lib/{worker,webhook,telemetry}.ts, M/{local-server,transport}.mjs, scripts/dev.mjs. Edit root package.json, both env modules and .env.example for origins, deadlines and independent MAC keys. DoD — `pnpm exec vitest run tests/transport.test.ts` starts loopback handler, verifies 202, rejects stale or modified payloads before DB access and denies unapproved callbacks. Run `pnpm dev` in PowerShell from a path containing spaces.
 - [ ] **1.8 Media safety.** Create M/{probe,process,download}.mjs and tests/fixtures/media.mjs. DoD — `pnpm exec vitest run tests/probe.test.ts` checks actual bytes, ETag race, malformed streams, missing audio, 60/61/65/66 s, misleading metadata, shell metacharacters, timeout and temp cleanup before STT.
 - [ ] **1.9 Canonical media.** Create M/{master,analysis}.mjs. DoD — `pnpm exec vitest run tests/media.test.ts` verifies rotated MOV, VFR WebM and delayed audio produce aligned CFR master, PCM sidecar, WAV, short pauses and trailing silence.
