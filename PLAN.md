@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- The code of Layer 4 is written. 4.2, 4.4, 4.5 and 4.6 are not ticked, because each still needs a live step named in its status. Do those before Layer 5. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- The code of Layer 4 is written. 4.4, 4.5 and 4.6 are not ticked, because each still needs a live step named in its status. Do those before Layer 5. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -298,8 +298,8 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Drawing runs in a process of its own (draw.mjs). It sees no secrets, and a stopped render leaves no files or browser behind. Remotion alone left its temporary folder.
   - @remotion/bundler is only a development dependency. The container needs the built folder workers/media-worker/build/composition, not the bundler.
   - Tests use Playwright's headless shell. Env added: RENDER_BROWSER_PATH (worker, optional). Schema changes: none.
-- [ ] **4.2 Render lifecycle.** Create W/db/{renders.ts,migrations/0004_render.sql}, A/projects/[id]/render/{route.ts,[jobId]/route.ts} and A/webhooks/worker/render/route.ts. Edit W/lib/worker.ts. DoD — `pnpm exec vitest run tests/render-db.live.test.ts` checks ownership, frozen revision, idempotent dispatch, monotone progress, timeout, single terminal run and signed attachment only after completion.
-  - Status: passes on an in-process Postgres (apps/web/tests/render-db.test.ts shares its checks with the live test). Not ticked: the live run on Neon, which applies migration 0004, still has to be done. Ask the user first.
+- [x] **4.2 Render lifecycle.** Create W/db/{renders.ts,migrations/0004_render.sql}, A/projects/[id]/render/{route.ts,[jobId]/route.ts} and A/webhooks/worker/render/route.ts. Edit W/lib/worker.ts. DoD — `pnpm exec vitest run tests/render-db.live.test.ts` checks ownership, frozen revision, idempotent dispatch, monotone progress, timeout, single terminal run and signed attachment only after completion.
+  - Status: the DoD test passed on the Neon test branch on 2026-12-24, 7 of 7, which also applied migration 0004 there. apps/web/tests/render-db.test.ts runs the same checks offline.
   - Files: those named above, plus W/lib/{render,ingest,r2,env}.ts, apps/web/tests/{render,ingest}.ts, apps/web/tests/render-db{,.live}.test.ts, tests/env.test.ts, .env.example, docs/local.md, W/db/migrations/meta. W/lib/worker.ts already handled both kinds.
   - POST /api/projects/[id]/render takes {requestId, versionId} and answers 202 {id}. Any saved version of the project can be exported. A repeated requestId answers with the same export, even after it failed, so a new click needs a new ID.
   - GET /api/projects/[id]/render/[jobId] answers {id, edlVersionId, status, progressPct, errorCode, createdAt, download}. download is {url, expiresAt} for ten minutes, signed anew on every read, or null. 410 export_expired after seven days, when R2 has deleted the file.
