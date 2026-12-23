@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 2.2. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 2.3. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -185,7 +185,16 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Each join fades to zero for 5 ms on both sides. The start and end of the whole output are not faded, as SPEC.md §7.4 asks for internal joins only. A cut too short to remove a frame is still silenced.
   - For 2.5: it runs on the main thread. A minute of stereo makes about 11 MB, so keep one blob URL and revoke the previous one.
   - Schema/env changes: none.
-- [ ] **2.2 Shared video.** Create R/{Root.tsx,TalkingHeadComp.tsx,entry.ts,index.ts}. DoD — `pnpm exec vitest run tests/composition.test.ts` checks metadata, muted source ranges, one continuous soundtrack and cut-prefix positions against timeline fixtures.
+- [x] **2.2 Shared video.** Create R/{Root.tsx,TalkingHeadComp.tsx,entry.ts,index.ts}. DoD — `pnpm exec vitest run tests/composition.test.ts` checks metadata, muted source ranges, one continuous soundtrack and cut-prefix positions against timeline fixtures.
+  - Status: the DoD tests pass. Also tried once in the real Player in Chrome with a frame-numbered clip, tall and wide: 33 settled seeks around every cut each showed the exact frame. No whole export has been rendered yet, because that needs @remotion/bundler (Layer 4). Remotion's export frame reader alone returned the right frame for all 300 frames tried.
+  - Files: packages/remotion/src/{TalkingHeadComp.tsx,Root.tsx,entry.ts,index.ts}, packages/remotion/tests/composition.test.ts, and packages/remotion/package.json.
+  - TalkingHeadComp takes {edl, videoUrl, audioUrl}. audioUrl is the WAV from buildAudioTrack for the same edl. getVideoMetadata(edl) gives the Player its length, fps and size.
+  - Node cannot load .tsx, so the worker must import "@reelchemy/remotion/audio-track", not the package root. The bundle entry is "@reelchemy/remotion/entry" and the composition id is TalkingHead.
+  - The picture is cropped evenly to fill 9:16, so a wide clip keeps only its middle third. There is no control to move the crop.
+  - Each part aims 0.01 frame inside its first source frame. Chrome rounds a seek down to the microsecond, and exact starts showed the previous, sometimes removed, frame.
+  - The video uses durationInFrames, because Remotion now marks trimAfter (named in SPEC.md §7.4) as deprecated. The played range is the same.
+  - For 2.5: in uninterrupted local playback the picture ran up to 3 or 4 frames ahead of the playhead in some runs, and 0 to 1 in others. The sound stayed within 4. Not measured with a cold or slow network.
+  - Schema/env changes: none.
 - [ ] **2.3 Captions.** Create R/captions/{BoldPop,HighlightBox,MinimalClean,CaptionLayer}.tsx and edit R/TalkingHeadComp.tsx. DoD — `pnpm exec vitest run tests/captions.test.tsx` verifies breaks at cuts, emphasis, color, word boundaries and all presets on mixed-script text.
 - [ ] **2.4 Overlays and cues.** Create R/{overlays/TitleCard.tsx,Cues.tsx}, packages/remotion/public/sfx/{whoosh.wav,pop.wav,ding.wav,thud.wav,LICENSE.md} and scripts/sync-assets.mjs. Edit root package.json and R/TalkingHeadComp.tsx. DoD — `pnpm exec vitest run tests/cues.test.tsx` checks identical asset bytes, deleted/restored anchors, gain and EOF clipping.
 - [ ] **2.5 Player.** Create W/app/editor/[id]/{page,Studio,Preview}.tsx. DoD — `pnpm exec playwright test tests/player.spec.ts` checks cold and warm playback, repeated seeks within one settled frame, token/URL renewal at same playhead and stale audio URL cleanup.
