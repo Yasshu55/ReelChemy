@@ -43,7 +43,7 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `APP_ORIGIN` | web | 0.2 | Exact origin, no trailing slash. HTTPS is required in production |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | worker | 0.2 | Optional |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | web | 0.8 | Required. Test bucket only |
-| `DATABASE_URL` | web | 1.1 | Neon test branch |
+| `DATABASE_URL` | web | 1.1 | Required. Neon test branch |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | |
 | `SARVAM_API_KEY` | worker, later web | 1.11 | |
@@ -61,6 +61,16 @@ Follow [storage.md](storage.md).
 ### Neon, before ticket 1.1
 
 Create a project, then an empty branch for tests. Copy that branch's connection string into `DATABASE_URL`.
+
+To create or update the tables, run:
+
+```powershell
+pnpm --filter @reelchemy/web db:migrate
+```
+
+`pnpm test` checks the migrations on an in-process Postgres and never contacts Neon. `pnpm exec vitest run tests/db.live.test.ts` applies them to the Neon branch and checks the constraints there. It keeps no rows and stops if the branch holds unrelated tables. Run it only after a migration changes, because it uses the plan's compute allowance.
+
+After editing `apps/web/src/db/schema.ts`, run `pnpm --filter @reelchemy/web db:generate` and commit the new migration.
 
 ### Google OAuth, before ticket 1.4
 

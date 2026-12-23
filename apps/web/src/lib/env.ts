@@ -14,10 +14,27 @@ const OriginSchema = z.string().refine(
   },
 );
 
+/** Errors must not repeat the value, because it contains the password. */
+const DatabaseUrlSchema = z.string().refine(
+  (value) => {
+    if (!URL.canParse(value)) return false;
+    const url = new URL(value);
+    return (
+      /^postgres(ql)?:$/.test(url.protocol) &&
+      url.hostname !== "" &&
+      url.username !== "" &&
+      url.password !== "" &&
+      url.pathname.length > 1
+    );
+  },
+  { error: "must be a postgresql:// connection string from Neon" },
+);
+
 export const WebEnvSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]),
     APP_ORIGIN: OriginSchema,
+    DATABASE_URL: DatabaseUrlSchema,
     // Private bucket and an Object Read & Write key limited to it.
     R2_ACCOUNT_ID: z
       .string()

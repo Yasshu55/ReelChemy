@@ -1,0 +1,272 @@
+import type {
+  EdlPatchResponse,
+  EdlV1,
+  Silence,
+  Transcript,
+} from "@reelchemy/edl";
+import { sql } from "drizzle-orm";
+import {
+  type AnyPgColumn,
+  bigint,
+  boolean,
+  check,
+  foreignKey,
+  index,
+  integer,
+  jsonb,
+  numeric,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from "drizzle-orm/pg-core";
+
+// SPEC.md §5. After an edit here, run `pnpm --filter @reelchemy/web db:generate`
+// and commit the new migration. Never change a migration that has been applied.
+
+const id = () => uuid().primaryKey().defaultRandom();
+const timestamptz = () => timestamp({ withTimezone: true });
+const createdAt = () => timestamptz().notNull().defaultNow();
+const userId = () =>
+  uuid()
+    .notNull()
+    .references(() => users.id);
+
+/** Limits a text column to a fixed list of values. */
+const oneOf = (name: string, column: AnyPgColumn, values: readonly string[]) =>
+  check(
+    name,
+    sql`${column} in (${sql.raw(values.map((value) => `'${value}'`).join(", "))})`,
+  );
+
+const PROJECT_STATUSES = ["uploading", "ingesting", "ready", "failed"] as const;
+const STT_PROVIDERS = ["deepgram", "sarvam"] as const;
+const STT_MODES = [
+  "default",
+  "transcribe",
+  "codemix",
+  "translit",
+  "verbatim",
+] as const;
+const EDL_SOURCES = ["initial_auto", "manual_ui", "ai_prompt"] as const;
+const RENDER_STATUSES = ["queued", "rendering", "completed", "failed"] as const;
+const PIPELINE_STAGES = ["ingest", "ai_patch", "render"] as const;
+const PIPELINE_STATUSES = ["success", "error"] as const;
+const CREDIT_REASONS = [
+  "signup_bonus",
+  "purchase",
+  "render_debit",
+  "render_refund",
+] as const;
+
+export const users = pgTable("users", {
+  id: id(),
+  email: text().notNull().unique(),
+  name: text(),
+  role: text().notNull().default("user"),
+  passwordHash: text(),
+  googleSub: text().unique(),
+  createdAt: createdAt(),
+});
+
+export const refreshTokens = pgTable(
+  "refresh_tokens",
+  {
+    id: id(),
+    userId: userId(),
+    familyId: uuid().notNull(),
+    /** SHA-256 of the opaque token. The token itself is never stored. */
+    tokenHash: text().notNull().unique(),
+    expiresAt: timestamptz().notNull(),
+    revokedAt: timestamptz(),
+    consumedAt: timestamptz(),
+    createdAt: createdAt(),
+  },
+  (t) => [index().on(t.userId), index().on(t.familyId)],
+);
+
+export const projects = pgTable(
+  "projects",
+  {
+    id: id(),
+    userId: userId(),
+    title: text().notNull(),
+    status: text({ enum: PROJECT_STATUSES }).notNull().default("uploading"),
+    rawVideoKey: text().notNull(),
+    expectedBytes: bigint({ mode: "number" }).notNull(),
+    // Measured or produced during ingest, so null until then.
+    rawDurationMs: integer(),
+    rawSizeBytes: bigint({ mode: "number" }),
+    rawEtag: text(),
+    playbackKey: text(),
+    audioKey: text(),
+    mediaExpiresAt: timestamptz(),
+    ingestJobId: uuid().unique(),
+    ingestDeadline: timestamptz(),
+    providerJobId: text(),
+    /** Private vendor evidence. Never return it to a browser. */
+    transcriptRawJson: jsonb().$type<unknown>(),
+    normalizedTranscriptJson: jsonb().$type<Transcript>(),
+    silencesJson: jsonb().$type<Silence[]>(),
+    currentEdlVersionId: uuid(),
+    redoIds: uuid().array().notNull().default([]),
+    sttProvider: text({ enum: STT_PROVIDERS }).notNull().default("deepgram"),
+    sttMode: text({ enum: STT_MODES }).notNull().default("default"),
+    errorMessage: text(),
+    createdAt: createdAt(),
+    updatedAt: timestamptz()
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    index().on(t.userId),
+    unique().on(t.id, t.userId),
+    // The head must be one of this project's own versions.
+    foreignKey({
+      name: "projects_head_fk",
+      columns: [t.id, t.currentEdlVersionId],
+      foreignColumns: [edlVersions.projectId, edlVersions.id],
+    }),
+    oneOf("projects_status_check", t.status, PROJECT_STATUSES),
+    oneOf("projects_stt_provider_check", t.sttProvider, STT_PROVIDERS),
+    oneOf("projects_stt_mode_check", t.sttMode, STT_MODES),
+  ],
+);
+
+/** Immutable history. Undo and redo move the project head between rows. */
+export const edlVersions = pgTable(
+  "edl_versions",
+  {
+    id: id(),
+    projectId: uuid()
+      .notNull()
+      .references((): AnyPgColumn => projects.id),
+    versionNumber: integer().notNull(),
+    parentVersionId: uuid(),
+    requestId: uuid().notNull(),
+    source: text({ enum: EDL_SOURCES }).notNull(),
+    promptText: text(),
+    patchJson: jsonb().$type<EdlPatchResponse>(),
+    edlJson: jsonb().$type<EdlV1>().notNull(),
+    modelUsed: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // These also serve lookups by project.
+    unique().on(t.projectId, t.id),
+    unique().on(t.projectId, t.versionNumber),
+    unique().on(t.projectId, t.requestId),
+    foreignKey({
+      name: "edl_versions_parent_fk",
+      columns: [t.projectId, t.parentVersionId],
+      foreignColumns: [t.projectId, t.id],
+    }),
+    oneOf("edl_versions_source_check", t.source, EDL_SOURCES),
+  ],
+);
+
+export const renderJobs = pgTable(
+  "render_jobs",
+  {
+    id: id(),
+    projectId: uuid().notNull(),
+    userId: userId(),
+    edlVersionId: uuid().notNull(),
+    requestId: uuid().notNull(),
+    deadline: timestamptz().notNull(),
+    status: text({ enum: RENDER_STATUSES }).notNull().default("queued"),
+    progressPct: integer().notNull().default(0),
+    outputVideoKey: text(),
+    outputSizeBytes: bigint({ mode: "number" }),
+    renderDurationMs: integer(),
+    errorMessage: text(),
+    createdAt: createdAt(),
+    completedAt: timestamptz(),
+  },
+  (t) => [
+    unique().on(t.projectId, t.requestId),
+    foreignKey({
+      name: "render_jobs_owner_fk",
+      columns: [t.projectId, t.userId],
+      foreignColumns: [projects.id, projects.userId],
+    }),
+    foreignKey({
+      name: "render_jobs_version_fk",
+      columns: [t.projectId, t.edlVersionId],
+      foreignColumns: [edlVersions.projectId, edlVersions.id],
+    }),
+    oneOf("render_jobs_status_check", t.status, RENDER_STATUSES),
+    check("render_jobs_progress_check", sql`${t.progressPct} between 0 and 100`),
+  ],
+);
+
+/** One terminal row per stage and attempt. Unknown counts and costs are null. */
+export const pipelineRuns = pgTable(
+  "pipeline_runs",
+  {
+    id: id(),
+    projectId: uuid().notNull(),
+    userId: userId(),
+    stage: text({ enum: PIPELINE_STAGES }).notNull(),
+    attemptId: uuid().notNull(),
+    provider: text().notNull(),
+    model: text(),
+    latencyMs: integer().notNull(),
+    inputTokens: integer(),
+    outputTokens: integer(),
+    thinkingTokens: integer(),
+    schemaValidFirstPass: boolean(),
+    estimatedCostUsd: numeric({ precision: 10, scale: 6 }),
+    retryCount: integer().notNull().default(0),
+    errorCode: text(),
+    status: text({ enum: PIPELINE_STATUSES }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.stage, t.attemptId),
+    index().on(t.projectId),
+    foreignKey({
+      name: "pipeline_runs_owner_fk",
+      columns: [t.projectId, t.userId],
+      foreignColumns: [projects.id, projects.userId],
+    }),
+    oneOf("pipeline_runs_stage_check", t.stage, PIPELINE_STAGES),
+    oneOf("pipeline_runs_status_check", t.status, PIPELINE_STATUSES),
+  ],
+);
+
+/** Inactive through Layer 4. Nothing writes to it before Layer 5. */
+export const creditLedger = pgTable(
+  "credit_ledger",
+  {
+    id: id(),
+    userId: userId(),
+    delta: integer().notNull(),
+    reason: text({ enum: CREDIT_REASONS }).notNull(),
+    /** Idempotency key for webhooks and render jobs. */
+    referenceId: text().notNull().unique(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index().on(t.userId),
+    oneOf("credit_ledger_reason_check", t.reason, CREDIT_REASONS),
+  ],
+);
+
+export const authAttempts = pgTable("auth_attempts", {
+  stateHash: text().primaryKey(),
+  expiresAt: timestamptz().notNull(),
+});
+
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    bucket: text().notNull(),
+    windowStart: timestamptz().notNull(),
+    count: integer().notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.bucket, t.windowStart] })],
+);

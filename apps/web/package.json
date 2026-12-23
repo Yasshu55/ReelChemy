@@ -7,24 +7,30 @@
     "dev": "next dev --hostname localhost --port 3000",
     "build": "next build",
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "drizzle-kit migrate",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@neondatabase/serverless": "1.2.2",
     "@opennextjs/cloudflare": "1.21.2",
     "@reelchemy/edl": "workspace:*",
     "@reelchemy/remotion": "workspace:*",
     "@remotion/player": "catalog:",
     "aws4fetch": "1.0.20",
+    "drizzle-orm": "0.45.4",
     "next": "16.5.3",
     "react": "catalog:",
     "react-dom": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "0.6.4",
     "@tailwindcss/postcss": "4.3.5",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "19.3.0",
+    "drizzle-kit": "0.31.11",
     "tailwindcss": "4.3.5",
     "typescript": "catalog:",
     "wrangler": "4.177.0"

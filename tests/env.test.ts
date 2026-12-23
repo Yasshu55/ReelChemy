@@ -14,10 +14,15 @@ const r2 = {
   R2_SECRET_ACCESS_KEY: "c".repeat(64),
   R2_BUCKET: "reelchemy-test",
 };
+const databasePassword = "db-password-that-must-not-print";
+const required = {
+  ...r2,
+  DATABASE_URL: `postgresql://app:${databasePassword}@db.example.com/app`,
+};
 const dev = {
   NODE_ENV: "development",
   APP_ORIGIN: "http://localhost:3000",
-  ...r2,
+  ...required,
 };
 
 describe("web settings", () => {
@@ -58,7 +63,18 @@ describe("web settings", () => {
     );
   });
 
-  it.each(Object.keys(r2))("requires a well-formed %s", (name) => {
+  it.each([
+    "https://app:pw@db.example.com/app",
+    "postgresql://db.example.com/app",
+    "postgresql://app@db.example.com/app",
+    "postgresql://app:pw@db.example.com",
+  ])("rejects the incomplete database URL %s", (url) => {
+    expect(() => parseWebEnv({ ...dev, DATABASE_URL: url })).toThrow(
+      "DATABASE_URL: must be",
+    );
+  });
+
+  it.each(Object.keys(required))("requires a well-formed %s", (name) => {
     expect(() => parseWebEnv({ ...dev, [name]: "" })).toThrow(
       `${name}: missing`,
     );
@@ -89,7 +105,7 @@ describe("doctor", () => {
 
   it("names bad and missing settings without their values", async () => {
     const checks = await checkSettings({
-      ...r2,
+      ...required,
       APP_ORIGIN: secret,
       R2_SECRET_ACCESS_KEY: secret,
       GOOGLE_CLIENT_SECRET: secret,
@@ -106,7 +122,7 @@ describe("doctor", () => {
     const { code, stdout, stderr } = await run(
       process.execPath,
       [path.join(root, "scripts", "doctor.mjs")],
-      { env: { ...process.env, ...dev, DATABASE_URL: secret } },
+      { env: { ...process.env, ...dev, GOOGLE_CLIENT_SECRET: secret } },
     ).then(
       (output) => ({ code: 0, ...output }),
       (error: { code: number; stdout: string; stderr: string }) => error,
@@ -121,6 +137,7 @@ describe("doctor", () => {
     expect(stdout).toMatch(/pnpm +\d+\.\d+\.\d+/);
     expect(stdout).toContain("is writable");
     expect(stdout + stderr).not.toContain(secret);
+    expect(stdout + stderr).not.toContain(databasePassword);
     expect(stdout + stderr).not.toContain(r2.R2_SECRET_ACCESS_KEY);
   }, 60_000);
 

@@ -17,7 +17,6 @@ const root = path.resolve(import.meta.dirname, "..");
 
 /** Settings that later tickets add. Listed so accounts can be set up early. */
 export const UPCOMING_SETTINGS = [
-  { ticket: "1.1", names: ["DATABASE_URL"] },
   { ticket: "1.4", names: ["GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"] },
   { ticket: "1.10", names: ["DEEPGRAM_API_KEY"] },
   { ticket: "1.11", names: ["SARVAM_API_KEY"] },

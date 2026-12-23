@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.1.
+- Current implementation ticket is 1.2.
 
 ## How to run a ticket
 
@@ -59,7 +59,14 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
 
 ## Layer 1 · Identity, uploads and ingest
 
-- [ ] **1.1 Data model.** Create apps/web/drizzle.config.ts, W/db/{client.ts,schema.ts,migrations/0000_core.sql}. Include SPEC.md §5 including the inactive ledger. Add DATABASE_URL to W/lib/env.ts and .env.example. DoD — `pnpm exec vitest run tests/db.live.test.ts` applies migration to empty Neon branch and rejects duplicate revisions, cross-project heads and owner mismatches.
+- [x] **1.1 Data model.** Create apps/web/drizzle.config.ts, W/db/{client.ts,schema.ts,migrations/0000_core.sql}. Include SPEC.md §5 including the inactive ledger. Add DATABASE_URL to W/lib/env.ts and .env.example. DoD — `pnpm exec vitest run tests/db.live.test.ts` applies migration to empty Neon branch and rejects duplicate revisions, cross-project heads and owner mismatches.
+  - Status: the DoD command passed on the Neon test branch on 2026-12-23, 14 of 14. The migration is applied there. It keeps no rows. Like the R2 check, ask the user before running it, and only after a migration changes.
+  - Files: those named above, plus apps/web/src/db/migrations/meta/{_journal,0000_snapshot}.json, apps/web/tests/{constraints,db.test,db.live.test}.ts, apps/web/{package.json,tsconfig.json}, pnpm-lock.yaml, scripts/doctor.mjs, docs/local.md, tests/env.test.ts.
+  - Added: drizzle-orm 0.45.4, @neondatabase/serverless 1.2.2, and for development drizzle-kit 0.31.11 and @electric-sql/pglite 0.6.4.
+  - Convention: database tests live in apps/web/tests, where Drizzle resolves. db.test.ts runs the same constraint checks offline on PGlite, as part of pnpm test. Put new constraint checks in constraints.ts so both use them.
+  - Schema: 9 tables per SPEC.md §5. Fixed-value columns are text with CHECK constraints. Foreign keys never cascade, so deleting a project must first clear its head and children. Never edit 0000_core.sql now that it is applied. Later migrations come from db:generate, or drizzle-kit generate --custom for functions.
+  - Migrations apply over a short WebSocket so each run is atomic. The app itself uses only the HTTP driver, through getDb().
+  - Env added, required by the web app: DATABASE_URL.
 - [ ] **1.2 Access boundary.** Create W/lib/{auth,cookies,origin}.ts and W/app/.well-known/jwks.json/route.ts. Add issuer, audience, origin, active kid and signing/verification keys to W/lib/env.ts and .env.example. DoD — `pnpm exec vitest run tests/access.test.ts` checks required claims, pinned ES256, rotation overlap, private key exclusion, cookie flags and missing/null/foreign Origin.
 - [ ] **1.3 Session rotation.** Create W/db/migrations/0001_rotate.sql, W/lib/refresh.ts, A/auth/{refresh,logout}/route.ts and W/lib/session-client.ts. DoD — `pnpm exec vitest run tests/refresh.live.test.ts` races two requests, confirms one successor then committed family revocation, tests independent families, absolute expiry, tab serialization and logout.
 - [ ] **1.4 Google login.** Create W/lib/{google,rate-limit}.ts, A/auth/google/{route.ts,callback/route.ts}, W/app/(auth)/login/page.tsx and W/app/dashboard/page.tsx. Add Google client settings and cookie encryption secret to W/lib/env.ts and .env.example. DoD — `pnpm exec vitest run tests/google.test.ts` rejects reused state, wrong verifier/nonce, invalid issuer/audience, email collisions and anonymous dashboard requests. Manually sign in and out on local HTTPS.
