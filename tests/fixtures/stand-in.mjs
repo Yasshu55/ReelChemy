@@ -49,9 +49,10 @@ async function database({ query, params }) {
  * @param {string} key
  * @param {import("node:http").IncomingHttpHeaders} headers
  * @param {Buffer} body
+ * @param {URLSearchParams} query
  * @returns {Reply}
  */
-function storage(method, key, headers, body) {
+function storage(method, key, headers, body, query) {
   const object = objects.get(key);
   if (method === "PUT") {
     if (headers["if-none-match"] === "*" && object) return { status: 412 };
@@ -74,6 +75,9 @@ function storage(method, key, headers, body) {
     etag: object.etag,
     "last-modified": object.at.toUTCString(),
     "accept-ranges": "bytes",
+    ...(query.has("response-content-disposition")
+      ? { "content-disposition": query.get("response-content-disposition") ?? "" }
+      : {}),
   };
   const range = /^bytes=(\d+)-(\d*)$/.exec(headers.range ?? "");
   const start = Number(range?.[1] ?? 0);
@@ -174,7 +178,7 @@ async function langfuse(headers, body) {
  * @returns {Promise<Reply>}
  */
 async function answer({ method = "", url = "", headers }, body) {
-  const { pathname } = new URL(url, STAND_IN);
+  const { pathname, searchParams } = new URL(url, STAND_IN);
   const [, host = "", ...rest] = pathname.split("/");
   const path = `/${rest.join("/")}`;
   if (host === "health") return { body: {} };
@@ -190,7 +194,7 @@ async function answer({ method = "", url = "", headers }, body) {
   }
   if (host === "api.sarvam.ai" && path === "/v1/chat/completions") return chat(body);
   if (host.endsWith(".r2.cloudflarestorage.com")) {
-    return storage(method, path, headers, body);
+    return storage(method, path, headers, body, searchParams);
   }
   if (path === "/sql") return database(JSON.parse(body.toString()));
   if (host === "api.deepgram.com") return { body: deepgram };

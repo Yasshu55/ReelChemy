@@ -27,5 +27,7 @@ export function findRenderBrowser() {
 }
 
 /** Builds the composition once, and again only after it changed. */
-export const makeBundle = () =>
-  promisify(execFile)(process.execPath, [path.join(root, "workers/media-worker/scripts/bundle.mjs")]);
+export async function makeBundle() {
+  const script = path.join(root, "workers/media-worker/scripts/bundle.mjs");
+  await promisify(execFile)(process.execPath, [script]);
+}

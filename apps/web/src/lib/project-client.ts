@@ -12,6 +12,7 @@ export type Project = Omit<
   versions: (Omit<ProjectView["versions"][number], "createdAt"> & {
     createdAt: string;
   })[];
+  latestRender: Omit<NonNullable<ProjectView["latestRender"]>, "createdAt"> | null;
 };
 export type Media = NonNullable<Project["media"]>;
 

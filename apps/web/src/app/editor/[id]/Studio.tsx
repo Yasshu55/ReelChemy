@@ -19,6 +19,7 @@ import {
 import { sessionClient } from "@/lib/session-client";
 import { Chat } from "./Chat";
 import { Controls } from "./Controls";
+import { Export } from "./Export";
 import { History } from "./History";
 import { Preview } from "./Preview";
 import { Transcript } from "./Transcript";
@@ -186,6 +187,7 @@ function Workspace({
       </section>
       <div className="flex min-w-0 flex-col gap-8">
         <History snapshot={snapshot} store={store} />
+        <Export project={project} snapshot={snapshot} />
         <Chat snapshot={snapshot} store={store} />
         <Controls edl={edl} store={store} />
         <Transcript edl={edl} store={store} player={player} />

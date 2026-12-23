@@ -3,6 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { projects } from "../src/db/schema.ts";
+import { describeExportFailure, readExport, startExport } from "../src/lib/render-client.ts";
 import { attachmentHeader, exportKey } from "../src/lib/render.ts";
 import { parseWorkerEnv } from "../../../workers/media-worker/src/env.mjs";
 import type { Job } from "../../../workers/media-worker/src/local-server.mjs";
@@ -109,6 +110,28 @@ it("sends jobs that the real worker accepts", async () => {
   expect(download).toHaveBeenCalled();
   expect(answers).toEqual(["recorded", "recorded"]);
   expect(await renderRow(job.jobId)).toMatchObject({ status: "failed", errorMessage: "download_source_missing" });
+});
+
+describe("in the browser", () => {
+  const reply = (body: unknown, status = 200) => vi.fn(async (_url: string, _init?: RequestInit) => Response.json(body, { status }));
+
+  it("asks again after a lost answer, with the same request", async () => {
+    const send = reply({ id: "job" }, 202).mockRejectedValueOnce(new TypeError("offline"));
+    expect(await startExport(send, "p", "v")).toEqual({ id: "job" });
+    const [first, second] = send.mock.calls.map(([, init]) => init?.body);
+    expect(second).toBe(first);
+    expect(JSON.parse(String(first))).toEqual({ requestId: expect.any(String) as string, versionId: "v" });
+    expect(await startExport(vi.fn(() => Promise.reject(new TypeError("offline"))), "p", "v")).toEqual({ errorCode: "failed" });
+    expect(await startExport(reply({ error: "x" }, 401), "p", "v")).toEqual({ errorCode: "signed_out" });
+  });
+
+  it("goes on after a short problem, and stops at a final one", async () => {
+    expect(await readExport(reply({}, 500), "p", "j")).toBeNull();
+    expect(await readExport(vi.fn(() => Promise.reject(new TypeError("offline"))), "p", "j")).toBeNull();
+    expect(await readExport(reply({ error: "export_expired" }, 410), "p", "j")).toMatchObject({ status: "failed", errorCode: "export_expired" });
+    expect(describeExportFailure("export_expired")).toContain("7 days");
+    expect(describeExportFailure("some_new_code")).toBe("The export failed. Please try again.");
+  });
 });
 
 describe("the file name of a download", () => {

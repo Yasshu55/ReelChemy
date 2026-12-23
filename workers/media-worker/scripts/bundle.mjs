@@ -2,7 +2,7 @@
 // waits for it. Skips the work if nothing changed since the last time.
 //   node workers/media-worker/scripts/bundle.mjs
 import { createHash } from "node:crypto";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -28,21 +28,37 @@ function sourceHash() {
   return hash.digest("hex");
 }
 
+/** Left behind by builds that were stopped. No build takes this long. */
+async function removeOldBuilds() {
+  const folder = path.dirname(BUNDLE_DIRECTORY);
+  if (!existsSync(folder)) return;
+  for (const name of readdirSync(folder)) {
+    const file = path.join(folder, name);
+    if (!name.startsWith(`${path.basename(BUNDLE_DIRECTORY)}-`)) continue;
+    if (Date.now() - statSync(file).mtimeMs > 15 * 60_000) await rm(file, { recursive: true, force: true });
+  }
+}
+
 const wanted = sourceHash();
-if (existsSync(stamp) && readFileSync(stamp, "utf8") === wanted) {
+const isCurrent = () => existsSync(stamp) && readFileSync(stamp, "utf8") === wanted;
+if (isCurrent()) {
   console.log("Export bundle is up to date");
 } else {
+  await removeOldBuilds();
   // Built beside the old one, so a failed or stopped build leaves that intact.
-  const next = `${BUNDLE_DIRECTORY}-next`;
-  await rm(next, { recursive: true, force: true });
+  // Two builds at once, such as of a test and pnpm dev, do not meet either.
+  const next = `${BUNDLE_DIRECTORY}-${process.pid}`;
   await bundle({
     entryPoint: path.join(composition, "src/entry.ts"),
     outDir: next,
     publicDir: path.join(composition, "public"),
     enableCaching: false,
   });
+  await writeFile(path.join(next, path.basename(stamp)), wanted);
   await rm(BUNDLE_DIRECTORY, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
-  await rename(next, BUNDLE_DIRECTORY);
-  await writeFile(stamp, wanted);
+  await rename(next, BUNDLE_DIRECTORY).catch(async (error) => {
+    await rm(next, { recursive: true, force: true });
+    if (!isCurrent()) throw error;
+  });
   console.log("Export bundle built");
 }

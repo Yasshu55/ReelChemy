@@ -243,6 +243,7 @@ export async function readHistory(db: Db, projectId: string) {
         edlVersionId: renderJobs.edlVersionId,
         status: renderJobs.status,
         progressPct: renderJobs.progressPct,
+        errorCode: renderJobs.errorMessage,
         createdAt: renderJobs.createdAt,
       })
       .from(renderJobs)

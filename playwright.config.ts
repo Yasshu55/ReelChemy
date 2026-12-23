@@ -4,6 +4,7 @@ import { defineConfig } from "@playwright/test";
 import { fakeAuthSettings } from "./apps/web/tests/fixtures.ts";
 import live from "./playwright.live.config.ts";
 import { STAND_IN } from "./tests/fixtures/offline-fetch.mjs";
+import { findRenderBrowser } from "./tests/fixtures/render-browser.mjs";
 
 // Runs every browser test against stand-ins, for free. No request leaves this
 // machine, and nothing in .env.local is used:
@@ -12,6 +13,7 @@ if (process.env.E2E_OFFLINE !== "1") {
   // Playwright's worker processes load this file again and keep these values.
   Object.assign(process.env, {
     ...fakeAuthSettings(),
+    ...findRenderBrowser(),
     E2E_OFFLINE: "1",
     APP_ORIGIN: "http://localhost:3000",
     DATABASE_URL: "postgresql://app:pw@db.offline.example/app",
