@@ -134,6 +134,8 @@ describe("web settings", () => {
 describe("worker settings", () => {
   const worker = {
     APP_ORIGIN: dev.APP_ORIGIN,
+    R2_ACCOUNT_ID: dev.R2_ACCOUNT_ID,
+    R2_BUCKET: dev.R2_BUCKET,
     WORKER_DISPATCH_KEY: dev.WORKER_DISPATCH_KEY,
     WORKER_CALLBACK_KEY: dev.WORKER_CALLBACK_KEY,
   };
@@ -154,7 +156,13 @@ describe("worker settings", () => {
 });
 
 describe("worker keys and origin", () => {
-  it.each(["APP_ORIGIN", "WORKER_DISPATCH_KEY", "WORKER_CALLBACK_KEY"])(
+  it.each([
+    "APP_ORIGIN",
+    "R2_ACCOUNT_ID",
+    "R2_BUCKET",
+    "WORKER_DISPATCH_KEY",
+    "WORKER_CALLBACK_KEY",
+  ])(
     "requires a well-formed %s",
     (name) => {
       expect(() => parseWorkerEnv({ ...dev, [name]: "" })).toThrow(

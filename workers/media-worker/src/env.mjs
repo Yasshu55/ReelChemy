@@ -16,6 +16,9 @@ export const WorkerEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("production"),
   FFMPEG_PATH: z.string().default("ffmpeg"),
   FFPROBE_PATH: z.string().default("ffprobe"),
+  // Uploads may be downloaded only from this bucket. These are not secrets.
+  R2_ACCOUNT_ID: z.string().regex(/^[0-9a-f]{32}$/, "must be 32 lowercase hex characters"),
+  R2_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a bucket name"),
   // The web app. Results are sent only to this origin.
   APP_ORIGIN: z.string().refine(isExactOrigin, "must be an exact origin"),
   WORKER_PORT: z.coerce.number("must be a port").int().min(1024).max(65535).default(4100),

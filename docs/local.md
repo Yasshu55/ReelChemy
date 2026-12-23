@@ -33,6 +33,8 @@ Then open http://localhost:3000.
 
 The doctor prints one line per check. `fail` blocks the current ticket and sets exit code 1. `warn` marks something a later ticket needs. It prints setting names, never values.
 
+`pnpm test` needs FFmpeg and FFprobe. It creates small test videos with them. After installing FFmpeg, open a new terminal and restart your editor so they see the new `PATH`.
+
 If a tool is installed but not on `PATH`, set its full path in `FFMPEG_PATH` or `FFPROBE_PATH`.
 
 Install dependencies separately in Windows and WSL. The two need different native binaries, so they cannot share one `node_modules` folder.
@@ -45,7 +47,8 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 |---|---|---|---|
 | `APP_ORIGIN` | web, worker | 0.2 | Exact origin, no trailing slash. HTTPS is required in production |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | worker | 0.2 | Optional |
-| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | web | 0.8 | Required. Test bucket only |
+| `R2_ACCOUNT_ID`, `R2_BUCKET` | web, worker | 0.8 | Required. Test bucket only |
+| `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | web | 0.8 | Required. The worker never uses them |
 | `DATABASE_URL` | web | 1.1 | Required. Neon test branch |
 | `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_ACTIVE_KID`, `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEYS`, `AUTH_COOKIE_SECRET` | web | 1.2, 1.4 | Required. Created by `node scripts/auth-keys.mjs` |
 | `WORKER_ORIGIN` | web | 1.7 | Required. Created by `node scripts/auth-keys.mjs`. HTTPS is required in production |

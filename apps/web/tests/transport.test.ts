@@ -23,6 +23,8 @@ const base = fakeEnv();
 const workerEnv = parseWorkerEnv({
   NODE_ENV: "test",
   APP_ORIGIN: base.APP_ORIGIN,
+  R2_ACCOUNT_ID: base.R2_ACCOUNT_ID,
+  R2_BUCKET: base.R2_BUCKET,
   WORKER_DISPATCH_KEY: base.WORKER_DISPATCH_KEY,
   WORKER_CALLBACK_KEY: base.WORKER_CALLBACK_KEY,
 });

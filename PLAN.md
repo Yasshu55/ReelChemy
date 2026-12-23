@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.8. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 1.9. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -105,7 +105,13 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - A worker remembers accepted messages only while it runs. Webhooks must therefore still accept duplicate events safely.
   - For 1.8: allowlist the storage host before downloading job URLs, and give FFmpeg a minimal environment, because the worker process holds every value from .env.local.
   - Schema changes: none. Env added: WORKER_DISPATCH_KEY and WORKER_CALLBACK_KEY (web and worker), WORKER_ORIGIN and INGEST_DEADLINE_SECONDS (web), WORKER_PORT and APP_ORIGIN (worker).
-- [ ] **1.8 Media safety.** Create M/{probe,process,download}.mjs and tests/fixtures/media.mjs. DoD — `pnpm exec vitest run tests/probe.test.ts` checks actual bytes, ETag race, malformed streams, missing audio, 60/61/65/66 s, misleading metadata, shell metacharacters, timeout and temp cleanup before STT.
+- [x] **1.8 Media safety.** Create M/{probe,process,download}.mjs and tests/fixtures/media.mjs. DoD — `pnpm exec vitest run tests/probe.test.ts` checks actual bytes, ETag race, malformed streams, missing audio, 60/61/65/66 s, misleading metadata, shell metacharacters, timeout and temp cleanup before STT.
+  - Status: the DoD tests pass on Windows with FFmpeg 9.1. `pnpm test` now needs FFmpeg and FFprobe on PATH, or FFMPEG_PATH and FFPROBE_PATH set in the shell.
+  - Files: those named above, plus M/env.mjs, tests/{probe,env}.test.ts, apps/web/tests/transport.test.ts, docs/local.md.
+  - For 1.12, in this order: withJobDirectory(work), downloadSource(source, file, {allowedPrefix: rawStoragePrefix(env), signal}), then probeMedia(env, file, {signal}). Errors are ProcessError, DownloadError or MediaError, each with a code. Only a MediaError means the file itself is bad. The download URL must be signed with if-match.
+  - Duration comes from decoded frames, so false metadata has no effect. Audio ending up to 100 ms after the picture is codec padding and is not counted, so 1.9 must trim it. The limit is exactly 60000 ms, so a phone clip of 60.03 s is refused.
+  - Limits: 4K in either orientation and 14400 frames. Decoding stops at 66 s or 180 s of work. FFmpeg may open only local MP4, MOV and WebM files (SAFE_INPUT), and runs without the worker's secrets. Use SAFE_INPUT and runProcess in 1.9 too.
+  - Schema changes: none. Env changed: the worker now requires R2_ACCOUNT_ID and R2_BUCKET, to know which storage address is allowed. It has no R2 keys.
 - [ ] **1.9 Canonical media.** Create M/{master,analysis}.mjs. DoD — `pnpm exec vitest run tests/media.test.ts` verifies rotated MOV, VFR WebM and delayed audio produce aligned CFR master, PCM sidecar, WAV, short pauses and trailing silence.
 - [ ] **1.10 Deepgram adapter.** Create M/stt/{index,deepgram}.mjs and tests/fixtures/deepgram.json. Edit M/env.mjs and .env.example for provider and Deepgram key. DoD — `pnpm exec vitest run tests/deepgram.test.ts` verifies Nova-3 flags, one alternative, punctuation, filler classification, stable IDs and malformed response handling.
 - [ ] **1.11 Sarvam adapter.** Create M/stt/{sarvam,batch}.mjs and tests/fixtures/sarvam.json. Edit M/stt/index.mjs, M/env.mjs and .env.example for Sarvam key/mode. DoD — `pnpm exec vitest run tests/sarvam.test.ts` checks 30 s REST, longer Batch, job reuse, polling timeout, null repair, no double offsets and invalid modes.
