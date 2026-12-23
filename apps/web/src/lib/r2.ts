@@ -17,6 +17,8 @@ export interface PresignOptions {
   expiresInSeconds: number;
   /** The caller must send exactly these headers. R2 rejects any other value. */
   headers?: Record<string, string>;
+  /** Content-Disposition of the answer, such as a download's file name. */
+  responseDisposition?: string;
 }
 
 /**
@@ -25,7 +27,7 @@ export interface PresignOptions {
  */
 export async function presign(
   settings: R2Settings,
-  { method, key, expiresInSeconds, headers = {} }: PresignOptions,
+  { method, key, expiresInSeconds, headers = {}, responseDisposition }: PresignOptions,
 ): Promise<string> {
   // URL parsing would resolve "." and ".." to a different object.
   if (key.split("/").some((part) => /^\.{0,2}$/.test(part))) {
@@ -45,6 +47,10 @@ export async function presign(
     `https://${settings.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${path}`,
   );
   url.searchParams.set("X-Amz-Expires", String(expiresInSeconds));
+
+  if (responseDisposition !== undefined) {
+    url.searchParams.set("response-content-disposition", responseDisposition);
+  }
 
   const signed = await new AwsV4Signer({
     method,

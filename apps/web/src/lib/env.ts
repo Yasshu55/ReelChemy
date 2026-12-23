@@ -116,6 +116,13 @@ export const WebEnvSchema = z
       .min(60, "must be at least 60")
       .max(3600, "must be at most 3600")
       .default(900),
+    /** Includes waiting for exports that were started earlier. */
+    RENDER_DEADLINE_SECONDS: z.coerce
+      .number("must be whole seconds")
+      .int("must be whole seconds")
+      .min(60, "must be at least 60")
+      .max(3600, "must be at most 3600")
+      .default(1800),
     // Private bucket and an Object Read & Write key limited to it.
     R2_ACCOUNT_ID: z
       .string()

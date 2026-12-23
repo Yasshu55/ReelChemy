@@ -27,7 +27,7 @@ const dev = {
   ...required,
 };
 
-const defaults = { INGEST_DEADLINE_SECONDS: 900, LLM_REASONING: "none", LOCAL_CLI_PORT: 4101 };
+const defaults = { INGEST_DEADLINE_SECONDS: 900, RENDER_DEADLINE_SECONDS: 1800, LLM_REASONING: "none", LOCAL_CLI_PORT: 4101 };
 
 describe("web settings", () => {
   it("requires a loopback worker, separate keys and a sane deadline", () => {
@@ -40,9 +40,9 @@ describe("web settings", () => {
       changed({ WORKER_CALLBACK_KEY: dev.WORKER_DISPATCH_KEY }),
     ).toThrow("WORKER_CALLBACK_KEY: must differ");
     for (const value of ["59", "3601", "90.5", "soon"]) {
-      expect(changed({ INGEST_DEADLINE_SECONDS: value })).toThrow(
-        "INGEST_DEADLINE_SECONDS: must be",
-      );
+      for (const name of ["INGEST_DEADLINE_SECONDS", "RENDER_DEADLINE_SECONDS"]) {
+        expect(changed({ [name]: value })).toThrow(`${name}: must be`);
+      }
     }
     expect(changed({ INGEST_DEADLINE_SECONDS: "120" })()).toMatchObject({
       INGEST_DEADLINE_SECONDS: 120,

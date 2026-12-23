@@ -25,7 +25,7 @@ import { DispatchError, dispatchJob } from "./worker";
 /** R2 deletes uploads and everything made from them after this. */
 export const RETENTION_MS = 7 * 24 * 60 * 60 * 1000;
 /** The worker may still be finishing when the deadline passes. */
-const URL_MARGIN_SECONDS = 5 * 60;
+export const URL_MARGIN_SECONDS = 5 * 60;
 const STORAGE_TIMEOUT_MS = 10_000;
 
 export interface IngestContext extends AuthContext {

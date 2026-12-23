@@ -57,6 +57,7 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `WORKER_ORIGIN` | web | 1.7 | Required. Created by `node scripts/auth-keys.mjs`. HTTPS is required in production |
 | `WORKER_DISPATCH_KEY`, `WORKER_CALLBACK_KEY` | web, worker | 1.7 | Required, and must differ. Created by the same script |
 | `INGEST_DEADLINE_SECONDS` | web | 1.7 | Optional, default 900 |
+| `RENDER_DEADLINE_SECONDS` | web | 4.2 | Optional, default 1800. Includes the wait for earlier exports |
 | `WORKER_PORT` | worker | 1.7 | Optional, default 4100. Must match `WORKER_ORIGIN` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | Required. OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | Needed only for projects that use Deepgram, the default |

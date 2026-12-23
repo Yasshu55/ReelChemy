@@ -7,6 +7,7 @@ import {
   pipelineRuns,
   projects,
   rateLimits,
+  renderJobs,
   users,
 } from "../src/db/schema.ts";
 import { signAccessToken } from "../src/lib/auth.ts";
@@ -166,6 +167,7 @@ export function ingestTools(env: WebEnv, db: Db) {
       .from(projects)
       .where(inArray(projects.userId, userIds));
     await db.delete(pipelineRuns).where(inArray(pipelineRuns.userId, userIds));
+    await db.delete(renderJobs).where(inArray(renderJobs.userId, userIds));
     await db
       .update(projects)
       .set({ currentEdlVersionId: null })
@@ -175,7 +177,7 @@ export function ingestTools(env: WebEnv, db: Db) {
     await db.delete(rateLimits).where(
       inArray(
         rateLimits.bucket,
-        userIds.map((id) => `ingest:${id}`),
+        userIds.flatMap((id) => [`ingest:${id}`, `render:${id}`]),
       ),
     );
     await db.delete(users).where(inArray(users.id, userIds));
@@ -193,6 +195,7 @@ export function ingestTools(env: WebEnv, db: Db) {
     versionsOf,
     cleanUp,
     replies,
+    jobs,
     send,
     reset: () => Object.assign(replies, defaults),
   };
