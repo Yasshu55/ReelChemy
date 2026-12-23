@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.3.
+- Current implementation ticket is 1.4.
 
 ## How to run a ticket
 
@@ -73,7 +73,14 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Cookies: rc_access on /, rc_refresh on /api/auth. Secure only in production, per CLAUDE.md. Add new cookies to the PATHS table so clearing always matches.
   - Env added, required by the web app: JWT_ISSUER, JWT_AUDIENCE, JWT_ACTIVE_KID, JWT_PRIVATE_KEY, JWT_PUBLIC_KEYS. `node scripts/auth-keys.mjs` creates them. docs/local.md has the rotation steps.
   - Trap: TypeScript's ** skips dot folders, so tsconfig names src/app/.well-known explicitly.
-- [ ] **1.3 Session rotation.** Create W/db/migrations/0001_rotate.sql, W/lib/refresh.ts, A/auth/{refresh,logout}/route.ts and W/lib/session-client.ts. DoD — `pnpm exec vitest run tests/refresh.live.test.ts` races two requests, confirms one successor then committed family revocation, tests independent families, absolute expiry, tab serialization and logout.
+- [x] **1.3 Session rotation.** Create W/db/migrations/0001_rotate.sql, W/lib/refresh.ts, A/auth/{refresh,logout}/route.ts and W/lib/session-client.ts. DoD — `pnpm exec vitest run tests/refresh.live.test.ts` races two requests, confirms one successor then committed family revocation, tests independent families, absolute expiry, tab serialization and logout.
+  - Status: the DoD command passed on the Neon test branch on 2026-12-23, 9 of 9, and the 1.1 check passed again, 14 of 14. Migration 0001 is applied there.
+  - Files: those named above, plus W/db/migrations/meta/_journal.json and 0001_snapshot.json, apps/web/tests/{sessions,pglite,neon,refresh.test,refresh.live.test,db.live.test}.ts.
+  - Schema: functions rotate_refresh_token(hash, new_hash) and revoke_refresh_family(hash). Both take a transaction lock on familyId, then read again. No table changes.
+  - refresh.test.ts runs the same checks offline on PGlite, which has one connection. Only the live test proves the locking, so run it once when either function changes, after asking the user.
+  - Run live database tests with --no-file-parallelism when naming more than one, because each applies the migrations.
+  - Browser code must use sessionClient() for refresh, logout and API calls. A second refresh path would bypass the tab lock and could end sessions.
+  - Env changes: none.
 - [ ] **1.4 Google login.** Create W/lib/{google,rate-limit}.ts, A/auth/google/{route.ts,callback/route.ts}, W/app/(auth)/login/page.tsx and W/app/dashboard/page.tsx. Add Google client settings and cookie encryption secret to W/lib/env.ts and .env.example. DoD — `pnpm exec vitest run tests/google.test.ts` rejects reused state, wrong verifier/nonce, invalid issuer/audience, email collisions and anonymous dashboard requests. Manually sign in and out on local HTTPS.
 - [ ] **1.5 Password boundary.** Create A/auth/{register,login}/route.ts, W/lib/password.ts and W/app/(auth)/signup/page.tsx. Edit login page, W/lib/env.ts and .env.example for default-off paid setting. DoD — `pnpm exec vitest run tests/password.test.ts` proves Free never invokes a KDF, paid fixture verifies salted hashes, throttles failures and issues identical cookies. Keep disabled until paid CPU measurement passes.
 - [ ] **1.6 Upload API.** Create A/uploads/presign/route.ts, W/db/projects.ts and W/app/dashboard/Upload.tsx. Edit dashboard page. DoD — `pnpm exec vitest run tests/upload.test.ts` checks UUID keys, exact byte ceiling, bad extensions, owner scope, Origin, expired signatures and upload failure recovery.
