@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 3.1. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 3.2. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -241,7 +241,15 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
 
 ## Layer 3 · Prompt edits
 
-- [ ] **3.1 Hosted router.** Create W/lib/llm/{types,index,api-provider}.ts. Edit W/lib/env.ts and .env.example for provider, model and API keys. DoD — `pnpm exec vitest run tests/api-provider.test.ts` inspects Google, OpenRouter, Cerebras, Groq and Sarvam wire fixtures including legacy v1 chat URL, reasoning disabled, output budget, usage, timeout and truncation.
+- [x] **3.1 Hosted router.** Create W/lib/llm/{types,index,api-provider}.ts. Edit W/lib/env.ts and .env.example for provider, model and API keys. DoD — `pnpm exec vitest run tests/api-provider.test.ts` inspects Google, OpenRouter, Cerebras, Groq and Sarvam wire fixtures including legacy v1 chat URL, reasoning disabled, output budget, usage, timeout and truncation.
+  - Status: the DoD test passes offline. tests/fixtures/llm.ts is written by hand from vendor docs read on 2026-12-23. No vendor has been called yet. The first planned real call is in 3.5 and uses credit, so ask the user first.
+  - Files: those named above, plus tests/{api-provider,env}.test.ts, tests/fixtures/llm.ts, docs/local.md, SPEC.md, apps/web/package.json, pnpm-lock.yaml (ai 7, @ai-sdk/openai-compatible 3).
+  - Corrected in SPEC.md: Sarvam v1 turns thinking off with reasoning_effort null, not "none".
+  - One adapter serves all five vendors through their OpenAI-compatible chat URL. VENDORS in api-provider.ts holds the differences.
+  - Limits: 4096 output tokens including thinking, 60 s, no hidden retries. Every vendor gets JSON mode, so the system prompt must contain the word JSON. The answer is not validated here, 3.3 does that.
+  - LlmError never holds the prompt, answer, key or vendor message. It keeps the usage of an answer that was cut off or refused, since that is billed. Record it. Unknown counts are null. Only OpenRouter reports a cost.
+  - getLlmProvider(env) returns null when no model is set up. 3.3 must answer that clearly.
+  - Env added, all optional: LLM_PROVIDER, LLM_MODEL, LLM_REASONING, GEMINI_API_KEY, OPENROUTER_API_KEY, CEREBRAS_API_KEY, GROQ_API_KEY. The web app now also reads SARVAM_API_KEY. Schema changes: none.
 - [ ] **3.2 Local adapter.** Create workers/media-worker/dev/{local-cli,cli-server}.mjs and W/lib/llm/local-client.ts. Edit scripts/dev.mjs, W/lib/llm/index.ts, M/env.mjs and .env.example for dev guards, executable allowlist and loopback authentication. DoD — `pnpm exec vitest run tests/cli.test.ts` exercises both negative guards, Windows argv, literal hostile prompts, disabled tools, timeout and no production fallback.
 - [ ] **3.3 Patch service.** Create W/lib/llm/patch.ts and A/projects/[id]/edl/prompt/route.ts. Edit W/db/versions.ts and W/lib/telemetry.ts. DoD — `pnpm exec vitest run tests/prompt.test.ts` rejects >500 chars, throttles per user, limits repair to one, rejects invented IDs and stale heads, records success/failure usage without partial writes.
 - [ ] **3.4 Tracing and chat.** Create W/lib/llm/tracing.ts and W/app/editor/[id]/Chat.tsx. Edit Studio.tsx, W/lib/llm/patch.ts, W/lib/env.ts and .env.example for Langfuse. DoD — `pnpm exec playwright test tests/chat.spec.ts` shows summary and preview from saved EDL, undoes edit, handles trace outage and asserts redacted spans with retry totals.

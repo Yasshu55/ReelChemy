@@ -57,7 +57,10 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `WORKER_PORT` | worker | 1.7 | Optional, default 4100. Must match `WORKER_ORIGIN` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | Required. OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | Needed only for projects that use Deepgram, the default |
-| `SARVAM_API_KEY` | worker, later web | 1.11 | Needed only for projects that use Sarvam |
+| `SARVAM_API_KEY` | worker, web | 1.11, 3.1 | Needed only for projects that use Sarvam, or for `LLM_PROVIDER=sarvam` |
+| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. Without them only manual edits work. `google`, `openrouter`, `cerebras`, `groq` or `sarvam` |
+| `LLM_REASONING` | web | 3.1 | Optional, default `none`. Models that always think refuse `none`, so give those their lowest level |
+| `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CEREBRAS_API_KEY`, `GROQ_API_KEY` | web | 3.1 | Only the chosen vendor's key is needed |
 
 A setting takes effect once its ticket adds it to `env.ts` or `env.mjs`. Setting it earlier is harmless.
 

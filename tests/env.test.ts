@@ -27,7 +27,7 @@ const dev = {
   ...required,
 };
 
-const defaults = { INGEST_DEADLINE_SECONDS: 900 };
+const defaults = { INGEST_DEADLINE_SECONDS: 900, LLM_REASONING: "none" };
 
 describe("web settings", () => {
   it("requires a loopback worker, separate keys and a sane deadline", () => {

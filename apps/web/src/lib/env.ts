@@ -56,6 +56,20 @@ const DatabaseUrlSchema = z.string().refine(
   { error: "must be a postgresql:// connection string from Neon" },
 );
 
+const ApiKeySchema = z
+  .string()
+  .regex(/^[\x21-\x7e]{8,}$/, "must be a key without spaces")
+  .optional();
+
+/** Each model vendor, and the setting that holds its key. */
+const LLM_KEYS = {
+  google: "GEMINI_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  cerebras: "CEREBRAS_API_KEY",
+  groq: "GROQ_API_KEY",
+  sarvam: "SARVAM_API_KEY",
+} as const;
+
 export const WebEnvSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]),
@@ -113,6 +127,26 @@ export const WebEnvSchema = z
     R2_BUCKET: z
       .string()
       .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a bucket name"),
+    // The model for prompt edits. Without one, only manual edits work.
+    LLM_PROVIDER: z
+      .enum(["google", "openrouter", "cerebras", "groq", "sarvam"], {
+        error: "must be google, openrouter, cerebras, groq or sarvam",
+      })
+      .optional(),
+    LLM_MODEL: z
+      .string()
+      .regex(/^[\w./:~-]{1,100}$/, "must be a model name without spaces")
+      .optional(),
+    LLM_REASONING: z
+      .enum(["none", "minimal", "low", "medium", "high"], {
+        error: "must be none, minimal, low, medium or high",
+      })
+      .default("none"),
+    GEMINI_API_KEY: ApiKeySchema,
+    OPENROUTER_API_KEY: ApiKeySchema,
+    CEREBRAS_API_KEY: ApiKeySchema,
+    GROQ_API_KEY: ApiKeySchema,
+    SARVAM_API_KEY: ApiKeySchema,
   })
   .superRefine((env, ctx) => {
     // The published set must be able to verify what the private key signs.
@@ -137,6 +171,25 @@ export const WebEnvSchema = z
         path: ["JWT_PUBLIC_KEYS"],
         message: "must include the active key once, with unique key IDs",
       });
+    }
+
+    if (env.LLM_PROVIDER) {
+      const key = LLM_KEYS[env.LLM_PROVIDER];
+      for (const name of ["LLM_MODEL", key] as const) {
+        if (env[name] !== undefined) continue;
+        ctx.addIssue({
+          code: "custom",
+          path: [name],
+          message: `needed for LLM_PROVIDER=${env.LLM_PROVIDER}`,
+        });
+      }
+      if (env.LLM_PROVIDER === "sarvam" && env.LLM_MODEL && env.LLM_MODEL !== "sarvam-105b") {
+        ctx.addIssue({
+          code: "custom",
+          path: ["LLM_MODEL"],
+          message: "must be sarvam-105b for Sarvam",
+        });
+      }
     }
 
     if (env.WORKER_DISPATCH_KEY === env.WORKER_CALLBACK_KEY) {
