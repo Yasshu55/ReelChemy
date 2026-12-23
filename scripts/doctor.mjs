@@ -15,7 +15,7 @@ const root = path.resolve(import.meta.dirname, "..");
 /** @typedef {{ status: Status, name: string, detail: string }} Check */
 /** @typedef {Record<string, string | undefined>} Env */
 
-/** Settings that later tickets add. Listed so accounts can be set up early. */
+/** Not required to start, but needed by the ticket named here. */
 export const UPCOMING_SETTINGS = [
   { ticket: "1.10", names: ["DEEPGRAM_API_KEY"] },
   { ticket: "1.11", names: ["SARVAM_API_KEY"] },

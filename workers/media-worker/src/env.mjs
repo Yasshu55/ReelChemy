@@ -16,6 +16,12 @@ export const WorkerEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("production"),
   FFMPEG_PATH: z.string().default("ffmpeg"),
   FFPROBE_PATH: z.string().default("ffprobe"),
+  // Optional, so one speech provider is enough. Each project names its own, and
+  // a job fails with a clear code if that provider has no key.
+  DEEPGRAM_API_KEY: z
+    .string()
+    .regex(/^[\w-]{20,}$/, "must be a Deepgram API key")
+    .optional(),
   // Uploads may be downloaded only from this bucket. These are not secrets.
   R2_ACCOUNT_ID: z.string().regex(/^[0-9a-f]{32}$/, "must be 32 lowercase hex characters"),
   R2_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a bucket name"),

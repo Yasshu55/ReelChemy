@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.10. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 1.11. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -121,7 +121,15 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Known gap: HDR phone video is converted without tone mapping, so its colors can look flat. Check this with a real HDR clip in 1.14.
   - FFmpeg trap: -frames:v also ends the other streams of the same output. Limit frames with a trim filter, or use separate outputs as createMaster does.
   - Schema/env changes: none.
-- [ ] **1.10 Deepgram adapter.** Create M/stt/{index,deepgram}.mjs and tests/fixtures/deepgram.json. Edit M/env.mjs and .env.example for provider and Deepgram key. DoD — `pnpm exec vitest run tests/deepgram.test.ts` verifies Nova-3 flags, one alternative, punctuation, filler classification, stable IDs and malformed response handling.
+- [x] **1.10 Deepgram adapter.** Create M/stt/{index,deepgram}.mjs and tests/fixtures/deepgram.json. Edit M/env.mjs and .env.example for provider and Deepgram key. DoD — `pnpm exec vitest run tests/deepgram.test.ts` verifies Nova-3 flags, one alternative, punctuation, filler classification, stable IDs and malformed response handling.
+  - Status: the DoD tests pass offline. tests/fixtures/deepgram.json is a hand-written sample in the documented format, not a recorded answer. The first real call is in 1.14 and uses credit, so ask the user first.
+  - Files: those named above, plus M/stt/provider.mjs (contract, SttError, requestJson, toTimes), tests/deepgram.test.ts, tests/env.test.ts, scripts/doctor.mjs, docs/local.md.
+  - transcribe(env, provider, {wav, durationMs, mode, signal, jobId}) returns {transcript, raw}. The words are already repaired and have IDs. Store raw in transcriptRawJson and never return it to a browser. Failures are SttError with a code.
+  - Calls are never retried automatically, because a failed call may already be billed.
+  - Words up to 250 ms past the measured end are trimmed. Later ones make the answer invalid.
+  - For 1.11: write M/stt/sarvam.mjs as an SttProvider, add it to PROVIDERS in index.mjs, and use requestJson and toTimes. Map the stored mode "default" to "transcribe" there.
+  - Deepgram documents filler words for English only.
+  - Schema changes: none. Env added: DEEPGRAM_API_KEY (worker, optional). There is no provider setting, because projects.sttProvider already names the provider for each job. Without a key the job fails with not_configured.
 - [ ] **1.11 Sarvam adapter.** Create M/stt/{sarvam,batch}.mjs and tests/fixtures/sarvam.json. Edit M/stt/index.mjs, M/env.mjs and .env.example for Sarvam key/mode. DoD — `pnpm exec vitest run tests/sarvam.test.ts` checks 30 s REST, longer Batch, job reuse, polling timeout, null repair, no double offsets and invalid modes.
 - [ ] **1.12 Worker orchestration.** Create M/ingest.mjs and edit M/local-server.mjs. DoD — `pnpm exec vitest run tests/ingest-worker.test.ts` verifies probe before billing, adapter-only calls, immutable output keys, batch ID callback, signed success/error and cleanup on abort.
 - [ ] **1.13 Ingest lifecycle.** Create A/projects/[id]/{ingest/route.ts,route.ts}, A/webhooks/worker/ingest/route.ts and W/db/migrations/0002_ingest.sql. Edit W/db/projects.ts and dashboard Upload.tsx. DoD — `pnpm exec vitest run tests/ingest-db.live.test.ts` proves owner-only dispatch, single v1 and terminal run on duplicate callback, stale attempt rejection, timeout, 410 expiry and renewable playback URLs.

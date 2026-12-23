@@ -150,6 +150,13 @@ describe("worker settings", () => {
     });
   });
 
+  it("does not need a speech key to start, but checks its form", () => {
+    expect(parseWorkerEnv(worker)).not.toHaveProperty("DEEPGRAM_API_KEY");
+    expect(() => parseWorkerEnv({ ...worker, DEEPGRAM_API_KEY: "a b" })).toThrow(
+      "DEEPGRAM_API_KEY: must be",
+    );
+  });
+
   it("rejects an unknown NODE_ENV", () => {
     expect(() => parseWorkerEnv({ ...worker, NODE_ENV: "staging" })).toThrow("NODE_ENV");
   });
