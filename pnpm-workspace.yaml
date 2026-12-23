@@ -1,0 +1,23 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "workers/*"
+
+# Exact versions shared by more than one package. Every Remotion package must
+# match, so the browser preview and the worker export run the same code.
+catalog:
+  "@remotion/player": 4.0.551
+  "@remotion/renderer": 4.0.551
+  "@types/node": 22.20.8
+  "@types/react": 19.3.4
+  react: 19.3.1
+  react-dom: 19.3.1
+  remotion: 4.0.551
+  typescript: 6.0.3
+  zod: 4.6.7
+
+# Dependencies allowed to run install scripts. pnpm blocks all others.
+onlyBuiltDependencies:
+  - esbuild
+  - sharp
+  - workerd

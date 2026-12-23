@@ -1,0 +1,21 @@
+{
+  "name": "@reelchemy/media-worker",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@reelchemy/edl": "workspace:*",
+    "@reelchemy/remotion": "workspace:*",
+    "@remotion/renderer": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}
