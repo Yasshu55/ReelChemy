@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.9. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 1.10. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -112,7 +112,15 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Duration comes from decoded frames, so false metadata has no effect. Audio ending up to 100 ms after the picture is codec padding and is not counted, so 1.9 must trim it. The limit is exactly 60000 ms, so a phone clip of 60.03 s is refused.
   - Limits: 4K in either orientation and 14400 frames. Decoding stops at 66 s or 180 s of work. FFmpeg may open only local MP4, MOV and WebM files (SAFE_INPUT), and runs without the worker's secrets. Use SAFE_INPUT and runProcess in 1.9 too.
   - Schema changes: none. Env changed: the worker now requires R2_ACCOUNT_ID and R2_BUCKET, to know which storage address is allowed. It has no R2 keys.
-- [ ] **1.9 Canonical media.** Create M/{master,analysis}.mjs. DoD — `pnpm exec vitest run tests/media.test.ts` verifies rotated MOV, VFR WebM and delayed audio produce aligned CFR master, PCM sidecar, WAV, short pauses and trailing silence.
+- [x] **1.9 Canonical media.** Create M/{master,analysis}.mjs. DoD — `pnpm exec vitest run tests/media.test.ts` verifies rotated MOV, VFR WebM and delayed audio produce aligned CFR master, PCM sidecar, WAV, short pauses and trailing silence.
+  - Status: the DoD tests pass on Windows with FFmpeg 9.1.
+  - Files: M/{master,analysis}.mjs, tests/media.test.ts, tests/fixtures/media.mjs. Fixed along the way: M/probe.mjs ignored sound that went on after the picture, and M/local-server.mjs could reset the connection instead of answering 413.
+  - For 1.12: createMaster(env, file, info, directory, {signal}) returns {masterFile, audioFile, speechFile, frames}. Then analyzeAudio(env, audioFile, durationMs, {signal}) returns the Analysis to store. Send speechFile to STT.
+  - All three files start together and last exactly durationMs. The master has ceil(durationMs * 30 / 1000) frames, the same rounding as buildSchedule. audio.wav has 48 stereo samples per ms, about 11.5 MB for 60 s. speech.wav is 16 kHz mono.
+  - The master has no sound, so the player and the export must both use audio.wav. It has a keyframe every 15 frames and no B-frames. Large pictures shrink until they just cover 1080x1920, so a landscape clip stays wide and 2.2 decides how to crop it.
+  - Known gap: HDR phone video is converted without tone mapping, so its colors can look flat. Check this with a real HDR clip in 1.14.
+  - FFmpeg trap: -frames:v also ends the other streams of the same output. Limit frames with a trim filter, or use separate outputs as createMaster does.
+  - Schema/env changes: none.
 - [ ] **1.10 Deepgram adapter.** Create M/stt/{index,deepgram}.mjs and tests/fixtures/deepgram.json. Edit M/env.mjs and .env.example for provider and Deepgram key. DoD — `pnpm exec vitest run tests/deepgram.test.ts` verifies Nova-3 flags, one alternative, punctuation, filler classification, stable IDs and malformed response handling.
 - [ ] **1.11 Sarvam adapter.** Create M/stt/{sarvam,batch}.mjs and tests/fixtures/sarvam.json. Edit M/stt/index.mjs, M/env.mjs and .env.example for Sarvam key/mode. DoD — `pnpm exec vitest run tests/sarvam.test.ts` checks 30 s REST, longer Batch, job reuse, polling timeout, null repair, no double offsets and invalid modes.
 - [ ] **1.12 Worker orchestration.** Create M/ingest.mjs and edit M/local-server.mjs. DoD — `pnpm exec vitest run tests/ingest-worker.test.ts` verifies probe before billing, adapter-only calls, immutable output keys, batch ID callback, signed success/error and cleanup on abort.
