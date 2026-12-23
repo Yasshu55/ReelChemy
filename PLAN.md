@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.13. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 1.14. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -153,8 +153,8 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Check in 1.14: that real R2 accepts the signed if-none-match PUT. Cloudflare documents it, but tests/r2.live.test.ts does not cover it.
   - Known gap: the worker has no limit on jobs running at once.
   - Schema/env changes: none.
-- [ ] **1.13 Ingest lifecycle.** Create A/projects/[id]/{ingest/route.ts,route.ts}, A/webhooks/worker/ingest/route.ts and W/db/migrations/0002_ingest.sql. Edit W/db/projects.ts and dashboard Upload.tsx. DoD — `pnpm exec vitest run tests/ingest-db.live.test.ts` proves owner-only dispatch, single v1 and terminal run on duplicate callback, stale attempt rejection, timeout, 410 expiry and renewable playback URLs.
-  - Status: everything passes offline, including the live test's checks on an in-process Postgres. The live run on Neon, which also applies migration 0002, is still to do. The app cannot process uploads until then.
+- [x] **1.13 Ingest lifecycle.** Create A/projects/[id]/{ingest/route.ts,route.ts}, A/webhooks/worker/ingest/route.ts and W/db/migrations/0002_ingest.sql. Edit W/db/projects.ts and dashboard Upload.tsx. DoD — `pnpm exec vitest run tests/ingest-db.live.test.ts` proves owner-only dispatch, single v1 and terminal run on duplicate callback, stale attempt rejection, timeout, 410 expiry and renewable playback URLs.
+  - Status: the DoD test passed on the Neon test branch on 2026-12-23 (8 of 8), which also applied migration 0002 there. The same checks run offline in ingest-db.test.ts. The dashboard changes have not been checked in a browser.
   - Files: those named above, plus W/lib/{ingest,project-view,ingest-client,upload-client}.ts, W/app/dashboard/{ProjectStatus,page}.tsx, W/db/migrations/meta/{_journal,0002_snapshot}.json, apps/web/tests/{ingest,ingest-db.test,ingest-db.live.test,upload.test}.ts, docs/local.md.
   - Flow: after the upload the browser calls POST /api/projects/[id]/ingest, then the dashboard reads GET /api/projects/[id] every 3 s. That read also fails an attempt whose deadline has passed.
   - Database: fail_ingest and complete_ingest lock the project row, so the first ending of an attempt wins. Version 1, the evidence, the ready status and the pipeline run are saved together or not at all.
