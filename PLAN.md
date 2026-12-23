@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.7. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 1.8. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -96,7 +96,15 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - For 1.13: a project stays "uploading" after its PUT succeeds, because only a HEAD can prove the file arrived. A URL stays valid for ten minutes, so the object can still be replaced until then. Bind ingest to the ETag. Abandoned uploads leave a project row and need a cleanup or delete action.
   - Every query in W/db/projects.ts filters by userId. Validate JSON bodies with readJson.
   - Schema/env changes: none.
-- [ ] **1.7 Signed local transport.** Create W/lib/{worker,webhook,telemetry}.ts, M/{local-server,transport}.mjs, scripts/dev.mjs. Edit root package.json, both env modules and .env.example for origins, deadlines and independent MAC keys. DoD — `pnpm exec vitest run tests/transport.test.ts` starts loopback handler, verifies 202, rejects stale or modified payloads before DB access and denies unapproved callbacks. Run `pnpm dev` in PowerShell from a path containing spaces.
+- [x] **1.7 Signed local transport.** Create W/lib/{worker,webhook,telemetry}.ts, M/{local-server,transport}.mjs, scripts/dev.mjs. Edit root package.json, both env modules and .env.example for origins, deadlines and independent MAC keys. DoD — `pnpm exec vitest run tests/transport.test.ts` starts loopback handler, verifies 202, rejects stale or modified payloads before DB access and denies unapproved callbacks. Run `pnpm dev` in PowerShell from a path containing spaces.
+  - Status: 18 of 18 DoD tests pass. `pnpm dev` was run in PowerShell from a path with a space: both processes started, and ending one stopped the other. Ctrl+C was not automated.
+  - Files: those named above, plus apps/web/tests/{transport.test,telemetry.test,fixtures,access.test,google.test}.ts, tests/env.test.ts, scripts/auth-keys.mjs, docs/local.md, W/lib/google.ts (redirect: "manual", because Workers do not support "error").
+  - Format: HMAC-SHA256 over "reelchemy-v1", timestamp, method, path and job ID, one per line, then the exact body. Headers: x-worker-job, x-worker-timestamp, x-worker-signature. Five minutes of clock skew. W/lib/webhook.ts and M/transport.mjs both implement it, so change them together.
+  - Web: dispatchJob(env, {kind, jobId, deadline, input}) throws DispatchError with a code for telemetry. Webhook routes call readWorkerEvent(request, env, schema) before any query. recordPipelineRun keeps the first result per stage and attempt.
+  - Worker: pass handlers to createWorkerServer in local-server.mjs. A handler gets (job, {signal, send}) and must send its own success or failure event. Until 1.12 the worker answers 501.
+  - A worker remembers accepted messages only while it runs. Webhooks must therefore still accept duplicate events safely.
+  - For 1.8: allowlist the storage host before downloading job URLs, and give FFmpeg a minimal environment, because the worker process holds every value from .env.local.
+  - Schema changes: none. Env added: WORKER_DISPATCH_KEY and WORKER_CALLBACK_KEY (web and worker), WORKER_ORIGIN and INGEST_DEADLINE_SECONDS (web), WORKER_PORT and APP_ORIGIN (worker).
 - [ ] **1.8 Media safety.** Create M/{probe,process,download}.mjs and tests/fixtures/media.mjs. DoD — `pnpm exec vitest run tests/probe.test.ts` checks actual bytes, ETag race, malformed streams, missing audio, 60/61/65/66 s, misleading metadata, shell metacharacters, timeout and temp cleanup before STT.
 - [ ] **1.9 Canonical media.** Create M/{master,analysis}.mjs. DoD — `pnpm exec vitest run tests/media.test.ts` verifies rotated MOV, VFR WebM and delayed audio produce aligned CFR master, PCM sidecar, WAV, short pauses and trailing silence.
 - [ ] **1.10 Deepgram adapter.** Create M/stt/{index,deepgram}.mjs and tests/fixtures/deepgram.json. Edit M/env.mjs and .env.example for provider and Deepgram key. DoD — `pnpm exec vitest run tests/deepgram.test.ts` verifies Nova-3 flags, one alternative, punctuation, filler classification, stable IDs and malformed response handling.

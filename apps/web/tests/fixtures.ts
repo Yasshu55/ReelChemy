@@ -16,6 +16,9 @@ export function fakeAuthSettings() {
     JWT_PRIVATE_KEY,
     JWT_PUBLIC_KEYS,
     AUTH_COOKIE_SECRET: randomBytes(32).toString("base64url"),
+    WORKER_ORIGIN: "http://127.0.0.1:4100",
+    WORKER_DISPATCH_KEY: randomBytes(32).toString("base64url"),
+    WORKER_CALLBACK_KEY: randomBytes(32).toString("base64url"),
     GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
     GOOGLE_CLIENT_SECRET: "google-secret-that-must-not-print",
   };

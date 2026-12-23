@@ -1,10 +1,30 @@
 import { z } from "zod";
 
+const keySchema = z
+  .string()
+  .regex(/^[\w-]{43}$/, "must be 32 bytes in base64url");
+
+/** @param {string} value */
+function isExactOrigin(value) {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return /^https?:$/.test(url.protocol) && url.origin === value;
+}
+
 export const WorkerEnvSchema = z.object({
   // Unset means production, so development-only features stay off by default.
   NODE_ENV: z.enum(["development", "test", "production"]).default("production"),
   FFMPEG_PATH: z.string().default("ffmpeg"),
   FFPROBE_PATH: z.string().default("ffprobe"),
+  // The web app. Results are sent only to this origin.
+  APP_ORIGIN: z.string().refine(isExactOrigin, "must be an exact origin"),
+  WORKER_PORT: z.coerce.number("must be a port").int().min(1024).max(65535).default(4100),
+  // One key per direction. The web app has the same two.
+  WORKER_DISPATCH_KEY: keySchema,
+  WORKER_CALLBACK_KEY: keySchema,
+}).refine((env) => env.WORKER_DISPATCH_KEY !== env.WORKER_CALLBACK_KEY, {
+  path: ["WORKER_CALLBACK_KEY"],
+  error: "must differ from WORKER_DISPATCH_KEY",
 });
 
 /** @typedef {z.infer<typeof WorkerEnvSchema>} WorkerEnv */

@@ -302,7 +302,7 @@ describe("finishing a login", () => {
 describe("pages", () => {
   beforeEach(() => {
     pageCookies.clear();
-    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, String(value));
   });
   const login = () => LoginPage({ searchParams: Promise.resolve({}) });
 

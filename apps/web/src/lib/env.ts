@@ -86,6 +86,20 @@ export const WebEnvSchema = z
     GOOGLE_CLIENT_SECRET: z
       .string()
       .regex(/^[\w-]{10,}$/, "must be a Google OAuth client secret"),
+    // The media worker, and one signing key for each direction.
+    WORKER_ORIGIN: OriginSchema,
+    WORKER_DISPATCH_KEY: z
+      .string()
+      .regex(/^[\w-]{43}$/, "must be 32 bytes in base64url"),
+    WORKER_CALLBACK_KEY: z
+      .string()
+      .regex(/^[\w-]{43}$/, "must be 32 bytes in base64url"),
+    INGEST_DEADLINE_SECONDS: z.coerce
+      .number("must be whole seconds")
+      .int("must be whole seconds")
+      .min(60, "must be at least 60")
+      .max(3600, "must be at most 3600")
+      .default(900),
     // Private bucket and an Object Read & Write key limited to it.
     R2_ACCOUNT_ID: z
       .string()
@@ -122,6 +136,25 @@ export const WebEnvSchema = z
         code: "custom",
         path: ["JWT_PUBLIC_KEYS"],
         message: "must include the active key once, with unique key IDs",
+      });
+    }
+
+    if (env.WORKER_DISPATCH_KEY === env.WORKER_CALLBACK_KEY) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["WORKER_CALLBACK_KEY"],
+        message: "must differ from WORKER_DISPATCH_KEY",
+      });
+    }
+    const worker = new URL(env.WORKER_ORIGIN);
+    if (
+      worker.protocol !== "https:" &&
+      (env.NODE_ENV === "production" || worker.hostname !== "127.0.0.1")
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["WORKER_ORIGIN"],
+        message: "must use https, or http://127.0.0.1 in development",
       });
     }
 

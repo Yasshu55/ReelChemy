@@ -27,16 +27,42 @@ const dev = {
   ...required,
 };
 
+const defaults = { INGEST_DEADLINE_SECONDS: 900 };
+
 describe("web settings", () => {
+  it("requires a loopback worker, separate keys and a sane deadline", () => {
+    const changed = (values: Record<string, string>) => () =>
+      parseWebEnv({ ...dev, ...values });
+    expect(changed({ WORKER_ORIGIN: "http://192.168.1.5:4100" })).toThrow(
+      "WORKER_ORIGIN: must use https",
+    );
+    expect(
+      changed({ WORKER_CALLBACK_KEY: dev.WORKER_DISPATCH_KEY }),
+    ).toThrow("WORKER_CALLBACK_KEY: must differ");
+    for (const value of ["59", "3601", "90.5", "soon"]) {
+      expect(changed({ INGEST_DEADLINE_SECONDS: value })).toThrow(
+        "INGEST_DEADLINE_SECONDS: must be",
+      );
+    }
+    expect(changed({ INGEST_DEADLINE_SECONDS: "120" })()).toMatchObject({
+      INGEST_DEADLINE_SECONDS: 120,
+    });
+  });
+
   it("accepts plain http on localhost in development", () => {
-    expect(parseWebEnv({ ...dev, UNRELATED: "x" })).toEqual(dev);
+    expect(parseWebEnv({ ...dev, UNRELATED: "x" })).toEqual({
+      ...dev,
+      ...defaults,
+    });
   });
 
   it("requires https in production", () => {
     const env = { ...dev, NODE_ENV: "production" };
     expect(() => parseWebEnv(env)).toThrow("APP_ORIGIN: must use https");
-    const https = { ...env, APP_ORIGIN: "https://app.example.com" };
-    expect(parseWebEnv(https)).toEqual(https);
+    const app = { ...env, APP_ORIGIN: "https://app.example.com" };
+    expect(() => parseWebEnv(app)).toThrow("WORKER_ORIGIN: must use https");
+    const https = { ...app, WORKER_ORIGIN: "https://worker.example.com" };
+    expect(parseWebEnv(https)).toEqual({ ...https, ...defaults });
   });
 
   it("rejects plain http away from localhost", () => {
@@ -106,16 +132,43 @@ describe("web settings", () => {
 });
 
 describe("worker settings", () => {
+  const worker = {
+    APP_ORIGIN: dev.APP_ORIGIN,
+    WORKER_DISPATCH_KEY: dev.WORKER_DISPATCH_KEY,
+    WORKER_CALLBACK_KEY: dev.WORKER_CALLBACK_KEY,
+  };
+
   it("defaults to production and tools on PATH", () => {
-    expect(parseWorkerEnv({ FFMPEG_PATH: "" })).toEqual({
+    expect(parseWorkerEnv({ ...worker, FFMPEG_PATH: "" })).toEqual({
       NODE_ENV: "production",
       FFMPEG_PATH: "ffmpeg",
       FFPROBE_PATH: "ffprobe",
+      WORKER_PORT: 4100,
+      ...worker,
     });
   });
 
   it("rejects an unknown NODE_ENV", () => {
-    expect(() => parseWorkerEnv({ NODE_ENV: "staging" })).toThrow("NODE_ENV");
+    expect(() => parseWorkerEnv({ ...worker, NODE_ENV: "staging" })).toThrow("NODE_ENV");
+  });
+});
+
+describe("worker keys and origin", () => {
+  it.each(["APP_ORIGIN", "WORKER_DISPATCH_KEY", "WORKER_CALLBACK_KEY"])(
+    "requires a well-formed %s",
+    (name) => {
+      expect(() => parseWorkerEnv({ ...dev, [name]: "" })).toThrow(
+        `${name}: missing`,
+      );
+      expect(() => parseWorkerEnv({ ...dev, [name]: "Not/Valid" })).toThrow(
+        `${name}: must be`,
+      );
+    },
+  );
+
+  it("requires separate keys", () => {
+    const same = { ...dev, WORKER_CALLBACK_KEY: dev.WORKER_DISPATCH_KEY };
+    expect(() => parseWorkerEnv(same)).toThrow("must differ");
   });
 });
 
@@ -160,6 +213,8 @@ describe("doctor", () => {
     expect(stdout + stderr).not.toContain(dev.GOOGLE_CLIENT_SECRET);
     expect(stdout + stderr).not.toContain(dev.AUTH_COOKIE_SECRET);
     expect(stdout + stderr).not.toContain(dev.JWT_PRIVATE_KEY);
+    expect(stdout + stderr).not.toContain(dev.WORKER_DISPATCH_KEY);
+    expect(stdout + stderr).not.toContain(dev.WORKER_CALLBACK_KEY);
     expect(stdout + stderr).not.toContain(r2.R2_SECRET_ACCESS_KEY);
   }, 60_000);
 

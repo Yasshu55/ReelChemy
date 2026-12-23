@@ -218,7 +218,7 @@ describe("origin", () => {
 
 describe("published keys", () => {
   it("serves the public keys and never the private one", async () => {
-    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, value);
+    for (const [name, value] of Object.entries(env)) vi.stubEnv(name, String(value));
     const response = getJwks();
     const text = await response.text();
     const secret = parsePrivateJwk(env.JWT_PRIVATE_KEY)?.d ?? "";
@@ -234,7 +234,7 @@ describe("key script", () => {
     const { text, added } = addMissing(
       "APP_ORIGIN=http://localhost:3000\nJWT_ISSUER=\nR2_BUCKET=keep\n",
     );
-    expect(added).toHaveLength(6);
+    expect(added).toHaveLength(9);
     const settings = parseEnv(text);
     expect(settings.R2_BUCKET).toBe("keep");
     expect(text.match(/^JWT_ISSUER=/gm)).toHaveLength(1);

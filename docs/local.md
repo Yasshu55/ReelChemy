@@ -29,6 +29,8 @@ pnpm dev
 
 Then open http://localhost:3000.
 
+`pnpm dev` starts the web app and the media worker, and Ctrl+C stops both. The worker listens only on `127.0.0.1:4100`.
+
 The doctor prints one line per check. `fail` blocks the current ticket and sets exit code 1. `warn` marks something a later ticket needs. It prints setting names, never values.
 
 If a tool is installed but not on `PATH`, set its full path in `FFMPEG_PATH` or `FFPROBE_PATH`.
@@ -41,20 +43,24 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 
 | Setting | Read by | Ticket | Notes |
 |---|---|---|---|
-| `APP_ORIGIN` | web | 0.2 | Exact origin, no trailing slash. HTTPS is required in production |
+| `APP_ORIGIN` | web, worker | 0.2 | Exact origin, no trailing slash. HTTPS is required in production |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | worker | 0.2 | Optional |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | web | 0.8 | Required. Test bucket only |
 | `DATABASE_URL` | web | 1.1 | Required. Neon test branch |
 | `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_ACTIVE_KID`, `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEYS`, `AUTH_COOKIE_SECRET` | web | 1.2, 1.4 | Required. Created by `node scripts/auth-keys.mjs` |
+| `WORKER_ORIGIN` | web | 1.7 | Required. Created by `node scripts/auth-keys.mjs`. HTTPS is required in production |
+| `WORKER_DISPATCH_KEY`, `WORKER_CALLBACK_KEY` | web, worker | 1.7 | Required, and must differ. Created by the same script |
+| `INGEST_DEADLINE_SECONDS` | web | 1.7 | Optional, default 900 |
+| `WORKER_PORT` | worker | 1.7 | Optional, default 4100. Must match `WORKER_ORIGIN` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | Required. OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | |
 | `SARVAM_API_KEY` | worker, later web | 1.11 | |
 
 A setting takes effect once its ticket adds it to `env.ts` or `env.mjs`. Setting it earlier is harmless.
 
-### Session keys
+### Session and worker keys
 
-`node scripts/auth-keys.mjs` adds any missing session settings to `.env.local`. It never replaces or prints a value.
+`node scripts/auth-keys.mjs` adds any missing session and worker settings to `.env.local`. It never replaces or prints a value.
 
 To change the signing key without signing anyone out:
 

@@ -38,6 +38,9 @@ export function addMissing(text) {
     JWT_AUDIENCE: "reelchemy-web",
     ...signing,
     AUTH_COOKIE_SECRET: randomBytes(32).toString("base64url"),
+    WORKER_ORIGIN: "http://127.0.0.1:4100",
+    WORKER_DISPATCH_KEY: randomBytes(32).toString("base64url"),
+    WORKER_CALLBACK_KEY: randomBytes(32).toString("base64url"),
   };
   const added = Object.keys(wanted).filter((name) => !current[name]);
   if (added.length === 0) return { text, added };

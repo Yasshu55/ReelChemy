@@ -165,7 +165,8 @@ async function fetchIdentity(
         redirect_uri: redirectUri(env),
         code_verifier: attempt.verifier,
       }),
-      redirect: "error",
+      // Workers do not support "error". A redirect is not ok, so it fails below.
+      redirect: "manual",
       signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
     });
     if (!response.ok) return null;
