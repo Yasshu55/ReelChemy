@@ -117,6 +117,8 @@ Live, with the real services. **This uses paid speech credit** for two transcrip
 pnpm exec playwright test tests/ingest.live.spec.ts
 ```
 
+To repeat only one provider, add `-g "sarvam turns"` or `-g "deepgram turns"`.
+
 The test signs in as two users it creates itself, not through Google. It deletes them, their projects and their files at the end. Screenshots are in `test-results`.
 
 ## Workers preview

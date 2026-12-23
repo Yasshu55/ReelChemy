@@ -36,9 +36,23 @@ export function Upload() {
   const [dragging, setDragging] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const retry = useRef<(() => Promise<void>) | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const mounted = useRef(false);
   const busy = state.step === "uploading";
 
-  useEffect(() => () => controller.current?.abort(), []);
+  useEffect(() => {
+    // A file chosen before this code had loaded is still waiting in the input.
+    take(input.current);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // In development React removes and restores this component once, right
+      // after it loads. Only a real removal may cancel an upload.
+      setTimeout(() => {
+        if (!mounted.current) controller.current?.abort();
+      });
+    };
+  }, []);
 
   // Leaving the page stops the upload, so let the browser ask first.
   useEffect(() => {
@@ -73,6 +87,13 @@ export function Upload() {
       router.refresh();
     };
     void retry.current();
+  }
+
+  function take(element: HTMLInputElement | null) {
+    const file = element?.files?.[0];
+    // Lets the same file be chosen again.
+    if (element) element.value = "";
+    start(file);
   }
 
   function drop(event: DragEvent) {
@@ -148,11 +169,8 @@ export function Upload() {
                 type="file"
                 accept={ACCEPTED_FILES}
                 className="sr-only"
-                onChange={(event) => {
-                  start(event.target.files?.[0]);
-                  // Lets the same file be chosen again.
-                  event.target.value = "";
-                }}
+                ref={input}
+                onChange={(event) => take(event.target)}
               />
             </label>
           </div>

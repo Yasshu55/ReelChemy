@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.14. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 2.1. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -164,10 +164,12 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Files expire 7 days after the upload. GET then answers 410 for a ready project. 4.x must decide whether finished exports stay available after that.
   - For 2.x: GET returns current {versionId, edl}, versions, media {masterUrl, audioUrl, expiresAt} and latestRender. Read it again to renew the URLs. ProjectView in W/lib/project-view.ts is its type. It does not include the silences.
   - Schema changes: 0002_ingest.sql adds two functions and no columns. Env changes: none.
-- [ ] **1.14 End-to-end ingest.** Create tests/fixtures/speech.md and update docs/local.md with consented fixture paths. DoD — `pnpm exec playwright test tests/ingest.live.spec.ts` uploads a 45 s MP4 through each provider, checks ready status, timed captions, stored analysis and one run per job. Confirm second account cannot access either project.
+- [x] **1.14 End-to-end ingest.** Create tests/fixtures/speech.md and update docs/local.md with consented fixture paths. DoD — `pnpm exec playwright test tests/ingest.live.spec.ts` uploads a 45 s MP4 through each provider, checks ready status, timed captions, stored analysis and one run per job. Confirm second account cannot access either project.
 
-  - Status: the test passes offline in Chrome, with stand-ins for Neon, R2 and both speech providers. The live run is still to do. It needs DEEPGRAM_API_KEY and SARVAM_API_KEY, uses credit, and needs the user's agreement first.
-  - Files: tests/ingest.live.spec.ts, playwright.config.ts (live), playwright.offline.config.ts, tests/fixtures/{speech.md,speech.mjs,make-speech.mjs,stand-in.mjs,offline-fetch.mjs}, apps/web/tests/{drizzle,ingest-db.test}.ts, W/lib/ingest-client.ts (message for a missing FFmpeg), .gitignore, docs/local.md.
+  - Status: passed live on 2026-12-23 with real Neon, R2, Deepgram (Nova-3) and Sarvam (Batch, verbatim). The two providers passed in separate runs. In the first run a bug in Upload.tsx cancelled the second upload before Sarvam was called. After the fix only the Sarvam half was run again. Ask the user before any further live run.
+  - Fixed: Upload.tsx ignored a file chosen before the page had loaded, and in development could cancel one chosen just after. An offline test covers both.
+  - Confirmed live: R2 accepts the signed if-none-match PUT, and Sarvam's storage accepts our upload headers. Not confirmed: that Sarvam's "Accepted" state means "not started", which matters only when a retry continues a batch.
+  - Files: tests/ingest.live.spec.ts, playwright.config.ts (live), playwright.offline.config.ts, tests/fixtures/{speech.md,speech.mjs,make-speech.mjs,stand-in.mjs,offline-fetch.mjs}, apps/web/tests/{drizzle,ingest-db.test}.ts, W/app/dashboard/Upload.tsx, W/lib/ingest-client.ts (message for a missing FFmpeg), .gitignore, docs/local.md.
   - Run it for free with `pnpm exec playwright test -c playwright.offline.config.ts`. Do this after changes to upload, ingest or the dashboard.
   - The clip is made with a Windows voice by make-speech.mjs and is not in git. A real voice, a real phone clip and HDR are not covered by it.
   - The test creates its own two users and session cookies, so no second Google account is needed. Google sign-in itself is not covered.

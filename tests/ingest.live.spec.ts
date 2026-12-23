@@ -35,7 +35,11 @@ for (const name of ["DEEPGRAM_API_KEY", "SARVAM_API_KEY"]) {
 const [alice, bob] = [randomUUID(), randomUUID()];
 
 /** Opens the dashboard as a signed-in user, without Google. */
-async function signIn(context: BrowserContext, userId: string): Promise<Page> {
+async function signIn(
+  context: BrowserContext,
+  userId: string,
+  waitUntil: "load" | "commit" = "load",
+): Promise<Page> {
   const value = await signAccessToken(env, userId);
   await context.addCookies([
     { name: "rc_access", value, url: env.APP_ORIGIN, httpOnly: true, sameSite: "Lax" },
@@ -61,7 +65,7 @@ async function signIn(context: BrowserContext, userId: string): Promise<Page> {
     });
   }
   const page = await context.newPage();
-  await page.goto("/dashboard");
+  await page.goto("/dashboard", { waitUntil });
   return page;
 }
 
@@ -93,6 +97,28 @@ test.afterAll(async () => {
   await db.delete(users).where(inArray(users.id, ids));
 });
 
+/** Waits for the upload to end, and stops at once if it shows a problem. */
+async function expectUploaded(page: Page) {
+  const area = page.getByRole("region", { name: "Upload a video" });
+  const outcome = area.getByRole("status").or(area.getByRole("alert"));
+  await expect(outcome).toBeVisible({ timeout: 180_000 });
+  await expect(outcome).toContainText("Processing has started.");
+}
+
+test("keeps a file that was chosen while the page was still loading", async ({ browser }) => {
+  test.skip(!offline, "Needs no real service.");
+  const context = await browser.newContext();
+  // Holds the scripts back, so the file is chosen before React takes over.
+  await context.route("**/_next/static/**/*.js*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    await route.continue();
+  });
+  const page = await signIn(context, alice, "commit");
+  await page.locator('input[type="file"]').setInputFiles(clip);
+  await expectUploaded(page);
+  await context.close();
+});
+
 for (const choice of [
   { sttProvider: "deepgram", sttMode: "default" },
   { sttProvider: "sarvam", sttMode: "verbatim" },
@@ -108,7 +134,7 @@ for (const choice of [
     );
 
     await page.locator('input[type="file"]').setInputFiles(clip);
-    await expect(page.getByText("Processing has started.")).toBeVisible({ timeout: 180_000 });
+    await expectUploaded(page);
     const [newest] = await db
       .select()
       .from(projects)
