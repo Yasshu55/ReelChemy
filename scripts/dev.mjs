@@ -2,6 +2,7 @@
 // ends. Runs their JavaScript entry points directly, so no shell is involved.
 import { execFileSync, spawn } from "node:child_process";
 import path from "node:path";
+import "./sync-assets.mjs";
 
 const root = path.resolve(import.meta.dirname, "..");
 const web = path.join(root, "apps", "web");

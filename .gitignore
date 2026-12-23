@@ -19,6 +19,9 @@ out/
 *.tsbuildinfo
 next-env.d.ts
 
+# Copied from packages/remotion by scripts/sync-assets.mjs
+apps/web/public/sfx/
+
 # Test output
 coverage/
 playwright-report/

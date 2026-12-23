@@ -51,9 +51,11 @@ export function decodeWav(bytes: Uint8Array): Wav {
       if (channels === 0 || size % (channels * BYTES_PER_SAMPLE) !== 0) {
         throw new Error("unsupported WAV format");
       }
-      // Copies, because a view of 16-bit samples needs an even offset. Every
+      // Copies, because a view of 16-bit samples needs an even offset. Not with
+      // slice, which on a Node Buffer returns a view of the whole file. Every
       // platform this runs on stores numbers in the WAV byte order.
-      const samples = new Int16Array(bytes.slice(start, start + size).buffer);
+      const copy = new Uint8Array(bytes.subarray(start, start + size));
+      const samples = new Int16Array(copy.buffer);
       return { channels, samples };
     }
     // Chunks are padded to an even length.

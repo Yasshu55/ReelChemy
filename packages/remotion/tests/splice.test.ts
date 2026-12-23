@@ -218,6 +218,8 @@ describe("WAV files", () => {
     const bytes = encodeWav(wav);
     expect(decodeWav(bytes)).toEqual(wav);
     expect(decodeWav(withChunk(bytes))).toEqual(wav);
+    // Reading a file in Node gives a Buffer, whose slice does not copy.
+    expect(decodeWav(Buffer.from(bytes))).toEqual(wav);
     const shifted = new Uint8Array(bytes.length + 1);
     shifted.set(bytes, 1);
     expect(decodeWav(shifted.subarray(1))).toEqual(wav);

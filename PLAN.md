@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 2.4. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 2.5. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -202,7 +202,14 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - A page stays up to half a second after its last word, but never past the next page or a cut.
   - No font is bundled. Captions use the fonts of the machine that draws them, so the browser and the export can differ. 4.5 must install Inter and Noto fonts in the container, or a later ticket must bundle one font for both.
   - Schema/env changes: none.
-- [ ] **2.4 Overlays and cues.** Create R/{overlays/TitleCard.tsx,Cues.tsx}, packages/remotion/public/sfx/{whoosh.wav,pop.wav,ding.wav,thud.wav,LICENSE.md} and scripts/sync-assets.mjs. Edit root package.json and R/TalkingHeadComp.tsx. DoD — `pnpm exec vitest run tests/cues.test.tsx` checks identical asset bytes, deleted/restored anchors, gain and EOF clipping.
+- [x] **2.4 Overlays and cues.** Create R/{overlays/TitleCard.tsx,Cues.tsx}, packages/remotion/public/sfx/{whoosh.wav,pop.wav,ding.wav,thud.wav,LICENSE.md} and scripts/sync-assets.mjs. Edit root package.json and R/TalkingHeadComp.tsx. DoD — `pnpm exec vitest run tests/cues.test.tsx` checks identical asset bytes, deleted/restored anchors, gain and EOF clipping.
+  - Status: the DoD tests pass. Nobody has listened to the four sounds yet.
+  - Files: those named above, plus scripts/{make-sfx,dev}.mjs, apps/web/package.json (build copies the sounds first), .gitignore, packages/remotion/{package.json,tsconfig.json,tests/tsconfig.json} (only the tests get Node types), pnpm-lock.yaml.
+  - The sounds are made by scripts/make-sfx.mjs from math, so no one else holds rights to them.
+  - The originals are in packages/remotion/public/sfx. apps/web/public/sfx is a copy that git ignores. For 4.1: bundle with packages/remotion/public as the public folder.
+  - Fixed a bug from 2.1: decodeWav read the file header as sound when given a Node Buffer, as the export worker will do. Browsers were not affected.
+  - For 2.5: the Player needs a shared audio tag for the soundtrack and each of up to 12 sounds, so numberOfSharedAudioTags must be at least 13.
+  - Schema/env changes: none.
 - [ ] **2.5 Player.** Create W/app/editor/[id]/{page,Studio,Preview}.tsx. DoD — `pnpm exec playwright test tests/player.spec.ts` checks cold and warm playback, repeated seeks within one settled frame, token/URL renewal at same playhead and stale audio URL cleanup.
 - [ ] **2.6 Version store.** Create W/db/{versions.ts,migrations/0003_versions.sql} and A/projects/[id]/edl/{manual,undo,redo}/route.ts. DoD — `pnpm exec vitest run tests/history.live.test.ts` proves atomic append, duplicate request replay, stale 409, owner isolation, multi-undo/redo and branch invalidation.
 - [ ] **2.7 Manual controls.** Create W/app/editor/[id]/{Transcript,Controls,History}.tsx and edit Studio.tsx. DoD — `pnpm exec playwright test tests/manual.spec.ts` changes text, filler, emphasis, segment, preset, colors and threshold, reloads, restores through history and resolves a stale edit with one canonical EDL.

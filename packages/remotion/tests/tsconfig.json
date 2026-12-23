@@ -1,0 +1,6 @@
+{
+  "extends": "../tsconfig.json",
+  // Only the tests may use Node.
+  "compilerOptions": { "types": ["react", "node"] },
+  "include": ["."]
+}

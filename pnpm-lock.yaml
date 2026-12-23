@@ -146,6 +146,9 @@ importers:
         specifier: 'catalog:'
         version: 4.0.551(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
     devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.8
       '@types/react':
         specifier: 'catalog:'
         version: 19.3.4
