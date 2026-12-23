@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 0.4.
+- Current implementation ticket is 0.5.
 
 ## How to run a ticket
 
@@ -26,7 +26,11 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Schema notes: AnalysisSchema is {sourceDurationMs, silences}. TranscriptInputWordSchema is the only contract with nullable times. TranscriptSchema holds repaired words with IDs. EdlV1 also rejects duplicate IDs, overlapping words or keeps, times past the source and dangling anchors. Word ID lists are capped at 2000 per operation.
   - Raw vendor JSON is not part of TranscriptSchema. Store it separately in projects.transcriptRawJson.
   - Env changes: none.
-- [ ] **0.4 Timestamp repair.** Create E/normalize.ts. DoD — `pnpm exec vitest run tests/normalize.test.ts` covers overlapping measured words, one-sided nulls, odd gaps, leading/trailing runs, all-null failure, empty input and null confidence.
+- [x] **0.4 Timestamp repair.** Create E/normalize.ts. DoD — `pnpm exec vitest run tests/normalize.test.ts` covers overlapping measured words, one-sided nulls, odd gaps, leading/trailing runs, all-null failure, empty input and null confidence.
+  - Files: packages/edl/src/normalize.ts, packages/edl/src/index.ts, packages/edl/tests/normalize.test.ts.
+  - normalizeWords(words, sourceDurationMs) returns {ok, words} or {ok: false, error: {code, wordIndex, message}}. Codes: invalid_input, no_timing, contradictory_anchors, insufficient_time. It assigns IDs w_0001 onward by position.
+  - For 1.10 and 1.11: adapters must clamp a last word that ends a few ms past the measured duration. The repair step rejects times outside the source.
+  - Schema/env changes: none.
 - [ ] **0.5 Frame schedule.** Create E/timeline.ts. DoD — `pnpm exec vitest run tests/timeline.test.ts` checks start, exclusive end, EOF, removed time, subframe gaps, reverse lookup and 100 joins against explicit source frame IDs.
 - [ ] **0.6 Initial compile.** Create E/compiler.ts. DoD — `pnpm exec vitest run tests/compiler.test.ts` checks the §7.3 um fixture, uh overlapping silence, 150 ms detection and adjustable filtering, protected interpolations, initial hook, empty and all-silent media.
 - [ ] **0.7 Patch reducer.** Create E/patcher.ts and update E/index.ts. DoD — `pnpm exec vitest run tests/patcher.test.ts` exercises every op, rejects invalid wordId and nested anchors atomically, preserves manual edits across recompile, restores cuts and rejects zero frames.
