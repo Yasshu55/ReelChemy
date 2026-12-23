@@ -10,10 +10,8 @@ import { respond } from "../src/lib/http.ts";
 import { readWorkerEvent, signedHeaders } from "../src/lib/webhook.ts";
 import { dispatchJob } from "../src/lib/worker.ts";
 import { parseWorkerEnv } from "../../../workers/media-worker/src/env.mjs";
-import {
-  createWorkerServer,
-  type JobHandler,
-} from "../../../workers/media-worker/src/local-server.mjs";
+import { createWorkerServer } from "../../../workers/media-worker/src/local-server.mjs";
+import type { JobHandler } from "../../../workers/media-worker/src/run.mjs";
 import {
   sendCallback,
   signedHeaders as workerHeaders,

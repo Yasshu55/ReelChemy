@@ -1,0 +1,15 @@
+# Nothing is sent to the builder unless it is named here. So no setting, test,
+# web app code or development tool can end up in the image.
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!apps/web/package.json
+!packages/edl/package.json
+!packages/edl/src/**
+!packages/remotion/package.json
+!packages/remotion/src/**
+!packages/remotion/public/**
+!workers/media-worker/package.json
+!workers/media-worker/src/**
+!workers/media-worker/scripts/**

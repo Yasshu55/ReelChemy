@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { fakeAuthSettings } from "../apps/web/tests/fixtures.ts";
 import { parseWebEnv } from "../apps/web/src/lib/env.ts";
 import { checkSettings, pnpmCandidates } from "../scripts/doctor.mjs";
-import { parseWorkerEnv } from "../workers/media-worker/src/env.mjs";
+import { parseCloudEnv, parseWorkerEnv } from "../workers/media-worker/src/env.mjs";
 
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");
@@ -47,6 +47,14 @@ describe("web settings", () => {
     expect(changed({ INGEST_DEADLINE_SECONDS: "120" })()).toMatchObject({
       INGEST_DEADLINE_SECONDS: 120,
     });
+  });
+
+  it("takes a callback address only with https", () => {
+    const WORKER_CALLBACK_ORIGIN = "https://tunnel.example";
+    expect(parseWebEnv({ ...dev, WORKER_CALLBACK_ORIGIN })).toMatchObject({ WORKER_CALLBACK_ORIGIN });
+    expect(() => parseWebEnv({ ...dev, WORKER_CALLBACK_ORIGIN: "http://localhost:3000" })).toThrow(
+      "WORKER_CALLBACK_ORIGIN: must use https",
+    );
   });
 
   it("accepts plain http on localhost in development", () => {
@@ -164,6 +172,16 @@ describe("worker settings", () => {
 
   it("rejects an unknown NODE_ENV", () => {
     expect(() => parseWorkerEnv({ ...worker, NODE_ENV: "staging" })).toThrow("NODE_ENV");
+  });
+});
+
+describe("cloud worker settings", () => {
+  const cloud = { ...dev, NODE_ENV: "production", APP_ORIGIN: "https://app.example", RENDER_CONCURRENCY: "6" };
+  it("needs https and refuses anything for development", () => {
+    expect(parseCloudEnv(cloud)).toMatchObject({ RENDER_CONCURRENCY: 6, NODE_ENV: "production" });
+    for (const [name, value] of [["APP_ORIGIN", "http://localhost:3000"], ["NODE_ENV", "development"], ["ALLOW_LOCAL_CLI_LLM", "true"], ["RENDER_CONCURRENCY", "0"]] as const) {
+      expect(() => parseCloudEnv({ ...cloud, [name]: value })).toThrow(`${name}:`);
+    }
   });
 });
 

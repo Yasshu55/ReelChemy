@@ -6,7 +6,7 @@ import { projects } from "../src/db/schema.ts";
 import { describeExportFailure, readExport, startExport } from "../src/lib/render-client.ts";
 import { attachmentHeader, exportKey } from "../src/lib/render.ts";
 import { parseWorkerEnv } from "../../../workers/media-worker/src/env.mjs";
-import type { Job } from "../../../workers/media-worker/src/local-server.mjs";
+import type { Job } from "../../../workers/media-worker/src/run.mjs";
 import {
   createRenderHandler,
   exportKey as workerExportKey,

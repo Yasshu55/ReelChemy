@@ -12,7 +12,7 @@ import {
   createIngestHandler,
   outputKeys,
 } from "../../../workers/media-worker/src/ingest.mjs";
-import type { Job } from "../../../workers/media-worker/src/local-server.mjs";
+import type { Job } from "../../../workers/media-worker/src/run.mjs";
 import { fakeEnv } from "./fixtures.ts";
 import { describeIngest, ingestTools, success } from "./ingest.ts";
 import { createTestDb } from "./pglite.ts";

@@ -4,34 +4,11 @@ import { existsSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { z } from "zod";
 import { parseWorkerEnv } from "./env.mjs";
-import { createIngestHandler } from "./ingest.mjs";
-import { createRenderHandler } from "./render.mjs";
-import {
-  MAX_CLOCK_SKEW_SECONDS,
-  sendCallback,
-  verifySignature,
-} from "./transport.mjs";
+import { createHandlers, parseJob, refuseJob, runJob } from "./run.mjs";
+import { MAX_CLOCK_SKEW_SECONDS, verifySignature } from "./transport.mjs";
 
 const MAX_BODY_BYTES = 2_000_000;
-const MAX_JOB_SECONDS = 60 * 60;
-
-const JobSchema = z.looseObject({
-  jobId: z.uuid(),
-  kind: z.enum(["ingest", "render"]),
-  callbackUrl: z.url(),
-  deadline: z.iso.datetime(),
-});
-
-/** @typedef {z.infer<typeof JobSchema>} Job */
-/**
- * @typedef {object} JobContext
- * @property {AbortSignal} signal aborts at the job's deadline or on shutdown
- * @property {(event: Record<string, unknown>) => Promise<void>} send
- */
-/** @typedef {(job: Job, context: JobContext) => Promise<void>} JobHandler */
-/** @typedef {Partial<Record<Job["kind"], JobHandler>>} JobHandlers */
 
 /**
  * @param {import("node:http").IncomingMessage} request
@@ -50,19 +27,10 @@ async function readBody(request) {
   return size > MAX_BODY_BYTES ? null : Buffer.concat(chunks);
 }
 
-/** @param {Buffer} body */
-function parseJob(body) {
-  try {
-    return JobSchema.safeParse(JSON.parse(body.toString("utf8"))).data ?? null;
-  } catch {
-    return null;
-  }
-}
-
 /**
  * @param {object} options
  * @param {import("./env.mjs").WorkerEnv} options.env
- * @param {JobHandlers} options.handlers
+ * @param {import("./run.mjs").JobHandlers} options.handlers
  * @param {(message: string) => void} [options.log]
  */
 export function createWorkerServer({ env, handlers, log = console.log }) {
@@ -72,29 +40,14 @@ export function createWorkerServer({ env, handlers, log = console.log }) {
   const seen = new Map();
 
   /**
-   * @param {Job} job
-   * @param {JobHandler} handler
+   * @param {import("./run.mjs").Job} job
+   * @param {import("./run.mjs").JobHandler} handler
    */
   async function run(job, handler) {
     const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new Error("deadline")),
-      Date.parse(job.deadline) - Date.now(),
-    );
     running.set(job.jobId, controller);
-    try {
-      await handler(job, {
-        signal: controller.signal,
-        send: (event) => sendCallback(env, job, event),
-      });
-      log(`${job.kind} ${job.jobId} finished`);
-    } catch (error) {
-      // Messages can hold signed URLs, so log only the kind of error.
-      log(`${job.kind} ${job.jobId} failed: ${error instanceof Error ? error.name : "unknown"}`);
-    } finally {
-      clearTimeout(timer);
-      running.delete(job.jobId);
-    }
+    log(await runJob(env, job, handler, controller));
+    running.delete(job.jobId);
   }
 
   /**
@@ -124,13 +77,8 @@ export function createWorkerServer({ env, handlers, log = console.log }) {
     if (!job || job.jobId !== message.jobId || url !== `/jobs/${job.kind}`) {
       return [400, "invalid_job"];
     }
-    // Results go to the configured web app and nowhere else.
-    const approved = `${env.APP_ORIGIN}/api/webhooks/worker/${job.kind}`;
-    if (job.callbackUrl !== approved) return [403, "callback_not_allowed"];
-    const remaining = Date.parse(job.deadline) - Date.now();
-    if (remaining <= 0 || remaining > MAX_JOB_SECONDS * 1000) {
-      return [400, "invalid_deadline"];
-    }
+    const refused = refuseJob(env, job);
+    if (refused) return refused;
     const handler = handlers[job.kind];
     if (!handler) return [501, "not_implemented"];
 
@@ -168,11 +116,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const envFile = path.resolve(import.meta.dirname, "../../../.env.local");
   if (existsSync(envFile)) process.loadEnvFile(envFile);
   const env = parseWorkerEnv(process.env);
-  const handlers = {
-    ingest: createIngestHandler(env),
-    render: createRenderHandler(env),
-  };
-  const server = createWorkerServer({ env, handlers });
+  const server = createWorkerServer({ env, handlers: createHandlers(env) });
   server.on("error", (error) => {
     console.error(`Worker could not start: ${error.message}`);
     process.exit(1);

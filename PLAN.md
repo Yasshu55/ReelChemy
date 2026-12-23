@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 4.2. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- The code of Layer 4 is written. 4.2, 4.4, 4.5 and 4.6 are not ticked, because each still needs a live step named in its status. Do those before Layer 5. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -319,4 +319,13 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - makeNumberedMedia now has noise that never repeats instead of a tone, so a test can tell which part of the clip it hears. markers.mjs reads frame number, highlighted word and samples from a video or a screenshot.
   - Schema/env changes: none.
 - [ ] **4.5 Modal packaging.** Create workers/media-worker/{Dockerfile,.dockerignore,modal_app.py,requirements.txt} and docs/modal.md. Edit M/env.mjs and .env.example for cloud bindings. DoD — `pnpm exec vitest run tests/container.live.test.ts` builds from workspace root, verifies Chromium, fonts, FFmpeg, static assets and bundle, excludes dev CLI and secrets, renders offline fixture and validates signed Modal dispatch contract.
+  - Status: written, never built. Not ticked: the DoD test needs a Modal account. There is no Docker on this computer, so Modal builds the image and the test checks it there from the inside. Tried here: the install and bundling steps on Linux in WSL (98 MB, no bundler or web app left), the whole self-check on Windows except its font lookup, and dispatch.py against the web app's real signatures (tests/dispatch.test.ts, part of pnpm test, which now needs Python 3.11 or later).
+  - Not tried: apt packages, Chrome and Debian's FFmpeg 5.1 in the container (development uses 9.1), and modal_app.py itself. The calls follow Modal's docs of 2026-12-24.
+  - Files: those named above, plus workers/media-worker/{dispatch.py,scripts/check-container.mjs,scripts/install-browser.mjs}, M/{run,run-job,local-server,draw,render}.mjs, W/lib/{env,worker}.ts, scripts/modal-secret.mjs, tests/{container.live,dispatch,env}.test.ts, docs/local.md.
+  - The endpoint checks the signature in Python and starts the job with spawn. run-job.mjs checks callback and deadline again. A modal.Dict remembers accepted job IDs, so a job starts once.
+  - A cloud worker answers to WORKER_CALLBACK_ORIGIN if set, so the browser can stay on localhost while Modal uses a tunnel.
+  - For 4.6: the container draws captions with Inter and Noto, but a browser uses the fonts of its own computer, such as Segoe UI. So captions can be wider or break differently in a cloud export than in the preview. Bundling the fonts for both would fix that.
+  - Env added, all optional: WORKER_CALLBACK_ORIGIN (web), RENDER_CONCURRENCY (worker). parseCloudEnv requires https and refuses development settings. Schema changes: none.
 - [ ] **4.6 Cloud smoke.** Edit docs/modal.md and tests/parity-report.md. DoD — `pnpm exec playwright test tests/modal.live.spec.ts` uses isolated Modal and reachable HTTPS callback, completes ingest → manual edit → AI edit → export → signed download, repeats parity checks, rejects foreign access and verifies failure telemetry. Record manual listening result. No production web deployment.
+  - Status: tests/modal.live.spec.ts and the steps in docs/modal.md are written, never run. It skips itself unless WORKER_ORIGIN is on Modal. It needs a Modal sign-in, cloudflared, an AI provider in the settings, and the owner's agreement to one paid transcription and one paid AI edit.
+  - tests/fixtures/parity.ts holds the comparison of 4.4, and the cloud test uses the same. There only the timing of captions must match, and not their edges.

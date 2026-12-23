@@ -10,8 +10,11 @@ import {
   mapOutputFrameToSourceFrame,
 } from "../../packages/edl/src/index.ts";
 import { routeStorage, type StorageOptions } from "./browser.ts";
-import "./offline-fetch.mjs";
 import { seedProject, shownFrame, startSession } from "./project.ts";
+
+/** False only in the cloud test, which uses the real services. */
+const offline = process.env.E2E_OFFLINE === "1";
+if (offline) await import("./offline-fetch.mjs");
 
 export const env = parseWebEnv({ ...process.env, NODE_ENV: "test" });
 export const db = createDb(env.DATABASE_URL);
@@ -28,7 +31,7 @@ export async function open(
   const project = await seedProject({ env, db }, options);
   const context = page.context();
   await startSession(context, { env, db }, project.userId);
-  await routeStorage(context, storage);
+  if (offline) await routeStorage(context, storage);
   const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(error.message));
   await page.addInitScript(() => {

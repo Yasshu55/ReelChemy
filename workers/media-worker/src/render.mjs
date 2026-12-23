@@ -183,7 +183,7 @@ async function checkOutput(env, file, wanted, signal) {
  * Sends progress in order, one at a time and never backwards. A lost message
  * does not matter, except that 409 says that this attempt is over.
  *
- * @param {import("./local-server.mjs").JobContext["send"]} send
+ * @param {import("./run.mjs").JobContext["send"]} send
  * @param {() => void} onOver
  */
 function progressReporter(send, onOver) {
@@ -222,7 +222,7 @@ function progressReporter(send, onOver) {
 
 /**
  * @param {import("./env.mjs").WorkerEnv} env
- * @param {import("./local-server.mjs").Job} job
+ * @param {import("./run.mjs").Job} job
  * @param {{ signal: AbortSignal, report: (pct: number) => void }} context
  */
 async function render(env, job, { signal, report }) {
@@ -256,6 +256,7 @@ async function render(env, job, { signal, report }) {
           {
             bundle: BUNDLE_DIRECTORY,
             browser: env.RENDER_BROWSER_PATH ?? null,
+            concurrency: env.RENDER_CONCURRENCY ?? null,
             props: { edl, videoUrl: urlOf("master.mp4"), audioUrl: urlOf("track.wav") },
             output,
           },
@@ -277,7 +278,7 @@ async function render(env, job, { signal, report }) {
  * temporary files are already deleted when it does.
  *
  * @param {import("./env.mjs").WorkerEnv} env
- * @returns {import("./local-server.mjs").JobHandler}
+ * @returns {import("./run.mjs").JobHandler}
  */
 export function createRenderHandler(env) {
   /** @type {Promise<unknown>} */

@@ -35,7 +35,7 @@ It also builds the export bundle, `workers/media-worker/build/composition`, if t
 
 The doctor prints one line per check. `fail` blocks the current ticket and sets exit code 1. `warn` marks something a later ticket needs. It prints setting names, never values.
 
-`pnpm test` needs FFmpeg and FFprobe. It creates small test videos with them. After installing FFmpeg, open a new terminal and restart your editor so they see the new `PATH`.
+`pnpm test` needs FFmpeg, FFprobe and Python 3.11 or later. It creates small test videos, and checks the cloud endpoint's Python code. Set `PYTHON` to its full path if it is not on `PATH`. After installing FFmpeg, open a new terminal and restart your editor so they see the new `PATH`.
 
 If a tool is installed but not on `PATH`, set its full path in `FFMPEG_PATH` or `FFPROBE_PATH`.
 
@@ -55,6 +55,8 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `DATABASE_URL` | web | 1.1 | Required. Neon test branch |
 | `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_ACTIVE_KID`, `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEYS`, `AUTH_COOKIE_SECRET` | web | 1.2, 1.4 | Required. Created by `node scripts/auth-keys.mjs` |
 | `WORKER_ORIGIN` | web | 1.7 | Required. Created by `node scripts/auth-keys.mjs`. HTTPS is required in production |
+| `WORKER_CALLBACK_ORIGIN` | web | 4.5 | Only for a worker on Modal and a web app on this computer. See [modal.md](modal.md) |
+| `RENDER_CONCURRENCY` | worker | 4.5 | Optional. Pages that draw an export at once |
 | `WORKER_DISPATCH_KEY`, `WORKER_CALLBACK_KEY` | web, worker | 1.7 | Required, and must differ. Created by the same script |
 | `INGEST_DEADLINE_SECONDS` | web | 1.7 | Optional, default 900 |
 | `RENDER_DEADLINE_SECONDS` | web | 4.2 | Optional, default 1800. Includes the wait for earlier exports |

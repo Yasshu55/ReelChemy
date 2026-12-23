@@ -7,6 +7,7 @@ import { makeCancelSignal, renderMedia, selectComposition } from "@remotion/rend
  * @typedef {object} DrawJob
  * @property {string} bundle folder made by scripts/bundle.mjs
  * @property {string | null} browser
+ * @property {number | null} concurrency
  * @property {{ edl: import("@reelchemy/edl").EdlV1, videoUrl: string, audioUrl: string }} props
  * @property {string} output
  */
@@ -14,7 +15,7 @@ import { makeCancelSignal, renderMedia, selectComposition } from "@remotion/rend
 const { cancelSignal, cancel } = makeCancelSignal();
 
 /** @param {DrawJob} job */
-async function draw({ bundle, browser, props, output }) {
+async function draw({ bundle, browser, concurrency, props, output }) {
   const shared = {
     serveUrl: bundle,
     inputProps: props,
@@ -28,6 +29,7 @@ async function draw({ bundle, browser, props, output }) {
   await renderMedia({
     ...shared,
     cancelSignal,
+    concurrency,
     composition,
     outputLocation: output,
     codec: "h264",

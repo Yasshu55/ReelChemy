@@ -39,7 +39,7 @@ export async function dispatchJob(
       jobId,
       kind,
       deadline: deadline.toISOString(),
-      callbackUrl: `${env.APP_ORIGIN}/api/webhooks/worker/${kind}`,
+      callbackUrl: `${env.WORKER_CALLBACK_ORIGIN ?? env.APP_ORIGIN}/api/webhooks/worker/${kind}`,
     }),
   );
   let status: number;

@@ -1,9 +1,17 @@
 // A ready project in the stand-ins, without uploading or transcribing.
 import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page } from "@playwright/test";
-import { eq } from "../../apps/web/tests/drizzle.ts";
+import { eq, inArray } from "../../apps/web/tests/drizzle.ts";
 import type { Db } from "../../apps/web/src/db/client.ts";
-import { edlVersions, projects, users } from "../../apps/web/src/db/schema.ts";
+import {
+  edlVersions,
+  pipelineRuns,
+  projects,
+  rateLimits,
+  refreshTokens,
+  renderJobs,
+  users,
+} from "../../apps/web/src/db/schema.ts";
 import type { WebEnv } from "../../apps/web/src/lib/env.ts";
 import { mediaKeys, RETENTION_MS } from "../../apps/web/src/lib/ingest.ts";
 import { presign } from "../../apps/web/src/lib/r2.ts";
@@ -12,7 +20,6 @@ import {
   applyPatch,
   compileInitialEdl,
   type EdlOperation,
-
 } from "../../packages/edl/src/index.ts";
 import { makeNumberedMedia, readFrameNumber } from "./numbered.mjs";
 
@@ -95,6 +102,37 @@ export async function seedProject(
   });
   await db.update(projects).set({ currentEdlVersionId: versionId }).where(eq(projects.id, id));
   return { id, userId, versionId, edl, analysis };
+}
+
+/** Deletes users that a live test made, with everything they own. */
+export async function removeUsers({ env, db }: { env: WebEnv; db: Db }, ids: string[]) {
+  if (ids.length === 0) return;
+  const owned = await db.select().from(projects).where(inArray(projects.userId, ids));
+  const renders = await db.select().from(renderJobs).where(inArray(renderJobs.userId, ids));
+  const keys = [
+    ...owned.flatMap((project) => [project.rawVideoKey, project.playbackKey, project.audioKey]),
+    ...renders.map((render) => render.outputVideoKey),
+  ];
+  const failed: string[] = [];
+  for (const key of keys) {
+    if (!key) continue;
+    const url = await presign(env, { method: "DELETE", key, expiresInSeconds: 60 });
+    const { status } = await fetch(url, { method: "DELETE" });
+    if (status !== 204) failed.push(`${key}: ${status}`);
+  }
+  await db.delete(pipelineRuns).where(inArray(pipelineRuns.userId, ids));
+  await db.delete(renderJobs).where(inArray(renderJobs.userId, ids));
+  await db.update(projects).set({ currentEdlVersionId: null }).where(inArray(projects.userId, ids));
+  if (owned.length > 0) {
+    await db.delete(edlVersions).where(inArray(edlVersions.projectId, owned.map(({ id }) => id)));
+  }
+  await db.delete(projects).where(inArray(projects.userId, ids));
+  await db.delete(rateLimits).where(
+    inArray(rateLimits.bucket, ids.flatMap((id) => ["upload", "ingest", "prompt", "render"].map((name) => `${name}:${id}`))),
+  );
+  await db.delete(refreshTokens).where(inArray(refreshTokens.userId, ids));
+  await db.delete(users).where(inArray(users.id, ids));
+  if (failed.length > 0) throw new Error(`files left in the bucket: ${failed.join(", ")}`);
 }
 
 /** A whole session, including the cookie that renews it. */

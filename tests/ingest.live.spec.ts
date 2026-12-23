@@ -7,18 +7,12 @@
 import { randomUUID } from "node:crypto";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { addSession, routeStorage } from "./fixtures/browser.ts";
-import { eq, inArray } from "../apps/web/tests/drizzle.ts";
+import { eq } from "../apps/web/tests/drizzle.ts";
 import { createDb } from "../apps/web/src/db/client.ts";
-import {
-  edlVersions,
-  pipelineRuns,
-  projects,
-  rateLimits,
-  users,
-} from "../apps/web/src/db/schema.ts";
+import { pipelineRuns, projects, users } from "../apps/web/src/db/schema.ts";
 import { parseWebEnv } from "../apps/web/src/lib/env.ts";
 import type { ProjectView } from "../apps/web/src/lib/project-view.ts";
-import { presign } from "../apps/web/src/lib/r2.ts";
+import { removeUsers } from "./fixtures/project.ts";
 import { expectedWords, requireClip } from "./fixtures/speech.mjs";
 
 const offline = process.env.E2E_OFFLINE === "1";
@@ -52,27 +46,7 @@ test.beforeAll(async () => {
   );
 });
 
-test.afterAll(async () => {
-  const ids = [alice, bob];
-  const owned = await db.select().from(projects).where(inArray(projects.userId, ids));
-  for (const project of owned) {
-    for (const key of [project.rawVideoKey, project.playbackKey, project.audioKey]) {
-      if (!key) continue;
-      const url = await presign(env, { method: "DELETE", key, expiresInSeconds: 60 });
-      expect((await fetch(url, { method: "DELETE" })).status).toBe(204);
-    }
-  }
-  await db.delete(pipelineRuns).where(inArray(pipelineRuns.userId, ids));
-  await db.update(projects).set({ currentEdlVersionId: null }).where(inArray(projects.userId, ids));
-  if (owned.length > 0) {
-    await db.delete(edlVersions).where(inArray(edlVersions.projectId, owned.map(({ id }) => id)));
-  }
-  await db.delete(projects).where(inArray(projects.userId, ids));
-  await db.delete(rateLimits).where(
-    inArray(rateLimits.bucket, ids.flatMap((id) => [`upload:${id}`, `ingest:${id}`])),
-  );
-  await db.delete(users).where(inArray(users.id, ids));
-});
+test.afterAll(() => removeUsers({ env, db }, [alice, bob]));
 
 /** Waits for the upload to end, and stops at once if it shows a problem. */
 async function expectUploaded(page: Page) {

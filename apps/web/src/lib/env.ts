@@ -104,6 +104,9 @@ export const WebEnvSchema = z
       .regex(/^[\w-]{10,}$/, "must be a Google OAuth client secret"),
     // The media worker, and one signing key for each direction.
     WORKER_ORIGIN: OriginSchema,
+    // Only for a cloud worker and a local web app. Where the worker can reach
+    // this app, such as a tunnel. Without it, that is APP_ORIGIN.
+    WORKER_CALLBACK_ORIGIN: OriginSchema.optional(),
     WORKER_DISPATCH_KEY: z
       .string()
       .regex(/^[\w-]{43}$/, "must be 32 bytes in base64url"),
@@ -260,6 +263,14 @@ export const WebEnvSchema = z
         code: "custom",
         path: ["WORKER_ORIGIN"],
         message: "must use https, or http://127.0.0.1 in development",
+      });
+    }
+
+    if (env.WORKER_CALLBACK_ORIGIN?.startsWith("http:")) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["WORKER_CALLBACK_ORIGIN"],
+        message: "must use https",
       });
     }
 

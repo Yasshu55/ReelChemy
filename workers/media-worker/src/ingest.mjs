@@ -61,8 +61,8 @@ export function outputKeys(projectId, jobId) {
 
 /**
  * @param {import("./env.mjs").WorkerEnv} env
- * @param {import("./local-server.mjs").Job} job
- * @param {import("./local-server.mjs").JobContext} context
+ * @param {import("./run.mjs").Job} job
+ * @param {import("./run.mjs").JobContext} context
  * @returns {Promise<IngestResult>}
  */
 async function ingest(env, job, { signal, send }) {
@@ -133,7 +133,7 @@ async function ingest(env, job, { signal, send }) {
  * its temporary files are already deleted when it does.
  *
  * @param {import("./env.mjs").WorkerEnv} env
- * @returns {import("./local-server.mjs").JobHandler}
+ * @returns {import("./run.mjs").JobHandler}
  */
 export function createIngestHandler(env) {
   return async (job, context) => {
