@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 2.6. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 2.7. Ticket 2.6 still needs its live Neon check. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -222,6 +222,14 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Remotion prints a note about its license in the console. It is free for individuals and small companies. The owner should confirm that this applies before launch.
   - Schema/env changes: none.
 - [ ] **2.6 Version store.** Create W/db/{versions.ts,migrations/0003_versions.sql} and A/projects/[id]/edl/{manual,undo,redo}/route.ts. DoD — `pnpm exec vitest run tests/history.live.test.ts` proves atomic append, duplicate request replay, stale 409, owner isolation, multi-undo/redo and branch invalidation.
+  - Status: built, but not ticked. The same checks pass offline in history.test.ts. The DoD command on the Neon test branch has not been run, and it also applies migration 0003 there. Until then the editor cannot save against that branch. Ask the user first.
+  - Files: those named above, plus W/db/{schema,projects}.ts, W/db/migrations/meta/{_journal,0003_snapshot}.json, W/lib/{edits,project-view}.ts, apps/web/tests/{history,history.test,history.live.test}.ts.
+  - Bodies: manual takes {requestId, expectedVersionId, patch}, where patch is an EdlPatchResponse. undo and redo take the first two. All answer {current: {versionId, versionNumber, edl}, canUndo, canRedo}, which is always the saved truth.
+  - Errors: 409 stale_version or nothing_to_change, 422 with the reducer's code, 410 media_expired, 404 for anything not owned.
+  - GET /api/projects/[id] now also returns canUndo and canRedo, versionNumber in current, and a summary for each version.
+  - For 3.3: call appendVersion with source "ai_prompt", promptText and model.
+  - Undo and redo create no version, so their request IDs are kept on the project, the last 50. Without them a late repeat could move twice.
+  - Schema changes: projects.history_request_ids uuid[], and the functions append_version and move_version. Env changes: none.
 - [ ] **2.7 Manual controls.** Create W/app/editor/[id]/{Transcript,Controls,History}.tsx and edit Studio.tsx. DoD — `pnpm exec playwright test tests/manual.spec.ts` changes text, filler, emphasis, segment, preset, colors and threshold, reloads, restores through history and resolves a stale edit with one canonical EDL.
 
 ## Layer 3 · Prompt edits

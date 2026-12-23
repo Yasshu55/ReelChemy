@@ -1,5 +1,5 @@
-import type { EdlV1 } from "@reelchemy/edl";
-import { findProject, readEdl, readHistory } from "../db/projects";
+import { findProject, readHistory } from "../db/projects";
+import { type EditState, readEditState } from "../db/versions";
 import { requireAuth } from "./auth";
 import { HttpError } from "./http";
 import { failIfOverdue, parseProjectId } from "./ingest";
@@ -20,8 +20,9 @@ export type ProjectView = Pick<
   | "durationMs"
   | "mediaExpiresAt"
 > &
-  History & {
-    current: { versionId: string; edl: EdlV1 } | null;
+  History &
+  Pick<EditState, "canUndo" | "canRedo"> & {
+    current: EditState["current"] | null;
     /** Signed anew on every read. Read again when they expire. */
     media: { masterUrl: string; audioUrl: string; expiresAt: Date } | null;
   };
@@ -59,9 +60,9 @@ export async function showProject(
     );
     return masterUrl && audioUrl ? { masterUrl, audioUrl, expiresAt } : null;
   };
-  const [history, edl, media] = await Promise.all([
+  const [history, state, media] = await Promise.all([
     readHistory(db, id),
-    currentEdlVersionId ? readEdl(db, id, currentEdlVersionId) : null,
+    currentEdlVersionId ? readEditState(db, userId, id) : null,
     sign(),
   ]);
 
@@ -75,8 +76,9 @@ export async function showProject(
     durationMs: project.durationMs,
     mediaExpiresAt,
     ...history,
-    current:
-      currentEdlVersionId && edl ? { versionId: currentEdlVersionId, edl } : null,
+    current: state?.current ?? null,
+    canUndo: state?.canUndo ?? false,
+    canRedo: state?.canRedo ?? false,
     media,
   };
   return Response.json(view, { headers: { "cache-control": "no-store" } });

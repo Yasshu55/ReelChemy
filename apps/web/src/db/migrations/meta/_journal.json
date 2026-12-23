@@ -22,6 +22,13 @@
       "when": 1798031318342,
       "tag": "0002_ingest",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798038863769,
+      "tag": "0003_versions",
+      "breakpoints": true
     }
   ]
 }

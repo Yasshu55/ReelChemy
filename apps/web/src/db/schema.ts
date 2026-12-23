@@ -112,6 +112,8 @@ export const projects = pgTable(
     silencesJson: jsonb().$type<Silence[]>(),
     currentEdlVersionId: uuid(),
     redoIds: uuid().array().notNull().default([]),
+    /** Recent undo and redo requests, so a repeated one changes nothing. */
+    historyRequestIds: uuid().array().notNull().default([]),
     sttProvider: text({ enum: STT_PROVIDERS }).notNull().default("deepgram"),
     sttMode: text({ enum: STT_MODES }).notNull().default("default"),
     errorMessage: text(),

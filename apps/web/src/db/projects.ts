@@ -231,6 +231,7 @@ export async function readHistory(db: Db, projectId: string) {
         parentVersionId: edlVersions.parentVersionId,
         source: edlVersions.source,
         promptText: edlVersions.promptText,
+        summary: sql<string | null>`${edlVersions.patchJson} ->> 'summary'`,
         createdAt: edlVersions.createdAt,
       })
       .from(edlVersions)
@@ -250,14 +251,4 @@ export async function readHistory(db: Db, projectId: string) {
       .limit(1),
   ]);
   return { versions, latestRender: render ?? null };
-}
-
-export async function readEdl(db: Db, projectId: string, versionId: string) {
-  const [version] = await db
-    .select({ edl: edlVersions.edlJson })
-    .from(edlVersions)
-    .where(
-      and(eq(edlVersions.projectId, projectId), eq(edlVersions.id, versionId)),
-    );
-  return version?.edl ?? null;
 }
