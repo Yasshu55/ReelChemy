@@ -1,0 +1,421 @@
+# SPEC.md — Talking-Head AI Short Video Editor (v1)
+
+## 1. Product Overview & Core Architecture Philosophy
+A production-grade, browser-based AI video editor for 9:16 vertical talking-head shorts (max 60 seconds). Users upload a raw clip; the system deterministically analyzes audio, strips dead silence and filler pauses, generates frame-accurate word-level captions, and opens an interactive studio where both **direct click-to-edit** and **natural-language AI prompts** mutate a single **Edit Decision List (EDL)** JSON document. Previews render live in the browser at $0 compute cost; 1080p MP4 exports run asynchronously on a serverless container worker.
+
+### Strict v1 Scope
+**In Scope (Core Engine First):**
+- Custom `jose` sessions with Google OIDC and S256 PKCE. On Workers Free use Google only. Enable email/password registration and login only on Paid after measuring the hashing budget.
+- Direct-to-R2 upload of MP4, MOV or WebM files, 1–104857600 bytes and up to 60 seconds inclusive, subject to §6.2.
+- Worker-side media validation, normalization, silence detection and word-level transcription through `SttProvider`.
+- Deterministic initial EDL generation (silence cuts + word-grouped captions + hook emphasis).
+- Interactive Studio UI using `@remotion/player`:
+  - Live scrubbing preview synced to the EDL.
+  - 3 high-craft caption presets (`bold-pop`, `highlight-box`, `minimal-clean`).
+  - Direct manual controls: edit misspelled words, toggle word/segment cuts, switch caption preset/colors, adjust silence aggressiveness.
+  - AI Prompt Sidebar: plain-English edits converted into Zod-validated JSON patches against the EDL, with versioned Undo/Redo.
+  - Bundled SFX library (`whoosh`, `pop`, `ding`, `thud`) triggered on specific `wordId` anchors, plus simple text title-card overlays.
+- Async 1080p 30fps H.264 MP4 export via headless Remotion worker with progress polling and signed download URLs.
+- Model-agnostic LLM router (`LocalCliProvider` for offline dev testing; `ApiProvider` for live/evals) + Langfuse OTel tracing + `pipeline_runs` cost/latency telemetry.
+
+**Explicitly Out of Scope for v1 (Do Not Build Until Core Engine Ships):**
+- Automatic web B-roll scraping/insertion.
+- Custom AI avatars or voice cloning.
+- Multi-track arbitrary timeline dragging (keep timeline transcript-driven).
+- More than 3 caption presets.
+- Team workspaces, social auto-publishing, or mobile-native apps.
+
+---
+
+## 2. Tech Stack & Runtime Boundaries
+
+| Layer | Technology | Rationale & Constraints |
+|---|---|---|
+| **Web App & API** | Next.js (App Router, TypeScript, Tailwind CSS) | Deployed later via `@opennextjs/cloudflare` on Cloudflare Workers (`nodejs_compat`, pin a supported compatibility date verified in workerd). Do NOT use `export const runtime = "edge"`. |
+| **Database & ORM** | Neon Postgres + Drizzle ORM (`@neondatabase/serverless` HTTP driver) | Serverless HTTP queries avoid Workers' cross-request TCP socket restrictions and have no 7-day auto-pause. |
+| **Authentication** | Custom `jose` 6.x sessions on Web Crypto | Google OIDC with PKCE, ES256 access JWTs, opaque rotating refresh tokens and public JWKS. See §6.1. |
+| **Object Storage** | Private Cloudflare R2 | Size-bound uploads and signed playback. Expire raw and derived inputs after seven days. |
+| **Speech-to-Text** | `SttProvider` | Default Deepgram `model=nova-3&smart_format=true&utterances=true&filler_words=true&punctuate=true` or Sarvam `saaras:v4` with word timing. See §7.2. |
+| **Video Engine (Shared)** | Remotion 4.x (`@remotion/player` + `@remotion/renderer`) | Share one composition and edit schedule. Verify parity against decoded output (§7.4). |
+| **Media & Render Worker** | Modal (Serverless Container: Debian Bookworm + Node 22 + FFmpeg + Chromium Headless Shell) | Handles two jobs: (1) `ingest` (`ffprobe`, FFmpeg `silencedetect`, PCM extraction and provider-neutral transcription) and (2) `render` (pre-bundled Remotion `renderMedia()` -> H.264 MP4 -> upload to R2). Also runnable locally via Docker/Node during dev. |
+| **LLM Gateway** | Vercel AI SDK + `LlmProvider` abstraction | `LocalCliProvider` (dev-only: `claude -p`, `codex exec`, `opencode run`) and `ApiProvider` (OpenRouter, Google AI Studio, Cerebras, Groq, and **Sarvam Token Factory** at `https://api.sarvam.ai/v1` for `sarvam-105b` only). |
+| **Observability** | Langfuse (`@langfuse/vercel-ai-sdk`) + Postgres `pipeline_runs` table | Tracks token counts, thinking tokens, schema retry counts, latency, and end-to-end USD cost per video. |
+
+
+---
+
+## 3. Repository Structure (pnpm Monorepo)
+
+```text
+/
+├── SPEC.md
+├── AGENTS.md
+├── PLAN.md                        # Generated atomic task checklist (tracked per layer)
+├── package.json                   # pnpm workspaces
+├── pnpm-workspace.yaml
+├── packages/
+│   ├── edl/                       # ZERO runtime dependencies except zod
+│   │   ├── src/
+│   │   │   ├── schema.ts          # EdlV1, EdlPatchResponseSchema Zod schemas & TS types
+│   │   │   ├── timeline.ts        # Deterministic math: keepSegments -> output timeline mapping
+│   │   │   ├── patcher.ts         # Pure deterministic applyPatch(edl, patch, analysis) + validation
+│   │   │   ├── normalize.ts       # Provider-neutral timestamp repair
+│   │   │   └── compiler.ts        # Normalized transcript + source silences + measured duration
+│   │   └── tests/                 # Vitest unit tests (frame math, patching, edge cases)
+│   └── remotion/                  # Shared video composition used by web Player & Modal worker
+│       ├── src/
+│       │   ├── Root.tsx
+│       │   ├── TalkingHeadComp.tsx # Maps EDL keepSegments, captions, overlays, SFX
+│       │   ├── splice.ts          # Shared PCM join math
+│       │   ├── captions/          # BoldPop.tsx, HighlightBox.tsx, MinimalClean.tsx
+│       │   └── overlays/          # TitleCard.tsx
+│       └── public/sfx/            # Bundled royalty-free .wav/.mp3 (whoosh, pop, ding, thud)
+├── apps/
+│   └── web/                       # Next.js App Router app
+│       ├── open-next.config.ts
+│       ├── wrangler.jsonc
+│       ├── drizzle.config.ts
+│       ├── src/
+│       │   ├── db/                # Drizzle client + schema.ts + migrations
+│       │   ├── lib/
+│       │   │   ├── auth.ts        # Custom jose access verification
+│       │   │   ├── r2.ts          # Presigned PUT/GET helpers
+│       │   │   ├── worker.ts      # Dispatches ingest/render jobs (local HTTP or Modal webhook)
+│       │   │   ├── llm/
+│       │   │   │   ├── types.ts
+│       │   │   │   ├── local-client.ts # Authenticated dev loopback client only
+│       │   │   │   ├── api-provider.ts # Vercel AI SDK + OpenRouter/AI Studio + Langfuse
+│       │   │   │   └── index.ts
+│       │   │   └── telemetry.ts   # pipeline_runs logger
+│       │   ├── app/
+│       │   │   ├── (auth)/        # login, signup
+│       │   │   ├── dashboard/     # project list + upload dropzone
+│       │   │   ├── editor/[id]/   # Studio UI: Remotion Player + Transcript + AI Chat
+│       │   │   ├── benchmarks/    # Static public eval viewer (built in final layer)
+│       │   │   └── api/           # REST routes (see Section 6)
+├── workers/
+│   └── media-worker/              # Local Node/Docker runner + Modal Python entrypoint
+│       ├── Dockerfile             # node:22-bookworm-slim + Chromium libs + FFmpeg + pre-bundled Remotion
+│       ├── modal_app.py           # Modal functions wrapping ingest.mjs & render.mjs
+│       ├── dev/                   # Isolated CLI server and LocalCliProvider
+│       ├── src/
+│       │   ├── stt/               # index.mjs, deepgram.mjs, sarvam.mjs, batch.mjs
+│       │   ├── ingest.mjs         # ffprobe -> silence detect -> extract audio -> SttProvider -> callback
+│       │   ├── render.mjs         # selectComposition + renderMedia -> R2 upload -> callback
+│       │   └── local-server.mjs   # Lightweight localhost HTTP server for $0 local dev without Modal
+└── evals/                         # Built in final layer: Golden dataset, runner, judge rubric
+```
+
+---
+
+## 4. Core Data Contract: EDL JSON Schema (`EdlV1`)
+
+All absolute timestamps in the EDL are in **integer milliseconds** relative to the **original raw source video (`sourceMs`)**. The deterministic helper in `packages/edl/src/timeline.ts` computes the compressed output timeline (`outputMs` and `outputFrame` at `30 fps`) from `keepSegments`. LLMs NEVER compute output frame math directly—they reference `wordId` or `segmentId`. Durations and thresholds are relative settings. Use half-open intervals `[startMs,endMs)`.
+
+```typescript
+// packages/edl/src/schema.ts (Canonical Blueprint)
+import { z } from "zod";
+
+export const CaptionPresetSchema = z.enum([
+  "bold-pop",
+  "highlight-box",
+  "minimal-clean",
+]);
+
+export const SfxTypeSchema = z.enum(["whoosh", "pop", "ding", "thud"]);
+
+export const WordTokenSchema = z.strictObject({
+  id: z.string().trim().min(1),                  // Stable ID e.g. "w_0001"
+  text: z.string().trim().min(1).max(64), // Editable display word
+  startMs: z.number().int().nonnegative(),
+  endMs: z.number().int().positive(),
+  confidence: z.number().min(0).max(1).nullable(),
+  timing: z.enum(["measured", "interpolated"]),
+  isFiller: z.boolean().default(false),
+  deleted: z.boolean().default(false),
+  emphasis: z.enum(["none", "accent", "hook"]).default("none"),
+});
+
+export const KeepSegmentSchema = z.strictObject({
+  id: z.string().trim().min(1),                  // e.g. "seg_0_1200"
+  startMs: z.number().int().nonnegative(),
+  endMs: z.number().int().positive(),
+});
+
+export const CaptionStyleSchema = z.strictObject({
+  preset: CaptionPresetSchema.default("bold-pop"),
+  positionY: z.number().min(15).max(85).default(72), // % from top
+  fontSize: z.number().int().min(36).max(96).default(62),
+  wordsPerLine: z.number().int().min(1).max(5).default(3),
+  textColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default("#FFFFFF"),
+  highlightColor: z.string().regex(/^#[0-9A-Fa-f]{6}$/).default("#FACC15"),
+  uppercase: z.boolean().default(true),
+});
+
+export const TitleOverlaySchema = z.strictObject({
+  id: z.string().trim().min(1),
+  text: z.string().trim().min(1).max(80),
+  anchorWordId: z.string().trim().min(1),        // Appears when this word starts
+  durationMs: z.number().int().min(500).max(6000).default(2200),
+  position: z.enum(["top", "center"]).default("top"),
+  scale: z.number().min(0.6).max(1.8).default(1.0),
+});
+
+export const SfxCueSchema = z.strictObject({
+  id: z.string().trim().min(1),
+  type: SfxTypeSchema,
+  anchorWordId: z.string().trim().min(1),        // Plays at this word's startMs
+  volume: z.number().min(0.1).max(1.0).default(0.6),
+});
+
+export const EdlV1Schema = z.strictObject({
+  version: z.literal(1),
+  meta: z.strictObject({
+    fps: z.literal(30),
+    width: z.literal(1080),
+    height: z.literal(1920),
+    sourceDurationMs: z.number().int().positive().max(60000),
+  }),
+  silenceThresholdMs: z.number().int().min(150).max(1500).default(150),
+  paddingMs: z.number().int().min(0).max(200).default(60),
+  manualCuts: z.array(KeepSegmentSchema).default([]),
+  keepSegments: z.array(KeepSegmentSchema).min(1),
+  words: z.array(WordTokenSchema),
+  captionStyle: CaptionStyleSchema,
+  overlays: z.array(TitleOverlaySchema).max(8).default([]),
+  sfx: z.array(SfxCueSchema).max(12).default([]),
+});
+```
+
+### Patch contract (`EdlPatchResponseSchema`)
+To guarantee non-destructive surgical edits, the LLM NEVER returns a rewritten full EDL. It returns a typed array of operations validated by Zod and applied deterministically by `applyPatch()`:
+
+The following table defines the allowed fields after the literal `op` discriminator. Use strict Zod objects at every level. The response requires a nonblank `summary` of at most 200 characters and 1–25 operations. Each ID is nonblank. Each wordIds list is unique, nonempty and bounded by the number of project words.
+
+| Operation | Required input |
+|---|---|
+| update_caption_style | patch with a nonempty subset of CaptionStyle fields |
+| set_word_emphasis | wordIds, emphasis from WordToken |
+| update_word_text | wordId, trimmed text of 1–64 characters |
+| toggle_words_deleted | wordIds, deleted boolean |
+| set_segment_deleted | segmentId, deleted boolean |
+| add_overlay | overlay matching TitleOverlay without id |
+| update_overlay | id, patch with a nonempty subset of TitleOverlay fields except id |
+| remove_overlay | id |
+| add_sfx | sfx matching SfxCue without id |
+| remove_sfx | id |
+| set_silence_threshold | thresholdMs, integer 150–1500 |
+
+Apply field constraints without defaults on partial updates. A color change must preserve preset and size. Add operations derive IDs deterministically from the request ID and operation index. Only the reducer may copy an active segment's ID and source bounds into manualCuts. Resolve restoration against stored cuts even after resegmentation. Derive keepSegments from analysis and edits, with stable IDs based on source bounds. No client or model may supply absolute times.
+
+### Integrity checks in `applyPatch(edl, patch, analysis)`
+
+Apply operations in order to a copy. Reject the entire patch for unknown references including nested anchors and SFX, duplicate IDs, malformed intervals, overlapping keeps, out-of-source bounds or zero playable frames. Recompute once using §7.3, then validate the complete result before saving. Log invalid references. Preserve manual edits on threshold changes.
+
+Group visible captions by wordsPerLine, breaking at cuts. Mark the first visible word as hook on initial compile only. Suppress cues on removed words and restore them on undo. Clip titles and SFX to remaining output.
+
+---
+
+## 5. Database Schema (Neon Postgres + Drizzle ORM)
+All `userId` columns are UUID foreign keys to `users.id`. Measured fields and result keys are nullable until success. Use timestamptz for deadlines and expirations.
+
+1. **`users`**
+   - `id` (uuid PK), `email` (text unique NOT NULL), `name` (text), `role` (text default `'user'`)
+   - `passwordHash` (text nullable — null for OAuth users), `googleSub` (text unique nullable), `createdAt`
+
+2. **`refresh_tokens`** (Enables revocation & reuse detection without DB hits on normal API requests)
+   - `id` (uuid PK), `userId` (uuid FK -> `users.id`, indexed), `familyId` (uuid indexed)
+   - `tokenHash` (text unique NOT NULL — SHA-256 of opaque refresh token)
+   - `expiresAt` (timestamptz), `revokedAt` (timestamptz nullable), `createdAt`, `consumedAt` (timestamptz nullable)
+
+3. **`projects`**
+   - `id` (uuid PK), `userId` (uuid FK -> `users.id`, indexed), `title` (text)
+   - `status` (`uploading | ingesting | ready | failed`)
+   - `rawVideoKey` (text, R2 UUID path), `rawDurationMs` (int), `rawSizeBytes` (bigint)
+   - `expectedBytes` (bigint), `rawEtag` (text), `playbackKey` and `audioKey` (text), `mediaExpiresAt` (timestamptz)
+   - `ingestJobId` (uuid unique), `ingestDeadline` (timestamptz), `providerJobId` (text)
+   - `transcriptRawJson` (jsonb, private immutable vendor evidence), `normalizedTranscriptJson` (jsonb, immutable normalized words)
+   - `silencesJson` (jsonb — immutable FFmpeg `silencedetect` intervals)
+   - `currentEdlVersionId` (uuid nullable), `redoIds` (uuid[] default empty)
+   - `sttProvider` (`deepgram | sarvam`, default `'deepgram'`), `sttMode` (`default | transcribe | codemix | translit | verbatim`, default `'default'`)
+   - `errorMessage` (text nullable), `createdAt`, `updatedAt`
+
+4. **`edl_versions`** (Immutable history -> instant Undo/Redo + audit log)
+   - `id` (uuid PK), `projectId` (uuid FK -> `projects.id`, indexed), `versionNumber` (int), `parentVersionId` (uuid nullable), `requestId` (uuid)
+   - `source` (`initial_auto | manual_ui | ai_prompt`)
+   - `promptText` (text nullable), `patchJson` (jsonb nullable), `edlJson` (jsonb NOT NULL)
+   - `modelUsed` (text nullable), `createdAt`
+
+5. **`render_jobs`**
+   - `id` (uuid PK), `projectId` (uuid FK), `userId` (uuid FK), `edlVersionId` (uuid FK), `requestId` (uuid), `deadline` (timestamptz)
+   - `status` (`queued | rendering | completed | failed`), `progressPct` (int 0–100)
+   - `outputVideoKey` (text nullable, R2 path), `outputSizeBytes` (bigint nullable)
+   - `renderDurationMs` (int nullable), `errorMessage` (text nullable), `createdAt`, `completedAt`
+
+6. **`pipeline_runs`** (Unit economics & engineering telemetry)
+   - `id` (uuid PK), `projectId` (uuid FK), `userId` (uuid FK)
+   - `stage` (`ingest | ai_patch | render`)
+   - `provider` (text), `model` (text nullable)
+   - `latencyMs` (int), `inputTokens` (int nullable), `outputTokens` (int nullable), `thinkingTokens` (int nullable)
+   - `schemaValidFirstPass` (boolean nullable), `estimatedCostUsd` (numeric(10,6)) nullable, `attemptId` (uuid), `retryCount` (int), `errorCode` (text nullable)
+   - `status` (`success | error`), `createdAt`
+
+7. **`credit_ledger`** *(Schema created early; payment wiring deferred to Layer 5)*
+   - `id` (uuid PK), `userId` (uuid FK, indexed), `delta` (int), `reason` (`signup_bonus | purchase | render_debit | render_refund`)
+   - `referenceId` (text unique — idempotency key for webhooks & render jobs), `createdAt`
+
+8. **`auth_attempts`** — `stateHash` (text PK), `expiresAt` (timestamptz). Bind verifier and nonce to the browser in an encrypted cookie.
+9. **`rate_limits`** — `bucket` (text), `windowStart` (timestamptz), `count` (int). Primary key (bucket, windowStart).
+
+### Database constraints
+
+- Unique projects(id,userId) and edl_versions(projectId,id). Use composite FKs from project head, revision parent and render revision to the matching project's version. Bind render_jobs and pipeline_runs to projects(id,userId) via (projectId,userId).
+- Unique (projectId,versionNumber) on revisions and (projectId,requestId) separately on revisions and render jobs. Allocate version numbers under the project lock.
+- Unique pipeline_runs(stage,attemptId). Leave unknown costs and token counts null. Keep the ledger inactive through Layer 4.
+
+---
+
+## 6. Core API Contracts (`apps/web/src/app/api/`)
+
+### 6.1 Authentication and authorization
+
+Google authorization code with S256 PKCE, random state and nonce bound to single-use short-lived browser session, exact redirect URI. Consume on callback, validate Google signature, issuer, audience, azp when applicable, expiry, nonce and verified email. Identify by googleSub. Never auto-link on email collision. Use Secure, HttpOnly, SameSite=Lax host-only cookies with explicit paths and matching deletion attributes. Require exact configured Origin on all browser mutations including login, refresh and logout. Reject missing/null origins. OAuth GET callback uses state. Machine callbacks use signatures.
+
+Sign 15-minute access tokens with active ES256 kid. Resolve only configured public keys. jwtVerify pins algorithms ["ES256"], issuer, audience and required sub, iat, exp. Validate UUID sub and lifetime. Reject unknown kid and token-selected key URLs. Publish public-only JWKS, prepublish next key through cache TTL, switch signing, keep prior key through last token lifetime plus skew. Enforce owner predicates on every read/write including nested versions and jobs. Logout cannot invalidate outstanding stateless access before expiry.
+
+Issue 32 random bytes as opaque refresh token. Store SHA-256 only. Use a fixed 14-day family deadline. One Neon HTTP call to a database function locks the family before rereading token state, consumes once and inserts successor. On consumed-token replay revoke every descendant and commit before returning 401. Serialize refresh across tabs to avoid accidental replay. Logout revokes the family. Keep consumed hashes until family expiry. Rate-limit auth and prompts by durable atomic counters. Benchmark full requests including jose and SSR against Free CPU limits. Disable password routes on Free. On Paid use a measured vetted password KDF with independent salt and throttling. Use familyId as the lock key. Reject access if the session is expired or revoked at refresh. Verify all project and upload requests with requireAuth(req). Use the verified sub in SQL ownership predicates. Validate all API bodies with Zod.
+
+[Google OIDC](https://developers.google.com/identity/openid-connect/openid-connect) · [OAuth security guidance](https://www.rfc-editor.org/rfc/rfc9700.html) · [jose verification](https://github.com/panva/jose/blob/main/docs/jwt/verify/interfaces/JWTVerifyOptions.md) · [Neon HTTP](https://neon.com/docs/serverless/serverless-driver) · [Workers limits](https://developers.cloudflare.com/workers/platform/limits/)
+
+- `POST /api/auth/register` and `POST /api/auth/login` — Paid only after measurement. Issue the same cookie pair as Google login.
+- `GET /api/auth/google` & `GET /api/auth/google/callback` — PKCE OAuth 2.0 flow (recommended default on Workers Free to avoid the 10ms CPU password-hashing ceiling).
+- `POST /api/auth/refresh` — Atomically rotates refresh token inside its `familyId`; revokes the entire token family if an already-rotated token is replayed.
+- `POST /api/auth/logout` — Revokes the current refresh family and clears both auth cookies.
+- `GET /.well-known/jwks.json` — Serve public verification keys only.
+
+### 6.2 Uploads and playback
+
+R2 CORS rule for development: AllowedOrigins ["https://localhost:3000"], AllowedMethods ["PUT","GET","HEAD"], AllowedHeaders ["Content-Type","Range","If-Range"], ExposeHeaders ["ETag","Accept-Ranges","Content-Range","Content-Length"], MaxAgeSeconds 600. Add only exact deployed origins and any actual signed checksum headers. Match the local scheme. R2 handles OPTIONS. Use anonymous media requests and method-specific S3 endpoint signatures. Test browser preflight, PUT, separately signed HEAD, GET Range bytes=0-1 returning 206 and correct Content-Range, and a denied origin. Refresh expired playback URLs without changing the playhead.
+
+Sign the exact allowed Content-Length and Content-Type for a File PUT. Browser sets length. Verify SignedHeaders and prove mismatched byte counts fail against real R2. If unsupported, block direct PUT and use a size-enforcing streaming upload endpoint before enabling uploads. HEAD after PUT alone cannot enforce upload size. Bind ingest GET to verified ETag with If-Match, cap streamed bytes and probe actual content. Serve only worker-written immutable media. Give derived inputs the same retention as raw and return 410 after expiry. Never persist signed URLs.
+
+[Cloudflare CORS](https://developers.cloudflare.com/r2/buckets/cors/) · [Presigned URL constraints](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)
+
+- `POST /api/uploads/presign` — Validates filename extension (`mp4|mov|webm`) & `1 <= contentLength <= 104857600`. Creates `projects` row with UUID R2 key `raw/{userId}/{projectId}.{ext}`. Returns presigned R2 PUT URL (expires 10 min).
+
+### 6.3 Jobs and project reads
+
+Provision independent dispatch and callback keys out of band. Authenticate both directions over timestamp, method, path, job ID and exact body bytes. Bound size and clock skew, check equal-length decoded MACs with timingSafeEqual before DB access, validate payloads, allowlist destinations and bind jobs to expected project, version and object keys. Accept duplicate terminal events idempotently. Never regress progress or revive stale attempts. Record deadlines and fail timed-out jobs on polling. Log one terminal pipeline run per attempt including dispatch errors. Renew short-lived job URLs by authenticated re-dispatch on expiry. Return 202 promptly and run long tasks outside the request. Use HMAC-SHA256 with X-Worker-Signature. Never transmit secrets in jobs. Log latency, cost and available token metadata for every ingest, AI patch and render success or failure.
+
+- `POST /api/projects/[id]/ingest` — Verify object metadata, create an attempt and deadline, mark ingesting and dispatch an ETag-bound signed GET with an allowlisted callback.
+- `POST /api/webhooks/worker/ingest` — Record batch job ID when available. On success persist raw and normalized evidence, silences and immutable media keys, compile v1 once and mark ready atomically. Record failures without creating a revision.
+- `GET /api/projects/[id]` — Returns project metadata, current EDL, version list (for undo/redo), latest render job, and signed master and PCM URLs (expire 2 hours).
+
+### 6.4 Editing and history
+
+Both edit routes take requestId and expectedVersionId outside model output. Compare and swap the owned head and insert one immutable revision in one transaction or return 409. Deduplicate retries. Use a parent link and a project redo stack. Undo pushes the old head, redo pops, new edits clear redo. Restrict undo to the current parent. Do not order branches by versionNumber or append synthetic revisions. Require expectedVersionId and requestId on history mutations too.
+
+- `POST /api/projects/[id]/edl/manual` — Validate operations, run the shared §4 reducer with immutable analysis and save source `manual_ui`.
+- `POST /api/projects/[id]/edl/prompt` — Rate-limit per user and cap prompts at 500 characters. Sends compact word/style representation of current EDL + user prompt to `LlmProvider`. Validates `EdlPatchResponseSchema` (max 1 automatic repair retry on schema error), runs `applyPatch(edl, patch, analysis)`, saves new `edl_versions` row (`source: 'ai_prompt'`), logs to Langfuse + `pipeline_runs`, returns new EDL + chat summary.
+
+Route sarvam-105b through ApiProvider’s OpenAI-compatible chat adapter with base https://api.sarvam.ai/v1, server-side Bearer secret, explicit reasoning_effort="none" and bounded max_tokens. Verify outgoing JSON because an SDK may drop provider options. V1 is legacy for this model. Validate only assistant content, reject truncation and malformed operations, allow one schema repair, aggregate reported usage and redact prompts, tokens and URLs from traces. Keep prompt limit 500. No CLI fallback in production.
+
+[Sarvam Chat Completions](https://docs.sarvam.ai/api/token-factory/chat-completions) · [Reasoning controls](https://docs.sarvam.ai/api/token-factory/how-to/adjust-the-models-thinking-level) · [OpenNext Cloudflare](https://opennext.js.org/cloudflare)
+
+- `POST /api/projects/[id]/edl/undo` — Move to the current parent.
+- `POST /api/projects/[id]/edl/redo` — Restore the latest valid redo entry.
+
+### 6.5 Export
+
+- `POST /api/projects/[id]/render` — Deduplicates by requestId, freezes the owned revision, sets a deadline and creates `render_jobs` row (`queued`), dispatches job to Media Worker with frozen `edlJson` + signed master and PCM GET URLs + signed output PUT URL.
+- `POST /api/webhooks/worker/render` — Verifies HMAC signature, updates `render_jobs` progress or final `completed`/`failed` state, logs `pipeline_runs`.
+- `GET /api/projects/[id]/render/[jobId]` — Polls render progress and returns signed R2 download URL (`Content-Disposition: attachment`) when `completed`.
+
+---
+
+## 7. Media & Render Pipeline Mechanics (Critical Engineering Details)
+
+### 7.1 Ingest and source clock
+
+In workers/media-worker/src/ingest.mjs, use shell-free spawn or execFile with explicit argument arrays. Probe actual video and audio streams with ffprobe before any paid transcription. Enforce 1–104857600 bytes, up to 60 s inclusive. Reject above 65 s immediately as a hard safety guard. Reject (60,65] before STT as over product limit. Set meta.sourceDurationMs.max to 60000. Reject missing or inconsistent durations unless bounded decoding establishes the actual duration. Cap decoded dimensions, frames, execution time and scratch space. Check actual streams, rotation and decodability.
+
+Align video and audio to one zero-based presentation clock, preserving relative stream offsets with padding or trimming. From that clock create a private, immutable fast-start H.264 yuv420p 30 fps CFR playback master with rotation applied and a 48 kHz PCM audio sidecar. Use this master for both preview and export to avoid browser codec gaps, variable-frame-rate seek errors and raw PUT replacement. Derive 16 kHz mono PCM WAV for STT and silencedetect=noise=-32dB:d=0.15 from the same audio. Clamp, sort and union overlapping silences, close trailing silence at EOF and store even the 150–349 ms events. Keep millisecond source time throughout analysis.
+
+[FFmpeg filter definitions](https://ffmpeg.org/ffmpeg-filters.html#silencedetect)
+
+### 7.2 Transcription and normalization
+
+Dispatch only through workers/media-worker/src/stt/index.mjs. SttProvider.transcribe takes WAV, durationMs, mode, abort signal and jobId. Return provider, model, mode, providerRequestId if available, raw response for private storage, and ordered words {text, startMs, endMs, confidence: number | null, isFiller, timing: measured | interpolated}. Validate vendor JSON before conversion. Convert seconds to nearest integer ms once. Only adapter input to packages/edl/src/normalize.ts may contain null endpoints. Never fabricate confidence.
+
+Deepgram Nova-3 uses the §2 query including filler_words=true. Read one channel's best alternative words once, display punctuated_word or word, classify exact normalized raw tokens uh and um before display edits. Do not double-count utterances or infer deletion from punctuation. Sarvam saaras:v4 uses timestamp_granularity=word and an explicit supported mode. Use REST through 30 s, then one Batch file with job_parameters.timestamp_granularity=word. Submit, upload, start, poll with bounded backoff/deadline, fetch and validate file result. Record batch ID for retries. Times already refer to the whole file. Do not offset them. Avoid custom splitting, which needs a fallback for continuous speech, boundary deduplication and lost context. Never assume every mode preserves fillers. Map the stored default to transcribe for Sarvam. Support codemix, translit and verbatim explicitly.
+
+[Deepgram prerecorded options](https://developers.deepgram.com/reference/speech-to-text/listen-pre-recorded) · [Sarvam timing and Batch semantics](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/how-to/word-level-timestamps)
+
+Preserve order and stable IDs. For adjacent overlapping measured words split the overlap at its integer midpoint if both remain positive. Treat missing endpoints as runs between known boundaries, using 0 and duration at the edges. Preserve known endpoints, apportion free milliseconds evenly among incomplete words using cumulative floor boundaries, and mark affected words interpolated. For example two untimed words between 100 and 501 become [100,300) and [300,501). If all times are missing on a nonempty transcript, anchors contradict, or fewer than 1 ms per word remains, return a typed timing error before saving. Empty transcript is valid. Never auto-cut interpolated fillers. Treat uncertain spans as protected, and warn before a manual cut there.
+
+### 7.3 Editing and timeline mapping
+
+Keep the detector fixed at 150 ms. The EDL threshold starts at 150 ms and can be raised through 1500 ms without another ingest.
+
+Store immutable silences in projects. Pass them explicitly to applyPatch(edl, patch, analysis) for all recompiles. Use half-open intervals. Select silences meeting the threshold before padding. Remove protected retained word spans from those candidates. Union the remaining candidates with deleted word spans, merge touching intervals, then shrink the silence edges adjacent to retained audio by paddingMs. Always subtract the full deleted spans again so padding cannot reintroduce speech. Subtract explicit manual segment cuts last. Preserve untranscribed non-silent audio. Default measured uh/um to deleted, allow restoration. Example with 60 ms padding, silence [500,900), um [900,1050), silence [1050,1500) yields one cut [560,1440). Restoring um protects it. No words and all silence keeps the original playable clip. If automatic cuts erase everything, clear auto deletions and retain the source. Reject a user patch that erases every frame.
+
+In `packages/edl/src/timeline.ts`, implement `mapSourceMsToOutputFrame` and its inverse using this schedule. Quantize each source boundary once with Q(t)=ceil(30t/1000), covering frames whose start lies in [start,end). Drop zero-frame keeps, join contiguous frame ranges. Segment length = Q(end) − Q(start). Prefix-sum these lengths for Sequence.from and output duration. Map removed instants and EOF to null. For highlights use the frame containing the word onset, clamped inside its surviving segment. Use the same schedule for metadata, Player, video, captions and cues. Test subframe cuts explicitly. A cut containing no frame start cannot remove a video frame.
+
+### 7.4 Preview and export
+
+Pin identical Remotion versions. Use muted OffthreadVideo in each bounded Sequence with trimBefore and exclusive trimAfter in source frames. Premount the next seek and pauseWhenBuffering in Player. Preview still uses browser video seeking. Html5Video does not improve render precision. Renderer uses FFmpeg frame extraction. Verify burnt-in frame IDs after settled forward and backward seeks and around every join. Require exact exported IDs, no accumulated drift and at most one frame of settled preview error. Check uninterrupted playback separately under cold-cache throttling.
+
+[Remotion OffthreadVideo](https://www.remotion.dev/docs/offthreadvideo)
+
+Use one shared PCM splice function. At 48 kHz allocate exactly 1600 samples per output frame. Respect original cut bounds by silencing excluded samples within the quantized span, padding short EOF. At actual internal joins ramp the outgoing tail to zero and incoming head from zero with half-cosines over min(240 samples, half available span), handling singleton samples as zero. No overlap or duration loss. Generate one WAV per cut schedule in browser and worker using the same pure function and pass to the shared composition as one continuous track. Revoke stale blob URLs on replacement. Keep SFX independent. Never play the video audio twice. Test join endpoints before AAC, decode the MP4 with priming accounted for, inspect impulse residuals against a reference and listen to both paths. A frame-stepped gain change cannot promise click-free samples.
+
+[Remotion volume behavior](https://www.remotion.dev/docs/audio/volume) · [FFmpeg audio fades](https://ffmpeg.org/ffmpeg-filters.html#afade)
+
+### 7.5 Local and cloud execution
+
+Use pnpm dev for trusted local HTTPS Next and a loopback Node worker with explicit callback origin. Trust local CA in Node. Use os.tmpdir(), mkdtemp, finally cleanup and shell-free executable argv. Preflight ffmpeg, ffprobe, Chromium and CLI binaries. Windows .cmd shims require resolving trusted native executables or node.exe with a pinned JS entry. Reject shell fallbacks. Put LocalCliProvider only in a development process outside the Next import graph. Enforce both AGENTS.md guards before initialization, authenticate loopback calls, use stdin or fixed argv, disable tools and workspace access, bound timeout and output. Reject CLIs without isolation. Test OpenNext preview under WSL/Linux and Modal with a reachable HTTPS callback instead of localhost. Use the same signed payloads.
+
+Modal container pre-bundles the Remotion project at Docker build time (`npx remotion bundle --out-dir=build`) so cold renders skip Webpack bundling completely.
+
+---
+
+## 8. Layered Implementation Roadmap (No Dates — Build Order Only)
+
+### Phase A: Core Engine (Primary Focus — Build Locally First)
+
+- **Layer 0 — Repo Scaffold, Contracts & Local Infra:**
+  - Initialize pnpm monorepo (`packages/edl`, `packages/remotion`, `apps/web`, `workers/media-worker`).
+  - Provision test Neon, private R2 with §6.2 policies, Deepgram and Sarvam credentials.
+  - Implement `packages/edl` schemas, deterministic `timeline.ts` frame math, `compiler.ts`, and `applyPatch()` with full Vitest unit test coverage.
+- **Layer 1 — Auth, Direct Upload & Media Ingest Engine:**
+  - Wire Drizzle and Neon HTTP with custom jose sessions, Google OIDC with PKCE and a protected dashboard. Enforce §6.1.
+  - Implement R2 presigned upload dropzone (60s/100MB client + server validation).
+  - Build `workers/media-worker/src/ingest.mjs` + `local-server.mjs` running locally on your machine.
+  - Verify a 45 s MP4 through each provider, from upload through saved v1.
+- **Layer 2 — Shared Remotion Video Engine & Interactive Studio UI:**
+  - Build `packages/remotion` (`TalkingHeadComp`, 3 caption presets, `TitleCard`, bundled SFX cues, shared PCM splicing).
+  - Embed `@remotion/player` in `/editor/[id]` with signed R2 video playback.
+  - Build the manual editing controls: clickable word transcript (edit text, toggle word/filler deletion, toggle emphasis), caption preset/color selector, silence threshold slider, and versioned Undo/Redo.
+- **Layer 3 — Dual LLM Router, AI Prompt Patching & Observability:**
+  - Implement hosted ApiProvider and an authenticated development client. Run LocalCliProvider only in the isolated dev process (§7.5).
+  - Wire Langfuse OTel tracing (`@langfuse/vercel-ai-sdk`) and `pipeline_runs` logging.
+  - Connect the Studio AI Chat sidebar: user prompt -> structured `EdlPatchResponseSchema` -> deterministic `applyPatch()` -> instant browser preview update -> Undo support.
+- **Layer 4 — End-to-End 1080p MP4 Export Pipeline:**
+  - Implement `workers/media-worker/src/render.mjs` (`selectComposition` + `renderMedia` with H.264/AAC, `enableMultiProcessOnLinux`).
+  - Verify local exports against §7.4 frame IDs, decoded audio and listening checks before Modal.
+  - Package `workers/media-worker` into Modal (`modal_app.py` + `Dockerfile` with pre-bundled Remotion + `npx remotion browser ensure`) and verify cloud render -> R2 upload -> signed MP4 download.
+
+### Phase B: Monetization, Production Hardening & Public Benchmarks (Build Only After Phase A Works End-to-End)
+
+- **Layer 5 — Atomic Credits & Payment Checkout:**
+  - Activate `credit_ledger` (1 free export on signup, atomic debit on render dispatch, automatic refund on failed render).
+  - Integrate Razorpay or Dodo Payments checkout + cryptographic webhook signature verification + idempotent credit grant.
+- **Layer 6 — Security Audit, Polish & Cloudflare Workers Production Deploy:**
+  - Run dedicated cross-model security audit (RLS/ownership checks, upload abuse, SSRF, prompt injection, rate limits, webhook verification).
+  - Polish landing page with real raw-vs-edited side-by-side showcase.
+  - Deploy `apps/web` to Cloudflare Workers via `@opennextjs/cloudflare` (via WSL or GitHub Actions Linux runner) and connect custom domain.
+- **Layer 7 — Multi-Model Evaluation Suite & Public `/benchmarks` Page:**
+  - Freeze Golden Dataset (5 real 30–60s talking-head clips x 5 editing tasks = 25 cases).
+  - Run clean, reproducible API-only benchmark pass across Frontier, Mid-Tier, Budget, and Open-Weight models via OpenRouter/AI Studio/Cerebras.
+  - Compute Layer 1 deterministic metrics (schema validity, ID integrity, non-destructive diff precision, P50/P95 latency, USD/video) + Layer 2 blinded cross-family judge scores + human calibration.
+  - Export static `benchmarks.json` and publish interactive `/benchmarks` page with live `@remotion/player` model-vs-model comparison and failure gallery.
