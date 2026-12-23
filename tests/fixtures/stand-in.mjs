@@ -1,4 +1,4 @@
-// Plays Neon, R2, Deepgram and Sarvam for the offline browser test. Keeps
+// Plays Neon, R2, Deepgram, Sarvam and Langfuse for the offline browser test. Keeps
 // everything in memory. The database is a real Postgres with the migrations.
 import { createServer } from "node:http";
 import { createTestDb } from "../../apps/web/tests/pglite.ts";
@@ -136,6 +136,39 @@ const sarvam = {
 };
 
 /**
+ * What the AI answers, and how Langfuse behaves. A test sets it with PUT
+ * /control and reads it, with everything received since, with GET.
+ * @type {{ replies: string[], delayMs: number, langfuse: "ok" | "down" | "silent", asked: any[], traces: any[] }}
+ */
+const ai = { replies: [], delayMs: 0, langfuse: "ok", asked: [], traces: [] };
+
+/** @param {Buffer} body @returns {Promise<Reply>} */
+async function chat(body) {
+  ai.asked.push(JSON.parse(body.toString()));
+  await new Promise((resolve) => setTimeout(resolve, ai.delayMs));
+  const content = ai.replies.shift();
+  if (content === undefined) return { status: 503, body: { error: { message: "no reply set" } } };
+  return {
+    headers: { "content-type": "application/json" },
+    body: {
+      id: "offline-chat",
+      object: "chat.completion",
+      created: 1_766_448_000,
+      model: "sarvam-105b",
+      choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 900, completion_tokens: 40, total_tokens: 940 },
+    },
+  };
+}
+
+/** @param {import("node:http").IncomingHttpHeaders} headers @param {Buffer} body @returns {Promise<Reply>} */
+async function langfuse(headers, body) {
+  ai.traces.push({ headers, body: JSON.parse(body.toString()) });
+  if (ai.langfuse === "silent") await new Promise(() => undefined);
+  return ai.langfuse === "ok" ? { body: {} } : { status: 503, body: "down" };
+}
+
+/**
  * @param {import("node:http").IncomingMessage} request
  * @param {Buffer} body
  * @returns {Promise<Reply>}
@@ -145,6 +178,17 @@ async function answer({ method = "", url = "", headers }, body) {
   const [, host = "", ...rest] = pathname.split("/");
   const path = `/${rest.join("/")}`;
   if (host === "health") return { body: {} };
+  if (host === "control") {
+    if (method === "PUT") {
+      const fresh = { replies: [], delayMs: 0, langfuse: "ok", asked: [], traces: [] };
+      Object.assign(ai, fresh, JSON.parse(body.toString()));
+    }
+    return { body: ai };
+  }
+  if (host === "langfuse.offline.example") {
+    return path === "/api/public/otel/v1/traces" ? langfuse(headers, body) : { status: 404 };
+  }
+  if (host === "api.sarvam.ai" && path === "/v1/chat/completions") return chat(body);
   if (host.endsWith(".r2.cloudflarestorage.com")) {
     return storage(method, path, headers, body);
   }

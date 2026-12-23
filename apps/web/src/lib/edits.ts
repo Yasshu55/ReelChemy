@@ -11,8 +11,10 @@ import {
 import { requireAuth } from "./auth";
 import { HttpError, readJson } from "./http";
 import { parseProjectId } from "./ingest";
+import { MAX_PROMPT_LENGTH } from "./limits";
 import type { LlmProvider } from "./llm";
-import { MAX_PROMPT_LENGTH, type PatchFailureCode, requestPatch } from "./llm/patch";
+import { type PatchFailureCode, requestPatch } from "./llm/patch";
+import type { PatchReport, Tracer } from "./llm/tracing";
 import { requireOrigin } from "./origin";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
@@ -103,9 +105,9 @@ const LLM_STATUS: Partial<Record<PatchFailureCode, number>> = {
 export async function savePromptEdit(
   request: Request,
   id: string,
-  context: AuthContext & { llm: LlmProvider | null },
+  context: AuthContext & { llm: LlmProvider | null; trace?: Tracer | null },
 ): Promise<Response> {
-  const { env, db, llm } = context;
+  const { env, db, llm, trace } = context;
   requireOrigin(request, env);
   const { userId } = await requireAuth(request, env);
   const projectId = parseProjectId(id);
@@ -137,8 +139,12 @@ export async function savePromptEdit(
     requestId,
     signal: request.signal,
   });
-  const record = (errorCode: string | null) =>
-    recordPatchRun(db, { userId, projectId }, llm, result.run, errorCode);
+  const record = (errorCode: PatchReport["errorCode"]) => {
+    // Not the browser's request ID, which could repeat someone else's.
+    const attemptId = crypto.randomUUID();
+    trace?.({ attemptId, projectId, llm, run: result.run, errorCode });
+    return recordPatchRun(db, { userId, projectId, attemptId }, llm, result.run, errorCode);
+  };
   if (!result.ok) {
     const { code, reason } = result;
     await record(code);

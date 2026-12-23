@@ -4,7 +4,7 @@ export const STAND_IN = "http://127.0.0.1:4199";
 
 const OUTSIDE = [
   /\.r2\.cloudflarestorage\.com$/,
-  /(^|\.)offline\.example$/, // the database, and Sarvam's storage
+  /(^|\.)offline\.example$/, // the database, Sarvam's storage and Langfuse
   /^api\.deepgram\.com$/,
   /^api\.sarvam\.ai$/,
 ];

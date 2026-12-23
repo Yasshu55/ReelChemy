@@ -3,6 +3,7 @@
 import { expect, type Page } from "@playwright/test";
 import { createDb } from "../../apps/web/src/db/client.ts";
 import { parseWebEnv } from "../../apps/web/src/lib/env.ts";
+import type { Project } from "../../apps/web/src/lib/project-client.ts";
 import {
   buildSchedule,
   type EdlV1,
@@ -46,6 +47,13 @@ export async function open(
   });
   await page.goto(`/editor/${project.id}`);
   return { ...project, problems };
+}
+
+/** What the server has saved, which is the only truth. */
+export async function read(page: Page, id: string): Promise<Project> {
+  const response = await page.request.get(`/api/projects/${id}`);
+  expect(response.status()).toBe(200);
+  return (await response.json()) as Project;
 }
 
 /** Moves the playhead and waits until the picture is exactly the right one. */

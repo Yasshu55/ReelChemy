@@ -116,7 +116,7 @@ describe("saving edits", () => {
       ["/api/projects/p/edl/manual", "v1"], ["/api/projects/p/edl/manual", "v2"], ["/api/projects/p/edl/undo", "v3"],
     ]);
     expect(sent[0]?.body.patch).toEqual({ summary: "One", operations: [text("a")] });
-    expect(store.getSnapshot()).toEqual({ saved: state("v2"), pending: 0, problem: null });
+    expect(store.getSnapshot()).toEqual({ saved: state("v2"), pending: 0, asking: false, problem: null });
     expect(seen.at(-1)).toBe(0);
   });
 
@@ -158,5 +158,62 @@ describe("saving edits", () => {
     expect(store.getSnapshot().problem).toContain("not saved");
     store.dismiss();
     expect(store.getSnapshot().problem).toBeNull();
+  });
+
+  describe("by the AI", () => {
+    const done = (versionId: string) => Response.json({ ...state(versionId), summary: "Done" });
+    const refused = (error: string, status: number, summary?: string) =>
+      Response.json({ error, summary }, { status });
+
+    it("takes its turn among other changes", async () => {
+      const { store, sent } = setUp(Response.json(state("v2")), done("v3"), Response.json(state("v4")));
+      const all = [store.edit("One", text("a")), store.ask("shorter"), store.edit("Two", text("b"))] as const;
+      expect(store.getSnapshot()).toMatchObject({ pending: 3, asking: true });
+      expect(await all[1]).toEqual({ ok: true, summary: "Done", versionId: "v3" });
+      expect(store.getSnapshot()).toMatchObject({ pending: 1, asking: false });
+      await all[2];
+      expect(sent.map(({ path, body }) => [path.split("/").at(-1), body.expectedVersionId])).toEqual([
+        ["manual", "v1"], ["prompt", "v2"], ["manual", "v3"],
+      ]);
+      expect(sent[1]?.body.prompt).toBe("shorter");
+    });
+
+    it("passes on a refusal and does not ask twice", async () => {
+      const { store, sent } = setUp(
+        refused("no_edit", 422, "I cannot add music."), refused("llm_unavailable", 502), refused("rate_limited", 429),
+      );
+      expect(await store.ask("a")).toEqual({ ok: false, message: "I cannot add music." });
+      expect(await store.ask("b")).toMatchObject({ message: expect.stringContaining("not changed") as string });
+      expect(await store.ask("c")).toMatchObject({ message: expect.stringContaining("wait a few minutes") as string });
+      expect(sent).toHaveLength(3);
+      // The chat shows it, not the history.
+      expect(store.getSnapshot()).toMatchObject({ pending: 0, asking: false, problem: null });
+    });
+
+    it("asks with the same ID after a lost answer, until the edit is there", async () => {
+      const running = refused("already_requested", 409);
+      const { store, sent } = setUp("lost", running, done("latest"));
+      expect(await store.ask("a")).toEqual({ ok: true, summary: "Done", versionId: "latest" });
+      expect(sent).toHaveLength(3);
+      expect(new Set(sent.map(({ body }) => body.requestId)).size).toBe(1);
+    });
+
+    it("says so if the answer stays lost, and drops what was built on it", async () => {
+      const { store, sent } = setUp("lost", "lost");
+      const [reply] = await Promise.all([store.ask("a"), store.edit("One", text("a"))]);
+      expect(reply).toEqual({ ok: false, message: expect.stringContaining("was lost") as string });
+      expect(sent).toHaveLength(2);
+      expect(store.getSnapshot().saved.current.versionId).toBe("latest");
+    });
+
+    it("keeps a change made while waiting if the AI changed nothing", async () => {
+      const { store, sent } = setUp(refused("no_edit", 422, "No."), Response.json(state("v2")));
+      const project = vi.spyOn(Response, "json");
+      project.mockReturnValueOnce(new Response(JSON.stringify({ ...state("v1"), media: {} })));
+      await Promise.all([store.ask("a"), store.edit("One", text("a"))]);
+      project.mockRestore();
+      expect(sent.map(({ body }) => body.expectedVersionId)).toEqual(["v1", "v1"]);
+      expect(store.getSnapshot().problem).toBeNull();
+    });
   });
 });

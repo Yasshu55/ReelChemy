@@ -21,6 +21,11 @@ if (process.env.E2E_OFFLINE !== "1") {
     R2_BUCKET: "reelchemy-offline",
     DEEPGRAM_API_KEY: "offline-deepgram-key",
     SARVAM_API_KEY: "offline-sarvam-key-0",
+    LLM_PROVIDER: "sarvam",
+    LLM_MODEL: "sarvam-105b",
+    LANGFUSE_BASE_URL: "https://langfuse.offline.example",
+    LANGFUSE_PROJECT_ID: "offline-project",
+    LANGFUSE_SECRET_KEY: "offline-langfuse-key",
     NEXT_TELEMETRY_DISABLED: "1",
   });
 }

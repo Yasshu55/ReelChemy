@@ -39,7 +39,7 @@ A production-grade, browser-based AI video editor for 9:16 vertical talking-head
 | **Video Engine (Shared)** | Remotion 4.x (`@remotion/player` + `@remotion/renderer`) | Share one composition and edit schedule. Verify parity against decoded output (§7.4). |
 | **Media & Render Worker** | Modal (Serverless Container: Debian Bookworm + Node 22 + FFmpeg + Chromium Headless Shell) | Handles two jobs: (1) `ingest` (`ffprobe`, FFmpeg `silencedetect`, PCM extraction and provider-neutral transcription) and (2) `render` (pre-bundled Remotion `renderMedia()` -> H.264 MP4 -> upload to R2). Also runnable locally via Docker/Node during dev. |
 | **LLM Gateway** | Vercel AI SDK + `LlmProvider` abstraction | `LocalCliProvider` (dev-only: `claude -p`. Others are refused until their isolation is proven) and `ApiProvider` (OpenRouter, Google AI Studio, Cerebras, Groq, and **Sarvam Token Factory** at `https://api.sarvam.ai/v1` for `sarvam-105b` only). |
-| **Observability** | Langfuse (`@langfuse/vercel-ai-sdk`) + Postgres `pipeline_runs` table | Tracks token counts, thinking tokens, schema retry counts, latency, and end-to-end USD cost per video. |
+| **Observability** | Langfuse (OTLP over HTTP, sent by `tracing.ts`) + Postgres `pipeline_runs` table | Tracks token counts, thinking tokens, schema retry counts, latency, and end-to-end USD cost per video. |
 
 
 ---
@@ -84,7 +84,8 @@ A production-grade, browser-based AI video editor for 9:16 vertical talking-head
 │       │   │   ├── llm/
 │       │   │   │   ├── types.ts
 │       │   │   │   ├── local-client.ts # Authenticated dev loopback client only
-│       │   │   │   ├── api-provider.ts # Vercel AI SDK + OpenRouter/AI Studio + Langfuse
+│       │   │   │   ├── api-provider.ts # Vercel AI SDK + OpenRouter/AI Studio
+│       │   │   │   ├── tracing.ts     # Redacted Langfuse traces
 │       │   │   │   └── index.ts
 │       │   │   └── telemetry.ts   # pipeline_runs logger
 │       │   ├── app/
@@ -398,7 +399,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
   - Build the manual editing controls: clickable word transcript (edit text, toggle word/filler deletion, toggle emphasis), caption preset/color selector, silence threshold slider, and versioned Undo/Redo.
 - **Layer 3 — Dual LLM Router, AI Prompt Patching & Observability:**
   - Implement hosted ApiProvider and an authenticated development client. Run LocalCliProvider only in the isolated dev process (§7.5).
-  - Wire Langfuse OTel tracing (`@langfuse/vercel-ai-sdk`) and `pipeline_runs` logging.
+  - Wire Langfuse OTel tracing and `pipeline_runs` logging. `tracing.ts` sends the spans itself. The `@langfuse/vercel-ai-sdk` package would record prompts and answers by default and miss the local CLI provider, which does not use the AI SDK.
   - Connect the Studio AI Chat sidebar: user prompt -> structured `EdlPatchResponseSchema` -> deterministic `applyPatch()` -> instant browser preview update -> Undo support.
 - **Layer 4 — End-to-End 1080p MP4 Export Pipeline:**
   - Implement `workers/media-worker/src/render.mjs` (`selectComposition` + `renderMedia` with H.264/AAC, `enableMultiProcessOnLinux`).

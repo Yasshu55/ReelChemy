@@ -70,6 +70,8 @@ const LLM_KEYS = {
   sarvam: "SARVAM_API_KEY",
 } as const;
 
+const LANGFUSE = ["LANGFUSE_BASE_URL", "LANGFUSE_PROJECT_ID", "LANGFUSE_SECRET_KEY"] as const;
+
 export const WebEnvSchema = z
   .object({
     NODE_ENV: z.enum(["development", "test", "production"]),
@@ -150,6 +152,13 @@ export const WebEnvSchema = z
     CEREBRAS_API_KEY: ApiKeySchema,
     GROQ_API_KEY: ApiKeySchema,
     SARVAM_API_KEY: ApiKeySchema,
+    // Traces of the AI edits. All three or none.
+    LANGFUSE_BASE_URL: OriginSchema.optional(),
+    LANGFUSE_PROJECT_ID: z
+      .string()
+      .regex(/^[\w-]{1,100}$/, "must be a plain project ID")
+      .optional(),
+    LANGFUSE_SECRET_KEY: ApiKeySchema,
   })
   .superRefine((env, ctx) => {
     // The published set must be able to verify what the private key signs.
@@ -206,6 +215,24 @@ export const WebEnvSchema = z
           code: "custom",
           path: ["LLM_MODEL"],
           message: "must be sarvam-105b for Sarvam",
+        });
+      }
+    }
+
+    const missing = LANGFUSE.filter((name) => env[name] === undefined);
+    for (const name of missing.length < LANGFUSE.length ? missing : []) {
+      ctx.addIssue({ code: "custom", path: [name], message: "needed for Langfuse" });
+    }
+    if (env.LANGFUSE_BASE_URL) {
+      const { protocol, hostname } = new URL(env.LANGFUSE_BASE_URL);
+      if (
+        protocol !== "https:" &&
+        (env.NODE_ENV === "production" || !["localhost", "127.0.0.1"].includes(hostname))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["LANGFUSE_BASE_URL"],
+          message: "must use https, or http://localhost in development",
         });
       }
     }

@@ -32,7 +32,7 @@ export async function recordPipelineRun(
  */
 export async function recordPatchRun(
   db: Db,
-  owner: { userId: string; projectId: string },
+  owner: { userId: string; projectId: string; attemptId: string },
   llm: { name: string; model: string },
   { latencyMs, usage, schemaValidFirstPass, repairs }: PatchRun,
   errorCode: string | null,
@@ -41,8 +41,6 @@ export async function recordPatchRun(
     await recordPipelineRun(db, {
       ...owner,
       stage: "ai_patch",
-      // Not the browser's request ID, which could repeat someone else's.
-      attemptId: crypto.randomUUID(),
       provider: llm.name,
       model: llm.model,
       latencyMs,

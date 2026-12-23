@@ -8,7 +8,7 @@ import { button } from "./styles";
 const TYPING = 'input:not([type="range"], [type="radio"], [type="checkbox"]), textarea';
 
 export function History({
-  snapshot: { saved, pending, problem },
+  snapshot: { saved, pending, asking, problem },
   store,
 }: {
   snapshot: EditorSnapshot;
@@ -61,7 +61,7 @@ export function History({
           Redo
         </button>
         <span role="status" className="text-sm text-neutral-300">
-          {busy ? "Saving…" : `Version ${saved.current.versionNumber} saved`}
+          {asking ? "AI is editing…" : busy ? "Saving…" : `Version ${saved.current.versionNumber} saved`}
         </span>
       </div>
       {problem && (

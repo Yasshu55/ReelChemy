@@ -12,6 +12,7 @@ import {
 import { z } from "zod";
 import { getTranscriptRows } from "../transcript";
 import {
+  type LlmAnswer,
   LlmError,
   type LlmErrorCode,
   type LlmMessage,
@@ -20,7 +21,6 @@ import {
   NO_USAGE,
 } from "./types";
 
-export const MAX_PROMPT_LENGTH = 500;
 /** One repair after an answer that breaks the format, then it is refused. */
 const MAX_REPAIRS = 1;
 /** Of a broken answer, for the repair. */
@@ -78,8 +78,20 @@ export type PatchFailureCode =
   /** The model says that the request cannot be done. */
   | "no_edit";
 
-/** What the calls cost and how they went, for pipeline_runs. */
+/** One question to the model, for the trace. */
+export interface PatchCall {
+  /** Unix milliseconds. */
+  startedAt: number;
+  latencyMs: number;
+  usage: LlmUsage;
+  /** Why the answer could not be used. Null if it could be read. */
+  errorCode: LlmErrorCode | null;
+}
+
+/** What the calls cost and how they went, for pipeline_runs and the trace. */
 export interface PatchRun {
+  calls: PatchCall[];
+  /** The totals of all calls. */
   latencyMs: number;
   usage: LlmUsage;
   /** Null if no answer arrived. */
@@ -155,10 +167,16 @@ export async function requestPatch({
   signal,
 }: PatchRequest): Promise<PatchResult> {
   const run: PatchRun = {
+    calls: [],
     latencyMs: 0,
     usage: NO_USAGE,
     schemaValidFirstPass: null,
     repairs: 0,
+  };
+  const record = (call: PatchCall) => {
+    run.calls.push(call);
+    run.latencyMs += call.latencyMs;
+    run.usage = add(run.usage, call.usage);
   };
   const messages: LlmMessage[] = [
     {
@@ -167,24 +185,25 @@ export async function requestPatch({
     },
   ];
   for (;;) {
-    let text: string;
+    const startedAt = Date.now();
+    let answer: LlmAnswer;
     try {
-      const answer = await llm.generate({
+      answer = await llm.generate({
         system: SYSTEM,
         messages,
         ...(signal ? { signal } : {}),
       });
-      run.latencyMs += answer.latencyMs;
-      run.usage = add(run.usage, answer.usage);
-      text = answer.text;
     } catch (error) {
       if (!(error instanceof LlmError)) throw error;
-      run.latencyMs += error.latencyMs;
-      run.usage = add(run.usage, error.usage);
-      return { ok: false, code: error.code, run };
+      const { code, latencyMs, usage } = error;
+      record({ startedAt, latencyMs, usage, errorCode: code });
+      return { ok: false, code, run };
     }
 
+    const { text, latencyMs, usage } = answer;
     const reading = read(text);
+    const errorCode = reading.kind === "broken" ? "llm_bad_answer" : null;
+    record({ startedAt, latencyMs, usage, errorCode });
     run.schemaValidFirstPass ??= reading.kind !== "broken";
     if (reading.kind === "decline") {
       return { ok: false, code: "no_edit", reason: reading.reason, run };

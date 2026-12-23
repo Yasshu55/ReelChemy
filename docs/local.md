@@ -64,6 +64,7 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `ALLOW_LOCAL_CLI_LLM` | web, local AI | 3.2 | Development only. Must be exactly `true` for `LLM_PROVIDER=local-cli` |
 | `LOCAL_CLI_PATH` | local AI | 3.2 | Optional. Full path of `claude.exe` if it is not on PATH |
 | `LOCAL_CLI_PORT` | web, local AI | 3.2 | Optional, default 4101 |
+| `LANGFUSE_BASE_URL`, `LANGFUSE_PROJECT_ID`, `LANGFUSE_SECRET_KEY` | web | 3.4 | Optional, all three or none. Sends tokens, cost, time and result of each AI edit to Langfuse, never any text. The base URL depends on your region |
 
 A setting takes effect once its ticket adds it to `env.ts` or `env.mjs`. Setting it earlier is harmless.
 

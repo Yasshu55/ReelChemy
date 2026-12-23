@@ -1,9 +1,8 @@
 /// <reference lib="dom" />
 // Edits a project by hand in the real editor. Runs offline and for free.
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import type { Project } from "../apps/web/src/lib/project-client.ts";
 import { buildSchedule, type EdlV1 } from "../packages/edl/src/index.ts";
-import { expectPicture, expectSeek, frameOf, liveSounds, open } from "./fixtures/editor.ts";
+import { expectPicture, expectSeek, frameOf, liveSounds, open, read } from "./fixtures/editor.ts";
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -13,12 +12,6 @@ const wordIn = (page: Page, text: string) =>
   transcript(page).getByRole("button", { name: text, exact: true });
 const tools = (page: Page) => page.getByRole("group", { name: "Selected words" });
 
-/** What the server has saved, which is the only truth. */
-async function read(page: Page, id: string): Promise<Project> {
-  const response = await page.request.get(`/api/projects/${id}`);
-  expect(response.status()).toBe(200);
-  return (await response.json()) as Project;
-}
 
 test("changes everything by hand, and history brings it back", async ({ page }) => {
   const { id, edl: original, problems } = await open(page);

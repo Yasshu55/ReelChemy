@@ -17,6 +17,7 @@ import {
   type ReadProblem,
 } from "@/lib/project-client";
 import { sessionClient } from "@/lib/session-client";
+import { Chat } from "./Chat";
 import { Controls } from "./Controls";
 import { History } from "./History";
 import { Preview } from "./Preview";
@@ -185,6 +186,7 @@ function Workspace({
       </section>
       <div className="flex min-w-0 flex-col gap-8">
         <History snapshot={snapshot} store={store} />
+        <Chat snapshot={snapshot} store={store} />
         <Controls edl={edl} store={store} />
         <Transcript edl={edl} store={store} player={player} />
       </div>

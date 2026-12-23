@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 3.4. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 3.5. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -269,7 +269,15 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Only a broken format is repaired, once. A wrong ID refuses the whole edit without a repair.
   - One pipeline_runs row per edit, with stage ai_patch and the totals of both calls. estimatedCostUsd is null unless the provider reports it. Prompts are kept in edl_versions.promptText and never logged.
   - Schema and env changes: none.
-- [ ] **3.4 Tracing and chat.** Create W/lib/llm/tracing.ts and W/app/editor/[id]/Chat.tsx. Edit Studio.tsx, W/lib/llm/patch.ts, W/lib/env.ts and .env.example for Langfuse. DoD — `pnpm exec playwright test tests/chat.spec.ts` shows summary and preview from saved EDL, undoes edit, handles trace outage and asserts redacted spans with retry totals.
+- [x] **3.4 Tracing and chat.** Create W/lib/llm/tracing.ts and W/app/editor/[id]/Chat.tsx. Edit Studio.tsx, W/lib/llm/patch.ts, W/lib/env.ts and .env.example for Langfuse. DoD — `pnpm exec playwright test tests/chat.spec.ts` shows summary and preview from saved EDL, undoes edit, handles trace outage and asserts redacted spans with retry totals.
+  - Status: the DoD test passes offline in Chrome (5 of 5), with stand-ins for the AI and Langfuse. No trace has been sent to a real Langfuse project yet, and no real model has been used through the chat box.
+  - Files: those named above, plus W/lib/{edit-store,edits,telemetry,limits}.ts, W/app/editor/[id]/History.tsx, the prompt route, docs/local.md, SPEC.md, playwright.config.ts, tests/chat.spec.ts, tests/manual.spec.ts, tests/fixtures/{stand-in.mjs,offline-fetch.mjs,editor.ts}, apps/web/tests/{tracing,studio}.test.ts.
+  - Env added, optional, all three or none: LANGFUSE_BASE_URL, LANGFUSE_PROJECT_ID, LANGFUSE_SECRET_KEY. Schema changes: none.
+  - tracing.ts sends OTLP JSON itself. @langfuse/vercel-ai-sdk was not used: it records prompts and answers by default and misses the local CLI, which does not use the AI SDK. SPEC.md now says so.
+  - The tracer receives only counts, codes and IDs, so it cannot leak text. One trace per edit, one session per project. The trace ID is pipeline_runs.attemptId without dashes. Totals are metadata of the first span, since Langfuse would add them to the calls' usage.
+  - Traces go out after the response with after() from next/server. For 3.5: check that this also works on workerd.
+  - edit-store's ask() waits its turn like any change. It asks again only after a lost answer, with the same requestId, and never pays twice. Messages in the chat are not kept after a reload.
+  - Browser tests set the AI's answers and Langfuse's behaviour with PUT /control on the stand-in, and read what both received with GET.
 - [ ] **3.5 Runtime gate.** Create scripts/check-bundle.mjs and update docs/local.md. DoD — `pnpm exec vitest run tests/runtime.live.test.ts` on WSL/Linux builds OpenNext, scans for CLI/media imports, starts workerd preview and exercises authenticated mocked-worker flow plus a live sarvam-105b patch. Record CPU measurements where available. Local timings alone cannot certify Free.
 
 ## Layer 4 · Frozen export
