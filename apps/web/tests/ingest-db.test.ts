@@ -197,6 +197,7 @@ describe("in the browser", () => {
       canRetry: false,
     });
     expect(describeFailure("media_new_code").canRetry).toBe(false);
+    expect(describeFailure("process_not_found").message).toContain("FFmpeg");
     expect(describeFailure("upload_missing").canRetry).toBe(false);
     for (const code of ["stt_timeout", "ingest_deadline", "unknown", null]) {
       expect(describeFailure(code).canRetry).toBe(true);

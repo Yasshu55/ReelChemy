@@ -27,3 +27,6 @@ test-results/
 *.log
 .DS_Store
 Thumbs.db
+
+# Test clips can hold a real person's voice
+tests/fixtures/local/

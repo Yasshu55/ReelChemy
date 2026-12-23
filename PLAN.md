@@ -154,7 +154,7 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Known gap: the worker has no limit on jobs running at once.
   - Schema/env changes: none.
 - [x] **1.13 Ingest lifecycle.** Create A/projects/[id]/{ingest/route.ts,route.ts}, A/webhooks/worker/ingest/route.ts and W/db/migrations/0002_ingest.sql. Edit W/db/projects.ts and dashboard Upload.tsx. DoD — `pnpm exec vitest run tests/ingest-db.live.test.ts` proves owner-only dispatch, single v1 and terminal run on duplicate callback, stale attempt rejection, timeout, 410 expiry and renewable playback URLs.
-  - Status: the DoD test passed on the Neon test branch on 2026-12-23 (8 of 8), which also applied migration 0002 there. The same checks run offline in ingest-db.test.ts. The dashboard changes have not been checked in a browser.
+  - Status: the DoD test passed on the Neon test branch on 2026-12-23 (8 of 8), which also applied migration 0002 there. The same checks run offline in ingest-db.test.ts.
   - Files: those named above, plus W/lib/{ingest,project-view,ingest-client,upload-client}.ts, W/app/dashboard/{ProjectStatus,page}.tsx, W/db/migrations/meta/{_journal,0002_snapshot}.json, apps/web/tests/{ingest,ingest-db.test,ingest-db.live.test,upload.test}.ts, docs/local.md.
   - Flow: after the upload the browser calls POST /api/projects/[id]/ingest, then the dashboard reads GET /api/projects/[id] every 3 s. That read also fails an attempt whose deadline has passed.
   - Database: fail_ingest and complete_ingest lock the project row, so the first ending of an attempt wins. Version 1, the evidence, the ready status and the pipeline run are saved together or not at all.
@@ -165,6 +165,14 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - For 2.x: GET returns current {versionId, edl}, versions, media {masterUrl, audioUrl, expiresAt} and latestRender. Read it again to renew the URLs. ProjectView in W/lib/project-view.ts is its type. It does not include the silences.
   - Schema changes: 0002_ingest.sql adds two functions and no columns. Env changes: none.
 - [ ] **1.14 End-to-end ingest.** Create tests/fixtures/speech.md and update docs/local.md with consented fixture paths. DoD — `pnpm exec playwright test tests/ingest.live.spec.ts` uploads a 45 s MP4 through each provider, checks ready status, timed captions, stored analysis and one run per job. Confirm second account cannot access either project.
+
+  - Status: the test passes offline in Chrome, with stand-ins for Neon, R2 and both speech providers. The live run is still to do. It needs DEEPGRAM_API_KEY and SARVAM_API_KEY, uses credit, and needs the user's agreement first.
+  - Files: tests/ingest.live.spec.ts, playwright.config.ts (live), playwright.offline.config.ts, tests/fixtures/{speech.md,speech.mjs,make-speech.mjs,stand-in.mjs,offline-fetch.mjs}, apps/web/tests/{drizzle,ingest-db.test}.ts, W/lib/ingest-client.ts (message for a missing FFmpeg), .gitignore, docs/local.md.
+  - Run it for free with `pnpm exec playwright test -c playwright.offline.config.ts`. Do this after changes to upload, ingest or the dashboard.
+  - The clip is made with a Windows voice by make-speech.mjs and is not in git. A real voice, a real phone clip and HDR are not covered by it.
+  - The test creates its own two users and session cookies, so no second Google account is needed. Google sign-in itself is not covered.
+  - The dashboard has no control for the speech provider or mode. The test changes the request instead, so users always get Deepgram for now.
+  - Schema/env changes: none.
 
 ## Layer 2 · Shared composition and manual studio
 

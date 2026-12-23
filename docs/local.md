@@ -101,6 +101,24 @@ Create an OAuth client of type **Web application**. Add the redirect URI `http:/
 
 Create one API key with each provider. Live transcription tests use paid credit.
 
+## End-to-end test
+
+The same browser test runs in two ways. Both need Google Chrome, FFmpeg, free ports 3000 and 4100, and the clip described in [speech.md](../tests/fixtures/speech.md) at `tests/fixtures/local/speech.mp4`. Stop `pnpm dev` first.
+
+Offline, with stand-ins for Neon, R2, Deepgram and Sarvam. It is free, ignores `.env.local` and contacts nobody:
+
+```powershell
+pnpm exec playwright test -c playwright.offline.config.ts
+```
+
+Live, with the real services. **This uses paid speech credit** for two transcriptions of the clip, about 6 R2 writes and 15 R2 reads, and some Neon compute. Run it once, with the account owner's agreement, after a change that the offline run cannot prove:
+
+```powershell
+pnpm exec playwright test tests/ingest.live.spec.ts
+```
+
+The test signs in as two users it creates itself, not through Google. It deletes them, their projects and their files at the end. Screenshots are in `test-results`.
+
 ## Workers preview
 
 `pnpm --filter @reelchemy/web preview` builds with OpenNext and serves the app in workerd. Run it in WSL or Linux. Ticket 3.5 makes this a gate.

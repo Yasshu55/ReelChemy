@@ -14,6 +14,7 @@ const MESSAGES: Record<string, string> = {
   stt_out_of_credit: "The speech provider is out of credit.",
   ingest_deadline: "Processing took too long.",
   ingest_worker_unreachable: "The processing service is not running.",
+  process_not_found: "The processing service could not find FFmpeg.",
   worker_unreachable: "The processing service is not running.",
   rate_limited: "Too many attempts. Please wait ten minutes.",
   signed_out: "Your session ended. Please sign in again.",
