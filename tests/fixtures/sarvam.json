@@ -1,0 +1,19 @@
+{
+  "request_id": "20261223_00000000-0000-4000-8000-000000000002",
+  "transcript": "Um, नमस्ते दोस्तों, ठीक है. आज uh बात umbrella की।",
+  "timestamps": null,
+  "words": [
+    { "text": "Um,", "start": 0.08, "end": 0.32 },
+    { "text": "नमस्ते", "start": 0.4804, "end": 0.9 },
+    { "text": "दोस्तों,", "start": 0.88, "end": 1.4 },
+    { "text": "ठीक", "start": null, "end": null },
+    { "text": "है.", "start": 1.8, "end": 2.1 },
+    { "text": "आज", "start": 2.5, "end": 2.8 },
+    { "text": "uh", "start": 2.8, "end": 3.0 },
+    { "text": "बात", "start": 3.0, "end": 3.2 },
+    { "text": "umbrella", "start": 3.2, "end": 3.7 },
+    { "text": "की।", "start": 3.7, "end": 4.1 }
+  ],
+  "language_code": "hi-IN",
+  "language_probability": 0.98
+}

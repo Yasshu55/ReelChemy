@@ -152,6 +152,10 @@ describe("worker settings", () => {
 
   it("does not need a speech key to start, but checks its form", () => {
     expect(parseWorkerEnv(worker)).not.toHaveProperty("DEEPGRAM_API_KEY");
+    expect(parseWorkerEnv(worker)).not.toHaveProperty("SARVAM_API_KEY");
+    expect(() => parseWorkerEnv({ ...worker, SARVAM_API_KEY: "a b" })).toThrow(
+      "SARVAM_API_KEY: must be",
+    );
     expect(() => parseWorkerEnv({ ...worker, DEEPGRAM_API_KEY: "a b" })).toThrow(
       "DEEPGRAM_API_KEY: must be",
     );

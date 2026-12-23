@@ -2,13 +2,13 @@
 import { normalizeWords, TranscriptSchema } from "@reelchemy/edl";
 import { deepgram } from "./deepgram.mjs";
 import { SttError } from "./provider.mjs";
+import { sarvam } from "./sarvam.mjs";
 
 export { SttError } from "./provider.mjs";
 
 /** @typedef {import("@reelchemy/edl").Transcript} Transcript */
 
-/** Ticket 1.11 adds sarvam. */
-const PROVIDERS = /** @type {const} */ ({ deepgram });
+const PROVIDERS = /** @type {const} */ ({ deepgram, sarvam });
 /** @typedef {keyof typeof PROVIDERS} ProviderName */
 
 /**

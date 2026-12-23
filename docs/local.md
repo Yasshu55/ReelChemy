@@ -57,7 +57,7 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `WORKER_PORT` | worker | 1.7 | Optional, default 4100. Must match `WORKER_ORIGIN` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | Required. OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | Needed only for projects that use Deepgram, the default |
-| `SARVAM_API_KEY` | worker, later web | 1.11 | |
+| `SARVAM_API_KEY` | worker, later web | 1.11 | Needed only for projects that use Sarvam |
 
 A setting takes effect once its ticket adds it to `env.ts` or `env.mjs`. Setting it earlier is harmless.
 

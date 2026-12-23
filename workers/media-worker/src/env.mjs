@@ -22,6 +22,10 @@ export const WorkerEnvSchema = z.object({
     .string()
     .regex(/^[\w-]{20,}$/, "must be a Deepgram API key")
     .optional(),
+  SARVAM_API_KEY: z
+    .string()
+    .regex(/^[\w-]{20,}$/, "must be a Sarvam API key")
+    .optional(),
   // Uploads may be downloaded only from this bucket. These are not secrets.
   R2_ACCOUNT_ID: z.string().regex(/^[0-9a-f]{32}$/, "must be 32 lowercase hex characters"),
   R2_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a bucket name"),

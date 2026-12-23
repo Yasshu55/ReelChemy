@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.11. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 1.12. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -130,7 +130,17 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - For 1.11: write M/stt/sarvam.mjs as an SttProvider, add it to PROVIDERS in index.mjs, and use requestJson and toTimes. Map the stored mode "default" to "transcribe" there.
   - Deepgram documents filler words for English only.
   - Schema changes: none. Env added: DEEPGRAM_API_KEY (worker, optional). There is no provider setting, because projects.sttProvider already names the provider for each job. Without a key the job fails with not_configured.
-- [ ] **1.11 Sarvam adapter.** Create M/stt/{sarvam,batch}.mjs and tests/fixtures/sarvam.json. Edit M/stt/index.mjs, M/env.mjs and .env.example for Sarvam key/mode. DoD — `pnpm exec vitest run tests/sarvam.test.ts` checks 30 s REST, longer Batch, job reuse, polling timeout, null repair, no double offsets and invalid modes.
+- [x] **1.11 Sarvam adapter.** Create M/stt/{sarvam,batch}.mjs and tests/fixtures/sarvam.json. Edit M/stt/index.mjs, M/env.mjs and .env.example for Sarvam key/mode. DoD — `pnpm exec vitest run tests/sarvam.test.ts` checks 30 s REST, longer Batch, job reuse, polling timeout, null repair, no double offsets and invalid modes.
+  - Status: the DoD tests pass offline. Request and answer formats come from Sarvam's published API description and official client, read on 2026-12-23. tests/fixtures/sarvam.json is a hand-written sample. The first real call is in 1.14 and uses credit, so ask the user first.
+  - Files: those named above, plus M/stt/{provider,deepgram}.mjs (shared requestText and isFiller), tests/{sarvam,env}.test.ts, docs/local.md.
+  - Clips up to 30000 ms use one REST call. Longer ones use one Batch job, and its ID becomes providerRequestId.
+  - For 1.12: transcribe also takes batchId and onBatchId. onBatchId must send the ID to the web app and resolve only once it is saved, because the paid job starts right after it. If it throws, the job never starts.
+  - For 1.13: store that ID in projects.providerJobId and pass it back as batchId on a retry. A failed or unknown job is replaced by a new one. A finished job with an unusable result is read again, not replaced, so clear the ID to force a new, paid job. Also clear it if the source file, provider or mode changes.
+  - Polling waits 2 s at first, grows to 15 s and gives up after 10 minutes. The 15 minute ingest deadline must also cover download and conversion, so keep it longer than that.
+  - Only status checks are repeated after a passing error. Every other call is made once.
+  - The language is detected automatically. Sarvam gives no word confidence. Only its verbatim mode is documented to keep filler words, so the default mode may leave none to remove. The mode "translate" is refused because it has no word times.
+  - Check in 1.14: that the "Accepted" state means "not started", and that the upload to Sarvam's storage accepts our headers. The documentation does not state either.
+  - Schema changes: none. Env added: SARVAM_API_KEY (worker, optional). The mode comes from projects.sttMode, so it has no setting.
 - [ ] **1.12 Worker orchestration.** Create M/ingest.mjs and edit M/local-server.mjs. DoD — `pnpm exec vitest run tests/ingest-worker.test.ts` verifies probe before billing, adapter-only calls, immutable output keys, batch ID callback, signed success/error and cleanup on abort.
 - [ ] **1.13 Ingest lifecycle.** Create A/projects/[id]/{ingest/route.ts,route.ts}, A/webhooks/worker/ingest/route.ts and W/db/migrations/0002_ingest.sql. Edit W/db/projects.ts and dashboard Upload.tsx. DoD — `pnpm exec vitest run tests/ingest-db.live.test.ts` proves owner-only dispatch, single v1 and terminal run on duplicate callback, stale attempt rejection, timeout, 410 expiry and renewable playback URLs.
 - [ ] **1.14 End-to-end ingest.** Create tests/fixtures/speech.md and update docs/local.md with consented fixture paths. DoD — `pnpm exec playwright test tests/ingest.live.spec.ts` uploads a 45 s MP4 through each provider, checks ready status, timed captions, stored analysis and one run per job. Confirm second account cannot access either project.

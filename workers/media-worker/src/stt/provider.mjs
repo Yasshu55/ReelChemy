@@ -11,6 +11,10 @@
  * @property {SttMode} mode
  * @property {AbortSignal} signal
  * @property {string} jobId
+ * @property {string | null} [batchId] the vendor's job from an earlier attempt.
+ *   Pass it on a retry, or the retry is billed again.
+ * @property {(batchId: string) => Promise<void>} [onBatchId] must save the ID.
+ *   Called before the vendor's job starts. Only Sarvam uses batches.
  */
 
 /**
@@ -59,15 +63,15 @@ function codeFor(status) {
 }
 
 /**
- * Calls a vendor once and returns its JSON. It never retries, because a call
+ * Calls a vendor once and returns its answer as text. It never retries, because a call
  * that seems to have failed may already have been billed.
  *
  * @param {typeof fetch} send
  * @param {string} url
  * @param {RequestInit & { signal: AbortSignal, timeoutMs: number }} options
- * @returns {Promise<unknown>}
+ * @returns {Promise<string>}
  */
-export async function requestJson(send, url, { signal, timeoutMs, ...init }) {
+export async function requestText(send, url, { signal, timeoutMs, ...init }) {
   const timeout = AbortSignal.timeout(timeoutMs);
   try {
     const response = await send(url, {
@@ -87,16 +91,40 @@ export async function requestJson(send, url, { signal, timeoutMs, ...init }) {
       if (size > MAX_RESPONSE_BYTES) throw new SttError("invalid_response");
       text += decoder.decode(chunk, { stream: true });
     }
-    try {
-      return JSON.parse(text + decoder.decode());
-    } catch {
-      throw new SttError("invalid_response");
-    }
+    return text + decoder.decode();
   } catch (error) {
     if (error instanceof SttError) throw error;
     if (signal.aborted) throw new SttError("aborted");
     throw new SttError(timeout.aborted ? "timeout" : "unavailable");
   }
+}
+
+/**
+ * The same, for a JSON answer.
+ *
+ * @param {Parameters<typeof requestText>} request
+ * @returns {Promise<unknown>}
+ */
+export async function requestJson(...request) {
+  const text = await requestText(...request);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new SttError("invalid_response");
+  }
+}
+
+const FILLERS = new Set(["uh", "um"]);
+
+/**
+ * Only the exact words "uh" and "um", in any case. Punctuation around the word
+ * does not count.
+ *
+ * @param {string} token
+ */
+export function isFiller(token) {
+  const word = token.replace(/^\p{P}+|\p{P}+$/gu, "");
+  return FILLERS.has(word.toLowerCase());
 }
 
 /**

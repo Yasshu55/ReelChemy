@@ -1,6 +1,6 @@
 // Deepgram Nova-3, SPEC.md §7.2.
 import { z } from "zod";
-import { requestJson, SttError, toTimes } from "./provider.mjs";
+import { isFiller, requestJson, SttError, toTimes } from "./provider.mjs";
 
 const MODEL = "nova-3";
 const TIMEOUT_MS = 120_000;
@@ -42,9 +42,6 @@ const ResponseSchema = z.object({
   }),
 });
 
-/** Checked on the raw token, before punctuation is added for display. */
-const FILLERS = new Set(["uh", "um"]);
-
 /** @type {import("./provider.mjs").SttProvider} */
 export async function deepgram(env, { wav, durationMs, mode, signal }, send) {
   if (!env.DEEPGRAM_API_KEY) throw new SttError("not_configured");
@@ -80,7 +77,7 @@ export async function deepgram(env, { wav, durationMs, mode, signal }, send) {
       text: word.punctuated_word?.trim() || word.word,
       ...toTimes(word.start, word.end, durationMs),
       confidence: word.confidence ?? null,
-      isFiller: FILLERS.has(word.word.toLowerCase()),
+      isFiller: isFiller(word.word),
     })),
   };
 }
