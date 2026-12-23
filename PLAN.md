@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 0.8.
+- Current implementation ticket is 1.1.
 
 ## How to run a ticket
 
@@ -48,8 +48,9 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Keeps are recomputed once, and only when a patch deletes or restores words or segments or changes the threshold. Other edits leave them unchanged.
   - Schema/env changes: none.
   - Layer 0 offline tickets are complete. 0.8 waits for review and R2 credentials.
-- [ ] **0.8 Storage gate.** Create infra/r2/{cors.json,lifecycle.json}, W/lib/r2.ts and docs/storage.md. Add typed R2 settings to W/lib/env.ts and .env.example. Apply policies to test bucket. DoD — `pnpm exec vitest run tests/r2.live.test.ts` proves PUT, preflight, size/type mismatch rejection, denied origin, HEAD, 206 and the expiry rule on raw and derived inputs. Block direct upload if exact size cannot be enforced.
-  - Status: code complete, live check pending. Tick this row only after the DoD command passes on the real bucket. See docs/storage.md.
+- [x] **0.8 Storage gate.** Create infra/r2/{cors.json,lifecycle.json}, W/lib/r2.ts and docs/storage.md. Add typed R2 settings to W/lib/env.ts and .env.example. Apply policies to test bucket. DoD — `pnpm exec vitest run tests/r2.live.test.ts` proves PUT, preflight, size/type mismatch rejection, denied origin, HEAD, 206 and the expiry rule on raw and derived inputs. Block direct upload if exact size cannot be enforced.
+  - Status: the user ran the DoD command on the real bucket on 2026-12-23 and all 11 tests passed. R2 rejects a wrong size, a wrong type and a chunked body, so 1.6 can use direct presigned PUT.
+  - Live test usage: the account is on R2's free plan. Do not run tests/r2.live.test.ts routinely. See docs/storage.md for when it is needed, and ask the user first.
   - Changed by request: a Node/fetch check replaces the Playwright setup. playwright.config.ts and tests/fixtures/origin.html are not created here, so ticket 1.14 or the first Playwright ticket must add the config. A real browser upload is first tested in 1.14.
   - Files: those named above, plus apps/web/package.json, pnpm-lock.yaml (aws4fetch 1.0.20), scripts/doctor.mjs, docs/local.md, tests/{env,r2,r2.live}.test.ts, and SPEC.md §6.2 (CORS origin is http://localhost:3000).
   - Env added, all required by the web app: R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET.

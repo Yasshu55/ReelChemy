@@ -40,7 +40,9 @@ It writes a few tiny objects under unique keys and deletes them. It covers:
 - unsigned access
 - seven-day expiry on `raw/` and `derived/`
 
-**Direct uploads stay disabled until this passes.** If R2 accepts a wrong size, do not enable them. Use a streaming upload endpoint that enforces the size instead, as SPEC.md §6.2 requires.
+One run makes about 6 Class A requests (writes) and 13 Class B requests (reads), which count toward the R2 plan's monthly allowance. Do not run it routinely. Run it once, with the account owner's agreement, after changing `apps/web/src/lib/r2.ts`, `infra/r2/*.json`, the bucket or its token. `pnpm test` never contacts R2.
+
+**Direct uploads depend on this passing.** It passed on the test bucket on 2026-12-23. If R2 ever accepts a wrong size, disable them. Use a streaming upload endpoint that enforces the size instead, as SPEC.md §6.2 requires.
 
 The check uses Node, which sends the same requests a browser would but does not enforce CORS itself. Ticket 1.14 uploads through a real browser.
 
