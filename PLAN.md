@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 2.1. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 2.2. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -178,7 +178,13 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
 
 ## Layer 2 · Shared composition and manual studio
 
-- [ ] **2.1 PCM joins.** Create R/{splice,audio-track}.ts. DoD — `pnpm exec vitest run tests/splice.test.ts` compares PCM endpoints, excluded samples, very short spans, constant tone and exact 1600 samples/frame with no cumulative loss.
+- [x] **2.1 PCM joins.** Create R/{splice,audio-track}.ts. DoD — `pnpm exec vitest run tests/splice.test.ts` compares PCM endpoints, excluded samples, very short spans, constant tone and exact 1600 samples/frame with no cumulative loss.
+  - Status: the DoD tests pass. Also tried once on a real ingest audio.wav: FFmpeg decodes the result to identical samples. Nobody has listened to it yet. That happens in 2.5 and 4.4.
+  - Files: packages/remotion/src/{splice,audio-track,index}.ts, packages/remotion/tests/splice.test.ts.
+  - buildAudioTrack(sourceWav, keepSegments) turns the ingest audio.wav into one WAV that starts at output frame 0. Use it as the only soundtrack, in the browser and the worker. It depends only on keepSegments, so rebuild it only when they change.
+  - Each join fades to zero for 5 ms on both sides. The start and end of the whole output are not faded, as SPEC.md §7.4 asks for internal joins only. A cut too short to remove a frame is still silenced.
+  - For 2.5: it runs on the main thread. A minute of stereo makes about 11 MB, so keep one blob URL and revoke the previous one.
+  - Schema/env changes: none.
 - [ ] **2.2 Shared video.** Create R/{Root.tsx,TalkingHeadComp.tsx,entry.ts,index.ts}. DoD — `pnpm exec vitest run tests/composition.test.ts` checks metadata, muted source ranges, one continuous soundtrack and cut-prefix positions against timeline fixtures.
 - [ ] **2.3 Captions.** Create R/captions/{BoldPop,HighlightBox,MinimalClean,CaptionLayer}.tsx and edit R/TalkingHeadComp.tsx. DoD — `pnpm exec vitest run tests/captions.test.tsx` verifies breaks at cuts, emphasis, color, word boundaries and all presets on mixed-script text.
 - [ ] **2.4 Overlays and cues.** Create R/{overlays/TitleCard.tsx,Cues.tsx}, packages/remotion/public/sfx/{whoosh.wav,pop.wav,ding.wav,thud.wav,LICENSE.md} and scripts/sync-assets.mjs. Edit root package.json and R/TalkingHeadComp.tsx. DoD — `pnpm exec vitest run tests/cues.test.tsx` checks identical asset bytes, deleted/restored anchors, gain and EOF clipping.
