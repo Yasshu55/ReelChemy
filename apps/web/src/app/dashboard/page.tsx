@@ -2,16 +2,9 @@ import { redirect } from "next/navigation";
 import { getDb } from "@/db/client";
 import { listProjects } from "@/db/projects";
 import { getPageUserId } from "@/lib/page-auth";
+import { ProjectStatus } from "./ProjectStatus";
 import { SignOut } from "./SignOut";
 import { Upload } from "./Upload";
-
-// The server cannot tell whether a browser upload finished until ingest starts.
-const STATUS_LABELS = {
-  uploading: "Not processed yet",
-  ingesting: "Processing",
-  ready: "Ready",
-  failed: "Failed",
-} as const;
 
 export default async function DashboardPage() {
   const userId = await getPageUserId();
@@ -34,9 +27,14 @@ export default async function DashboardPage() {
               className="flex items-center justify-between gap-4 py-4"
             >
               <span className="truncate">{project.title}</span>
-              <span className="shrink-0 text-sm text-neutral-400">
-                {STATUS_LABELS[project.status]}
-              </span>
+              <ProjectStatus
+                // A new state starts without the last click's message.
+                key={project.status}
+                projectId={project.id}
+                title={project.title}
+                status={project.status}
+                errorCode={project.errorCode}
+              />
             </li>
           ))}
         </ul>

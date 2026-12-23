@@ -89,7 +89,7 @@ To create or update the tables, run:
 pnpm --filter @reelchemy/web db:migrate
 ```
 
-`pnpm test` checks the migrations on an in-process Postgres and never contacts Neon. `pnpm exec vitest run tests/db.live.test.ts` applies them to the Neon branch and checks the constraints there. It keeps no rows and stops if the branch holds unrelated tables. Run it only after a migration changes, because it uses the plan's compute allowance.
+`pnpm test` checks the migrations on an in-process Postgres and never contacts Neon. `pnpm exec vitest run tests/db.live.test.ts` applies them to the Neon branch and checks the constraints there. It keeps no rows and stops if the branch holds unrelated tables. Run it only after a migration changes, because it uses the plan's compute allowance. The same goes for `refresh.live.test.ts` and `ingest-db.live.test.ts`, which race real connections and delete their own rows.
 
 After editing `apps/web/src/db/schema.ts`, run `pnpm --filter @reelchemy/web db:generate` and commit the new migration.
 

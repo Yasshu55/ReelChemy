@@ -15,7 +15,9 @@ export type UploadError =
   | "too_long"
   | "unsupported_type";
 
-export type UploadResult = { ok: true } | { ok: false; error: UploadError };
+export type UploadResult =
+  | { ok: true; projectId: string }
+  | { ok: false; error: UploadError };
 
 export interface PutOptions {
   url: string;
@@ -100,7 +102,9 @@ export function createUpload(
         signal,
         onProgress,
       });
-      return status === 200 ? { ok: true } : fail("failed");
+      return status === 200
+        ? { ok: true, projectId: ticket.projectId }
+        : fail("failed");
     } catch {
       return fail("failed");
     }

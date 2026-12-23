@@ -236,7 +236,7 @@ describe("browser upload", () => {
   it("sends the file with the signed type and reports progress", async () => {
     const { run, puts } = browser([200], clip("clip.mov"));
     const progress = vi.fn();
-    expect(await run(live(), progress)).toEqual({ ok: true });
+    expect(await run(live(), progress)).toEqual({ ok: true, projectId: expect.any(String) });
     expect(puts[0]).toMatchObject({ contentType: "video/quicktime" });
     expect(progress).toHaveBeenCalledWith(1);
   });
@@ -246,7 +246,7 @@ describe("browser upload", () => {
     const failed = { ok: false, error: "failed" };
     expect(await run(live(), vi.fn())).toEqual(failed);
     expect(await run(live(), vi.fn())).toEqual(failed);
-    expect(await run(live(), vi.fn())).toEqual({ ok: true });
+    expect(await run(live(), vi.fn())).toEqual({ ok: true, projectId: expect.any(String) });
     const [project, ...others] = await db.select().from(projects);
     expect(others).toEqual([]);
     expect(requests.map((request) => request.projectId)).toEqual([
@@ -261,7 +261,7 @@ describe("browser upload", () => {
     const { run } = browser(["offline", 200]);
     await run(live(), vi.fn());
     await db.delete(projects);
-    expect(await run(live(), vi.fn())).toEqual({ ok: true });
+    expect(await run(live(), vi.fn())).toEqual({ ok: true, projectId: expect.any(String) });
     expect(await db.select().from(projects)).toHaveLength(1);
   });
 

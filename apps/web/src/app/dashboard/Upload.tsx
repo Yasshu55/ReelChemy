@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { type DragEvent, useEffect, useRef, useState } from "react";
+import { startProcessing } from "@/lib/ingest-client";
 import { sessionClient } from "@/lib/session-client";
 import {
   createUpload,
@@ -27,7 +28,7 @@ type State =
   | { step: "idle" }
   | { step: "uploading"; name: string; fraction: number }
   | { step: "failed"; error: UploadError }
-  | { step: "done"; name: string };
+  | { step: "done"; name: string; processing: boolean };
 
 export function Upload() {
   const router = useRouter();
@@ -62,11 +63,13 @@ export function Upload() {
       const result = await upload(abort.signal, (fraction) =>
         setState({ step: "uploading", name, fraction }),
       );
-      setState(
-        result.ok
-          ? { step: "done", name }
-          : { step: "failed", error: result.error },
-      );
+      if (result.ok) {
+        const { apiFetch } = sessionClient();
+        const error = await startProcessing(apiFetch, result.projectId);
+        setState({ step: "done", name, processing: error === null });
+      } else {
+        setState({ step: "failed", error: result.error });
+      }
       router.refresh();
     };
     void retry.current();
@@ -118,8 +121,11 @@ export function Upload() {
             </p>
           )}
           {state.step === "done" && (
-            <p role="status" className="max-w-full truncate text-green-300">
-              Uploaded {state.name}
+            <p role="status" className="max-w-full text-green-300">
+              Uploaded {state.name}.{" "}
+              {state.processing
+                ? "Processing has started."
+                : "Processing did not start. Try again from the list below."}
             </p>
           )}
           <p className="text-neutral-300">

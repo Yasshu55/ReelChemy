@@ -154,6 +154,16 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Known gap: the worker has no limit on jobs running at once.
   - Schema/env changes: none.
 - [ ] **1.13 Ingest lifecycle.** Create A/projects/[id]/{ingest/route.ts,route.ts}, A/webhooks/worker/ingest/route.ts and W/db/migrations/0002_ingest.sql. Edit W/db/projects.ts and dashboard Upload.tsx. DoD — `pnpm exec vitest run tests/ingest-db.live.test.ts` proves owner-only dispatch, single v1 and terminal run on duplicate callback, stale attempt rejection, timeout, 410 expiry and renewable playback URLs.
+  - Status: everything passes offline, including the live test's checks on an in-process Postgres. The live run on Neon, which also applies migration 0002, is still to do. The app cannot process uploads until then.
+  - Files: those named above, plus W/lib/{ingest,project-view,ingest-client,upload-client}.ts, W/app/dashboard/{ProjectStatus,page}.tsx, W/db/migrations/meta/{_journal,0002_snapshot}.json, apps/web/tests/{ingest,ingest-db.test,ingest-db.live.test,upload.test}.ts, docs/local.md.
+  - Flow: after the upload the browser calls POST /api/projects/[id]/ingest, then the dashboard reads GET /api/projects/[id] every 3 s. That read also fails an attempt whose deadline has passed.
+  - Database: fail_ingest and complete_ingest lock the project row, so the first ending of an attempt wins. Version 1, the evidence, the ready status and the pipeline run are saved together or not at all.
+  - Webhook answers: 200 recorded or duplicate, 409 for an attempt that is over, 400 for a result that does not fit the project.
+  - projects.errorMessage holds a code, not a sentence. W/lib/ingest-client.ts turns codes into messages. Add new codes there.
+  - The ingest body may be {} or {sttProvider, sttMode}. The choice is stored. There is no control for it in the dashboard, so 1.14 must send it by API or add one.
+  - Files expire 7 days after the upload. GET then answers 410 for a ready project. 4.x must decide whether finished exports stay available after that.
+  - For 2.x: GET returns current {versionId, edl}, versions, media {masterUrl, audioUrl, expiresAt} and latestRender. Read it again to renew the URLs. ProjectView in W/lib/project-view.ts is its type. It does not include the silences.
+  - Schema changes: 0002_ingest.sql adds two functions and no columns. Env changes: none.
 - [ ] **1.14 End-to-end ingest.** Create tests/fixtures/speech.md and update docs/local.md with consented fixture paths. DoD — `pnpm exec playwright test tests/ingest.live.spec.ts` uploads a 45 s MP4 through each provider, checks ready status, timed captions, stored analysis and one run per job. Confirm second account cannot access either project.
 
 ## Layer 2 · Shared composition and manual studio
