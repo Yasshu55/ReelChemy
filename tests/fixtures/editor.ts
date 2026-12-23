@@ -68,6 +68,18 @@ export async function expectPicture(page: Page, edl: EdlV1, frame: number) {
     .toBe(expected);
 }
 
+export const exportPanel = (page: Page) => page.getByRole("region", { name: "Export" });
+
+/** Clicks Download and saves the file. */
+export async function downloadExport(page: Page, file: string): Promise<string> {
+  const [download] = await Promise.all([
+    page.waitForEvent("download"),
+    exportPanel(page).getByRole("button", { name: "Download MP4" }).click(),
+  ]);
+  await download.saveAs(file);
+  return download.suggestedFilename();
+}
+
 /** How many soundtracks the page holds in memory. */
 export const liveSounds = (page: Page) =>
   page.evaluate(() => (window as unknown as { liveSounds: Set<string> }).liveSounds.size);

@@ -7,7 +7,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { eq } from "../apps/web/tests/drizzle.ts";
 import { pipelineRuns, renderJobs } from "../apps/web/src/db/schema.ts";
 import { buildSchedule, type EdlV1, mapOutputFrameToSourceFrame } from "../packages/edl/src/index.ts";
-import { db, open, read } from "./fixtures/editor.ts";
+import { db, downloadExport, exportPanel as panel, open, read } from "./fixtures/editor.ts";
 import type { StorageOptions } from "./fixtures/browser.ts";
 import { readFrameNumbers } from "./fixtures/numbered.mjs";
 import { makeBundle } from "./fixtures/render-browser.mjs";
@@ -18,7 +18,6 @@ test.beforeAll(async () => {
   await makeBundle();
 });
 
-const panel = (page: Page) => page.getByRole("region", { name: "Export" });
 const press = (page: Page, name: string) => panel(page).getByRole("button", { name, exact: true }).click();
 const history = (page: Page) => page.getByRole("region", { name: "History" }).getByRole("status");
 
@@ -34,10 +33,9 @@ function countPolls(page: Page) {
 async function downloadFrames(page: Page): Promise<{ frames: number[]; name: string }> {
   const folder = await mkdtemp(path.join(os.tmpdir(), "reelchemy-export-"));
   try {
-    const [download] = await Promise.all([page.waitForEvent("download"), press(page, "Download MP4")]);
     const file = path.join(folder, "export.mp4");
-    await download.saveAs(file);
-    return { frames: readFrameNumbers(file), name: download.suggestedFilename() };
+    const name = await downloadExport(page, file);
+    return { frames: readFrameNumbers(file), name };
   } finally {
     await rm(folder, { recursive: true, force: true });
   }

@@ -12,6 +12,15 @@ import { ffmpeg, mediaTools } from "./media.mjs";
 const BITS = 9;
 const BAR = 12;
 
+/** @param {(share: number) => number} grayAt brightness at a share of the width */
+export function numberAt(grayAt) {
+  let number = 0;
+  for (let bit = 0; bit < BITS; bit += 1) {
+    if (grayAt((bit + 0.5) / BITS) > 120) number |= 1 << bit;
+  }
+  return number;
+}
+
 /**
  * The master and sound that ingest would store. At most 17 seconds, because
  * the bars count to 511.
@@ -26,7 +35,8 @@ export function makeNumberedMedia(seconds) {
     await ffmpeg([
       "-f", "lavfi", "-i",
       `nullsrc=size=${width}x192:rate=30:duration=${seconds},format=gray,geq=lum='235*mod(floor(N/pow(2,floor(X/${BAR}))),2)',scale=1080:1920:flags=neighbor,format=yuv420p`,
-      "-f", "lavfi", "-i", `sine=frequency=440:sample_rate=48000:duration=${seconds}`,
+      // Never repeats, so a test can tell where in the clip a sound is from.
+      "-f", "lavfi", "-i", `anoisesrc=color=pink:seed=7:amplitude=0.4:sample_rate=48000:duration=${seconds},lowpass=f=4000`,
       "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", clip,
     ]);
     const info = await probeMedia(mediaTools, clip, { signal });
@@ -51,12 +61,7 @@ export function readFrameNumber(png, width) {
     ["-v", "error", "-i", "-", "-vf", `scale=${width}:1`, "-f", "rawvideo", "-pix_fmt", "gray", "-"],
     { input: png, windowsHide: true },
   );
-  let number = 0;
-  for (let bit = 0; bit < BITS; bit += 1) {
-    const at = Math.floor(((bit + 0.5) * width) / BITS);
-    if ((gray[at] ?? 0) > 120) number |= 1 << bit;
-  }
-  return number;
+  return numberAt((share) => gray[Math.floor(share * width)] ?? 0);
 }
 
 /**
@@ -73,12 +78,7 @@ export function readFrameNumbers(file) {
     ["-v", "error", "-i", file, "-vf", `crop=iw:4:0:ih*0.32,scale=${width}:1`, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
     { windowsHide: true, maxBuffer: 50_000_000 },
   );
-  return Array.from({ length: gray.length / width }, (_, frame) => {
-    let number = 0;
-    for (let bit = 0; bit < BITS; bit += 1) {
-      const at = frame * width + Math.floor((bit + 0.5) * BAR);
-      if ((gray[at] ?? 0) > 120) number |= 1 << bit;
-    }
-    return number;
-  });
+  return Array.from({ length: gray.length / width }, (_, frame) =>
+    numberAt((share) => gray[frame * width + Math.floor(share * width)] ?? 0),
+  );
 }

@@ -75,8 +75,10 @@ describe("the sound files", () => {
     for (const type of SfxTypeSchema.options) {
       const file = path.join(root, `packages/remotion/public/sfx/${type}.wav`);
       const { channels, samples } = decodeWav(await readFile(file)); // 48 kHz or it throws
-      expect(channels).toBe(1);
-      expect(samples.length / 48_000).toBeLessThan(1.5);
+      // With one channel, an export is 3 dB quieter than the preview.
+      expect(channels).toBe(2);
+      expect(samples.filter((_, i) => i % 2 === 0)).toEqual(samples.filter((_, i) => i % 2 === 1));
+      expect(samples.length / 2 / 48_000).toBeLessThan(1.5);
       const loudest = samples.reduce((top, v) => Math.max(top, Math.abs(v)), 0);
       expect(loudest / 32_767).toBeCloseTo(0.7, 2);
       expect([samples[0], samples.at(-1)]).toEqual([0, 0]);

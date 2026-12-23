@@ -67,6 +67,10 @@ for (const [name, [seconds, make]] of Object.entries(sounds)) {
     sampleAt(i / RATE, seconds) * Math.min(1, i / 96, (length - 1 - i) / 480),
   );
   const loudest = values.reduce((top, value) => max(top, abs(value)), 0);
-  const samples = Int16Array.from(values, (v) => round((v / loudest) * PEAK * 32_767));
-  await writeFile(path.join(folder, `${name}.wav`), encodeWav({ channels: 1, samples }));
+  // The same in both channels. Remotion plays a file with one channel 3 dB
+  // quieter in an export than a browser does.
+  const samples = Int16Array.from({ length: length * 2 }, (_, i) =>
+    round(((values[i >> 1] ?? 0) / loudest) * PEAK * 32_767),
+  );
+  await writeFile(path.join(folder, `${name}.wav`), encodeWav({ channels: 2, samples }));
 }
