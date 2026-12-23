@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 0.2.
+- Current implementation ticket is 0.3.
 
 ## How to run a ticket
 
@@ -16,7 +16,11 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Pins: Node >=22.19 <23 (Wrangler's minimum), pnpm 10.34.10, TypeScript 6.0.3 (7.x drops the compiler API that Next's build check uses), Remotion 4.0.551 through the pnpm catalog.
   - Convention: package tests live in packages/*/tests per SPEC.md §3. `vitest run tests/x.test.ts` matches them from the root. `*.live.test.*` files run only when named in the command.
   - Schema/env changes: none.
-- [ ] **0.2 Local environment.** Create .env.example, apps/web/{open-next.config.ts,wrangler.jsonc}, W/lib/env.ts, M/env.mjs, scripts/doctor.mjs, docs/local.md. Validate per-process settings at startup. Document test Neon, R2 and vendor credential provisioning, local CA, Node, pnpm, FFmpeg and WSL prerequisites. DoD — `node scripts/doctor.mjs` reports versions, writable temp path and missing settings without printing secrets.
+- [x] **0.2 Local environment.** Create .env.example, apps/web/{open-next.config.ts,wrangler.jsonc}, W/lib/env.ts, M/env.mjs, scripts/doctor.mjs, docs/local.md. Validate per-process settings at startup. Document test Neon, R2 and vendor credential provisioning, local CA, Node, pnpm, FFmpeg and WSL prerequisites. DoD — `node scripts/doctor.mjs` reports versions, writable temp path and missing settings without printing secrets.
+  - Files: all files named above, plus apps/web/src/instrumentation.ts (runs web validation at startup), apps/web/next.config.ts (loads root .env.local, fixes the workspace root), tests/env.test.ts, package.json, apps/web/package.json, pnpm-lock.yaml. Removed the worker placeholder src/index.mjs.
+  - Env added: APP_ORIGIN (web, required), FFMPEG_PATH and FFPROBE_PATH (worker, optional). docs/local.md fixes the names of later settings.
+  - Per the CLAUDE.md override, no local CA is documented and HTTPS is required for APP_ORIGIN only in production.
+  - Manual check: run `node scripts/doctor.mjs` in PowerShell. Its Windows pnpm and WSL lookups were not run on Windows.
 - [ ] **0.3 Source contracts.** Create E/{schema,index}.ts. Define strict EDL, analysis, transcript and operation schemas including manual cuts and timing provenance. DoD — `pnpm exec vitest run tests/schema.test.ts` rejects extra keys, bad bounds, duplicate IDs and guessed timestamps, preserves omitted style fields.
 - [ ] **0.4 Timestamp repair.** Create E/normalize.ts. DoD — `pnpm exec vitest run tests/normalize.test.ts` covers overlapping measured words, one-sided nulls, odd gaps, leading/trailing runs, all-null failure, empty input and null confidence.
 - [ ] **0.5 Frame schedule.** Create E/timeline.ts. DoD — `pnpm exec vitest run tests/timeline.test.ts` checks start, exclusive end, EOF, removed time, subframe gaps, reverse lookup and 100 joins against explicit source frame IDs.

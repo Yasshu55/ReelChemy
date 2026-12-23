@@ -6,9 +6,11 @@
   "scripts": {
     "dev": "next dev --hostname localhost --port 3000",
     "build": "next build",
+    "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@opennextjs/cloudflare": "1.21.2",
     "@reelchemy/edl": "workspace:*",
     "@reelchemy/remotion": "workspace:*",
     "@remotion/player": "catalog:",
@@ -23,6 +25,7 @@
     "@types/react": "catalog:",
     "@types/react-dom": "19.3.0",
     "tailwindcss": "4.3.5",
-    "typescript": "catalog:"
+    "typescript": "catalog:",
+    "wrangler": "4.177.0"
   }
 }
