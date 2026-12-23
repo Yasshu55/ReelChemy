@@ -58,3 +58,27 @@ export function readFrameNumber(png, width) {
   }
   return number;
 }
+
+/**
+ * Reads the number of every frame of an exported video.
+ *
+ * @param {string} file
+ * @returns {number[]}
+ */
+export function readFrameNumbers(file) {
+  const width = BITS * BAR;
+  const gray = execFileSync(
+    mediaTools.FFMPEG_PATH,
+    // The same strip as the preview tests read, above captions, below titles.
+    ["-v", "error", "-i", file, "-vf", `crop=iw:4:0:ih*0.32,scale=${width}:1`, "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "gray", "-"],
+    { windowsHide: true, maxBuffer: 50_000_000 },
+  );
+  return Array.from({ length: gray.length / width }, (_, frame) => {
+    let number = 0;
+    for (let bit = 0; bit < BITS; bit += 1) {
+      const at = frame * width + Math.floor((bit + 0.5) * BAR);
+      if ((gray[at] ?? 0) > 120) number |= 1 << bit;
+    }
+    return number;
+  });
+}

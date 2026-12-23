@@ -25,7 +25,7 @@ export class ProcessError extends Error {
 // parse untrusted files, so they get only what a program needs to start.
 const PASSED_ON = ["PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR", "HOME", "LANG"];
 
-function childEnvironment() {
+export function childEnvironment() {
   return Object.fromEntries(
     Object.entries(process.env).filter(([name]) =>
       PASSED_ON.includes(name.toUpperCase()),

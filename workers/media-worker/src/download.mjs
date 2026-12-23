@@ -41,31 +41,33 @@ function codeFor(status) {
 }
 
 /**
- * @param {Source} source
- * @param {string} destination a new file. The caller deletes its folder.
- * @param {{ allowedPrefix: string, signal: AbortSignal }} options
- * @returns {Promise<void>}
+ * Compares the parsed address, so user info or ".." cannot disguise the host.
+ *
+ * @param {string} address
+ * @param {string} allowedPrefix
  */
-export async function downloadSource(source, destination, options) {
-  const { allowedPrefix, signal } = options;
-  const { etag, bytes } = source;
-  // Compare the parsed address, so user info or ".." cannot disguise the host.
-  const url = URL.canParse(source.url) ? new URL(source.url) : null;
+function checkUrl(address, allowedPrefix) {
+  const url = URL.canParse(address) ? new URL(address) : null;
   if (!url?.href.startsWith(allowedPrefix)) {
     throw new DownloadError("url_not_allowed");
   }
-  if (
-    !/^"[\w-]+"$/.test(etag) ||
-    !Number.isInteger(bytes) ||
-    bytes < 1 ||
-    bytes > MAX_SOURCE_BYTES
-  ) {
-    throw new DownloadError("invalid_source");
-  }
+  return url;
+}
 
+/**
+ * @param {URL} url
+ * @param {string} destination a new file. The caller deletes its folder.
+ * @param {object} options
+ * @param {Record<string, string>} options.headers
+ * @param {number} options.maxBytes
+ * @param {(headers: Headers) => DownloadErrorCode | null} options.check
+ * @param {AbortSignal} options.signal
+ * @returns {Promise<number>} the size
+ */
+async function save(url, destination, { headers, maxBytes, check, signal }) {
   try {
     const response = await fetch(url, {
-      headers: { "if-match": etag, "accept-encoding": "identity" },
+      headers: { ...headers, "accept-encoding": "identity" },
       redirect: "manual",
       signal,
     });
@@ -73,18 +75,17 @@ export async function downloadSource(source, destination, options) {
       await response.body?.cancel();
       throw new DownloadError(codeFor(response.status));
     }
-    const length = response.headers.get("content-length");
-    const sameVersion = response.headers.get("etag") === etag;
-    if (!sameVersion || (length !== null && Number(length) !== bytes)) {
+    const problem = check(response.headers);
+    if (problem) {
       await response.body.cancel();
-      throw new DownloadError(sameVersion ? "size_mismatch" : "source_changed");
+      throw new DownloadError(problem);
     }
 
     let received = 0;
     const count = new Transform({
       transform(chunk, _encoding, done) {
         received += chunk.length;
-        if (received > bytes) done(new DownloadError("size_mismatch"));
+        if (received > maxBytes) done(new DownloadError("size_mismatch"));
         else done(null, chunk);
       },
     });
@@ -96,11 +97,66 @@ export async function downloadSource(source, destination, options) {
       createWriteStream(destination, { flags: "wx" }),
       { signal },
     );
-    if (received !== bytes) throw new DownloadError("size_mismatch");
+    return received;
   } catch (error) {
     if (signal.aborted) throw new DownloadError("aborted");
     if (error instanceof DownloadError) throw error;
     // The original message can contain the signed URL.
     throw new DownloadError("download_failed");
   }
+}
+
+/**
+ * @param {Source} source
+ * @param {string} destination a new file. The caller deletes its folder.
+ * @param {{ allowedPrefix: string, signal: AbortSignal }} options
+ * @returns {Promise<void>}
+ */
+export async function downloadSource(source, destination, options) {
+  const { allowedPrefix, signal } = options;
+  const { etag, bytes } = source;
+  const url = checkUrl(source.url, allowedPrefix);
+  if (
+    !/^"[\w-]+"$/.test(etag) ||
+    !Number.isInteger(bytes) ||
+    bytes < 1 ||
+    bytes > MAX_SOURCE_BYTES
+  ) {
+    throw new DownloadError("invalid_source");
+  }
+  const received = await save(url, destination, {
+    headers: { "if-match": etag },
+    maxBytes: bytes,
+    check: (headers) => {
+      if (headers.get("etag") !== etag) return "source_changed";
+      const length = headers.get("content-length");
+      return length !== null && Number(length) !== bytes ? "size_mismatch" : null;
+    },
+    signal,
+  });
+  if (received !== bytes) throw new DownloadError("size_mismatch");
+}
+
+/**
+ * Downloads one of our own files. Those are written once, so any copy is the
+ * right one, but it must be complete.
+ *
+ * @param {string} address signed GET
+ * @param {string} destination a new file. The caller deletes its folder.
+ * @param {{ allowedPrefix: string, maxBytes: number, signal: AbortSignal }} options
+ * @returns {Promise<void>}
+ */
+export async function downloadStored(address, destination, options) {
+  const { allowedPrefix, maxBytes, signal } = options;
+  let expected = -1;
+  const received = await save(checkUrl(address, allowedPrefix), destination, {
+    headers: {},
+    maxBytes,
+    check: (headers) => {
+      expected = Number(headers.get("content-length") ?? -1);
+      return expected > maxBytes ? "size_mismatch" : null;
+    },
+    signal,
+  });
+  if (expected >= 0 && received !== expected) throw new DownloadError("size_mismatch");
 }

@@ -62,6 +62,15 @@ export function verifySignature(key, { method, path, body, header }) {
     : null;
 }
 
+export class CallbackError extends Error {
+  /** @param {number} status zero without an answer. 409 means the job is over */
+  constructor(status) {
+    super(`callback failed with status ${status}`);
+    this.name = "CallbackError";
+    this.status = status;
+  }
+}
+
 /**
  * Reports an event for a job. The web app accepts duplicates, so this retries
  * network and server errors, signing again each time.
@@ -100,7 +109,7 @@ export async function sendCallback(env, job, event, options = {}) {
     const delay = delays[attempt];
     const retryable = status === 0 || status === 429 || status >= 500;
     if (!retryable || delay === undefined) {
-      throw new Error(`callback failed with status ${status}`);
+      throw new CallbackError(status);
     }
     await sleep(delay);
   }

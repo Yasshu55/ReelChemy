@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { parseWorkerEnv } from "./env.mjs";
 import { createIngestHandler } from "./ingest.mjs";
+import { createRenderHandler } from "./render.mjs";
 import {
   MAX_CLOCK_SKEW_SECONDS,
   sendCallback,
@@ -167,8 +168,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const envFile = path.resolve(import.meta.dirname, "../../../.env.local");
   if (existsSync(envFile)) process.loadEnvFile(envFile);
   const env = parseWorkerEnv(process.env);
-  // Ticket 4.1 adds the render handler.
-  const handlers = { ingest: createIngestHandler(env) };
+  const handlers = {
+    ingest: createIngestHandler(env),
+    render: createRenderHandler(env),
+  };
   const server = createWorkerServer({ env, handlers });
   server.on("error", (error) => {
     console.error(`Worker could not start: ${error.message}`);

@@ -5,12 +5,13 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { analyzeAudio } from "./analysis.mjs";
-import { DownloadError, downloadSource, rawStoragePrefix } from "./download.mjs";
+import { downloadSource, rawStoragePrefix } from "./download.mjs";
+import { errorCode, JobError } from "./job.mjs";
 import { createMaster } from "./master.mjs";
-import { MediaError, probeMedia } from "./probe.mjs";
-import { ProcessError, withJobDirectory } from "./process.mjs";
-import { SttError, transcribe } from "./stt/index.mjs";
-import { UploadError, uploadOnce } from "./upload.mjs";
+import { probeMedia } from "./probe.mjs";
+import { withJobDirectory } from "./process.mjs";
+import { transcribe } from "./stt/index.mjs";
+import { uploadOnce } from "./upload.mjs";
 
 /** What the web app sends, besides the fields local-server.mjs checks. */
 const InputSchema = z.object({
@@ -58,44 +59,6 @@ export function outputKeys(projectId, jobId) {
   return { playbackKey: `${folder}/master.mp4`, audioKey: `${folder}/audio.wav` };
 }
 
-class IngestError extends Error {
-  /** @param {string} code */
-  constructor(code) {
-    super(`ingest ${code}`);
-    this.name = "IngestError";
-    this.code = code;
-  }
-}
-
-/** @type {[new (code: never) => Error & { code: string }, string][]} */
-const ERROR_PREFIXES = [
-  [MediaError, "media"],
-  [DownloadError, "download"],
-  [ProcessError, "process"],
-  [UploadError, "upload"],
-  [SttError, "stt"],
-  [IngestError, "ingest"],
-];
-
-/**
- * A short code that is safe to store and show. Original messages can hold
- * signed URLs.
- *
- * @param {unknown} error
- * @param {AbortSignal} signal
- */
-function errorCode(error, signal) {
-  if (signal.aborted) {
-    const { reason } = signal;
-    const late = reason instanceof Error && reason.message === "deadline";
-    return late ? "ingest_deadline" : "ingest_stopped";
-  }
-  for (const [Type, prefix] of ERROR_PREFIXES) {
-    if (error instanceof Type) return `${prefix}_${error.code}`;
-  }
-  return "ingest_unexpected";
-}
-
 /**
  * @param {import("./env.mjs").WorkerEnv} env
  * @param {import("./local-server.mjs").Job} job
@@ -104,11 +67,11 @@ function errorCode(error, signal) {
  */
 async function ingest(env, job, { signal, send }) {
   const input = InputSchema.safeParse(job).data;
-  if (!input) throw new IngestError("invalid_job");
+  if (!input) throw new JobError("ingest", "invalid_job");
   const { jobId, projectId, source, outputs, stt } = input;
   // A job may read only its own project's upload.
   if (!new URL(source.url).pathname.includes(`/${projectId}.`)) {
-    throw new IngestError("invalid_job");
+    throw new JobError("ingest", "invalid_job");
   }
   const { playbackKey, audioKey } = outputKeys(projectId, jobId);
 
@@ -149,7 +112,7 @@ async function ingest(env, job, { signal, send }) {
         /** @type {IngestEvent} */
         const event = { type: "batch", batchId };
         return send(event).catch(() => {
-          throw new IngestError("callback_failed");
+          throw new JobError("ingest", "callback_failed");
         });
       },
     });
@@ -182,14 +145,14 @@ export function createIngestHandler(env) {
       /** @type {IngestEvent} */
       const event = { type: "succeeded", latencyMs: latencyMs(), ...result };
       await context.send(event).catch(() => {
-        throw new IngestError("callback_failed");
+        throw new JobError("ingest", "callback_failed");
       });
     } catch (error) {
       /** @type {IngestEvent} */
       const event = {
         type: "failed",
         latencyMs: latencyMs(),
-        errorCode: errorCode(error, context.signal),
+        errorCode: errorCode("ingest", error, context.signal),
       };
       await context.send(event);
       throw error;

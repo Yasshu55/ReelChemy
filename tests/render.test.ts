@@ -1,0 +1,261 @@
+// Exports real videos through the real worker server, Remotion and FFmpeg.
+// Storage and the web app are stand-ins, so nothing leaves this machine.
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import type { AddressInfo } from "node:net";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+  applyPatch,
+  buildSchedule,
+  compileInitialEdl,
+  type EdlV1,
+  mapOutputFrameToSourceFrame,
+} from "../packages/edl/src/index.ts";
+import { fakeEnv } from "../apps/web/tests/fixtures.ts";
+import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
+import { parseWorkerEnv } from "../workers/media-worker/src/env.mjs";
+import { createWorkerServer } from "../workers/media-worker/src/local-server.mjs";
+import { runProcess } from "../workers/media-worker/src/process.mjs";
+import { createRenderHandler, exportKey } from "../workers/media-worker/src/render.mjs";
+import { verifySignature } from "../workers/media-worker/src/transport.mjs";
+import { mediaTools } from "./fixtures/media.mjs";
+import { makeNumberedMedia, readFrameNumbers } from "./fixtures/numbered.mjs";
+import { findRenderBrowser, makeBundle } from "./fixtures/render-browser.mjs";
+
+vi.setConfig({ testTimeout: 120_000 });
+
+const web = fakeEnv();
+const env = parseWorkerEnv({
+  NODE_ENV: "test",
+  ...mediaTools,
+  ...findRenderBrowser(),
+  APP_ORIGIN: web.APP_ORIGIN,
+  R2_ACCOUNT_ID: web.R2_ACCOUNT_ID,
+  R2_BUCKET: web.R2_BUCKET,
+  WORKER_DISPATCH_KEY: web.WORKER_DISPATCH_KEY,
+  WORKER_CALLBACK_KEY: web.WORKER_CALLBACK_KEY,
+});
+const STORE = `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET}/`;
+const CALLBACK = `${env.APP_ORIGIN}/api/webhooks/worker/render`;
+const SECRET = "X-Amz-Signature=must-not-leak";
+const realFetch = fetch;
+
+type Event = { type: string; progressPct?: number; errorCode?: string } & Record<string, unknown>;
+
+let home = "";
+let scratch = "";
+let media: Awaited<ReturnType<typeof makeNumberedMedia>>;
+let long: EdlV1;
+let short: EdlV1;
+beforeAll(async () => {
+  home = await mkdtemp(path.join(os.tmpdir(), "reelchemy-render-test-"));
+  [media] = await Promise.all([makeNumberedMedia(4), makeBundle()]);
+  const analysis = { sourceDurationMs: media.durationMs, silences: [{ startMs: 1_000, endMs: 2_100 }] };
+  const words = [200, 2_300, 3_000].map((startMs, i) => ({
+    id: `w_000${i + 1}`,
+    text: ["PRIVATE", "नमस्ते", "end"][i]!,
+    startMs,
+    endMs: startMs + 400,
+    confidence: 0.9,
+    isFiller: false,
+    timing: "measured" as const,
+  }));
+  long = compileInitialEdl(words, analysis);
+  const patched = applyPatch(
+    long,
+    {
+      summary: "x",
+      operations: [
+        { op: "add_overlay", overlay: { text: "Title", anchorWordId: "w_0001", durationMs: 800, position: "top", scale: 1 } },
+        { op: "add_sfx", sfx: { type: "pop", anchorWordId: "w_0002", volume: 1 } },
+      ],
+    },
+    analysis,
+    "request",
+  );
+  if (!patched.ok) throw new Error(patched.error.message);
+  long = patched.edl;
+  short = { ...long, keepSegments: [{ id: "seg_a", startMs: 0, endMs: 500 }] };
+}, 180_000);
+afterAll(() => rm(home, { recursive: true, force: true, maxRetries: 5 }));
+
+let events: Event[] = [];
+let stored: Map<string, Buffer>;
+let onCallback: (event: Event) => number;
+let onStore: () => number;
+let onRead: () => number;
+let cleanups: (() => void)[] = [];
+beforeEach(async () => {
+  scratch = await mkdtemp(path.join(home, "scratch-"));
+  for (const name of ["TEMP", "TMP", "TMPDIR"]) vi.stubEnv(name, scratch);
+  events = [];
+  stored = new Map();
+  onCallback = () => 204;
+  onStore = () => 200;
+  onRead = () => 200;
+  vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    if (url.startsWith("http://127.0.0.1:")) return realFetch(url, init);
+    if (url === CALLBACK) {
+      const body = Buffer.from(init?.body as Uint8Array<ArrayBuffer>);
+      const headers = new Headers(init?.headers);
+      const signed = { method: "POST", path: new URL(CALLBACK).pathname, body, header: (name: string) => headers.get(name) };
+      expect(verifySignature(env.WORKER_CALLBACK_KEY, signed)).not.toBeNull();
+      expect(body.toString()).not.toMatch(/must-not-leak|PRIVATE/);
+      const event = JSON.parse(body.toString()) as Event;
+      // Temporary files are gone before the web app hears of an ending.
+      if (event.type !== "progress") expect(await readdir(scratch)).toEqual([]);
+      events.push(event);
+      return new Response(null, { status: onCallback(event) });
+    }
+    if (!url.startsWith(`${STORE}derived/`)) throw new Error(`unexpected request: ${url}`);
+    if (init?.method === "PUT") {
+      const status = onStore();
+      expect(new Headers(init.headers).get("if-none-match")).toBe("*");
+      if (status === 200) stored.set(url.split("?")[0]!.slice(STORE.length), Buffer.from(await (init.body as Blob).arrayBuffer()));
+      return new Response(null, { status });
+    }
+    const status = onRead();
+    return new Response(status === 200 ? new Uint8Array(url.includes("master.mp4") ? media.master : media.audio) : null, { status });
+  });
+});
+afterEach(() => {
+  for (const cleanup of cleanups) cleanup();
+  cleanups = [];
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+
+function makeJob(edl: EdlV1, changes: Record<string, unknown> = {}) {
+  const [jobId, projectId, ingestId] = [randomUUID(), randomUUID(), randomUUID()];
+  const folder = `${STORE}derived/${projectId}/${ingestId}`;
+  return {
+    jobId,
+    kind: "render",
+    projectId,
+    callbackUrl: CALLBACK,
+    deadline: new Date(Date.now() + 100_000).toISOString(),
+    edl,
+    media: { masterUrl: `${folder}/master.mp4?${SECRET}`, audioUrl: `${folder}/audio.wav?${SECRET}` },
+    outputUrl: `${STORE}${exportKey(projectId, jobId)}?${SECRET}`,
+    ...changes,
+  };
+}
+
+/** Sends the job as the web app would, and waits until the worker is done. */
+async function run(...jobs: ReturnType<typeof makeJob>[]) {
+  const logs: string[] = [];
+  const server = createWorkerServer({ env, handlers: { render: createRenderHandler(env) }, log: (line) => logs.push(line) });
+  cleanups.push(() => server.close());
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  for (const job of jobs) {
+    const body = Buffer.from(JSON.stringify(job));
+    const response = await fetch(`http://127.0.0.1:${port}/jobs/render`, {
+      method: "POST",
+      headers: signedHeaders(env.WORKER_DISPATCH_KEY, { method: "POST", path: "/jobs/render", jobId: job.jobId, body }),
+      body,
+    });
+    expect(response.status).toBe(202);
+  }
+  await vi.waitFor(() => expect(logs).toHaveLength(jobs.length), { timeout: 100_000, interval: 50 });
+  expect(await readdir(scratch)).toEqual([]);
+  expect(logs.join()).not.toMatch(/must-not-leak|PRIVATE/);
+  return logs;
+}
+const endings = () => events.filter(({ type }) => type !== "progress");
+
+it("exports the frozen edit, frame by frame", async () => {
+  const job = makeJob(long);
+  await run(job);
+  const schedule = buildSchedule(long.keepSegments);
+  const key = exportKey(job.projectId, job.jobId);
+  const file = stored.get(key)!;
+  expect(endings()).toEqual([
+    {
+      type: "succeeded",
+      jobId: job.jobId,
+      latencyMs: expect.any(Number) as number,
+      outputKey: key,
+      bytes: file.length,
+      frames: schedule.durationInFrames,
+    },
+  ]);
+  const progress = events.filter(({ type }) => type === "progress").map(({ progressPct }) => progressPct!);
+  expect(progress.length).toBeGreaterThan(2);
+  expect(progress).toEqual([...new Set(progress)].sort((a, b) => a - b));
+  expect(progress.at(-1)).toBeLessThan(100);
+
+  const output = path.join(home, "export.mp4");
+  await writeFile(output, file);
+  const probe = JSON.parse(
+    await runProcess(env.FFPROBE_PATH, ["-v", "error", "-count_frames", "-show_streams", "-of", "json", output], { timeoutMs: 30_000 }),
+  ) as { streams: Record<string, unknown>[] };
+  expect(probe.streams).toMatchObject([
+    {
+      codec_name: "h264",
+      width: 1080,
+      height: 1920,
+      pix_fmt: "yuv420p",
+      r_frame_rate: "30/1",
+      avg_frame_rate: "30/1",
+      color_space: "bt709",
+      nb_read_frames: String(schedule.durationInFrames),
+    },
+    { codec_name: "aac", sample_rate: "48000", channels: 2 },
+  ]);
+  const seconds = schedule.durationInFrames / 30;
+  expect(Math.abs(Number(probe.streams[1]!.duration) - seconds)).toBeLessThan(0.05);
+  // Starts playing before the whole file has arrived.
+  expect(file.indexOf("moov")).toBeLessThan(file.indexOf("mdat"));
+
+  // The cut is exactly where the preview has it.
+  expect(readFrameNumbers(output)).toEqual(
+    Array.from({ length: schedule.durationInFrames }, (_, frame) => mapOutputFrameToSourceFrame(schedule, frame)),
+  );
+});
+
+it("reports a file that could not be stored, and renders the next one", async () => {
+  let puts = 0;
+  onStore = () => (++puts === 1 ? 403 : 200);
+  const [first, second] = [makeJob(short), makeJob(short)];
+  await run(first, second);
+  expect(endings()).toMatchObject([
+    { type: "failed", jobId: first.jobId, errorCode: "upload_url_expired" },
+    { type: "succeeded", jobId: second.jobId, frames: 15 },
+  ]);
+  expect([...stored.keys()]).toEqual([exportKey(second.projectId, second.jobId)]);
+});
+
+it.each<[string, () => Record<string, unknown>, string]>([
+  ["another project's files", () => ({ media: makeJob(short).media }), "download_url_not_allowed"],
+  ["another place to store", () => ({ outputUrl: makeJob(short).outputUrl }), "upload_url_not_allowed"],
+  ["a broken edit", () => ({ edl: { ...short, keepSegments: [] } }), "render_invalid_job"],
+])("refuses %s", async (_name, changes, errorCode) => {
+  await run(makeJob(short, changes()));
+  expect(endings()).toMatchObject([{ type: "failed", errorCode }]);
+  expect(stored.size).toBe(0);
+});
+
+it("says when the files are gone", async () => {
+  onRead = () => 404;
+  await run(makeJob(short));
+  expect(endings()).toMatchObject([{ errorCode: "download_source_missing" }]);
+});
+
+it("stops at the deadline and leaves nothing behind", async () => {
+  await run(makeJob(long, { deadline: new Date(Date.now() + 4_000).toISOString() }));
+  expect(endings()).toMatchObject([{ type: "failed", errorCode: "render_deadline" }]);
+  expect(stored.size).toBe(0);
+});
+
+it("stops quietly when the web app has closed the attempt", async () => {
+  onCallback = ({ progressPct = 0 }) => (progressPct > 1 ? 409 : 204);
+  await run(makeJob(long));
+  expect(endings()).toEqual([]);
+  expect(stored.size).toBe(0);
+});

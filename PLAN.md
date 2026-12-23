@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 4.1. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- Current implementation ticket is 4.2. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -289,7 +289,15 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
 
 ## Layer 4 · Frozen export
 
-- [ ] **4.1 Local renderer.** Create M/render.mjs and workers/media-worker/scripts/bundle.mjs. Edit M/local-server.mjs and workers/media-worker/package.json. DoD — `pnpm exec vitest run tests/render.test.ts` uses prebundled composition and frozen inputs, probes 1080×1920 H.264/AAC at 30 fps, checks exact frame count, upload failure and cleanup.
+- [x] **4.1 Local renderer.** Create M/render.mjs and workers/media-worker/scripts/bundle.mjs. Edit M/local-server.mjs and workers/media-worker/package.json. DoD — `pnpm exec vitest run tests/render.test.ts` uses prebundled composition and frozen inputs, probes 1080×1920 H.264/AAC at 30 fps, checks exact frame count, upload failure and cleanup.
+  - Status: the DoD tests pass on Windows. Every frame of an exported numbered clip with a cut shows the frame that the schedule names. Not yet tried from the app.
+  - Files: those named above, plus M/{draw,job}.mjs, M/{ingest,download,transport,process,env}.mjs, scripts/dev.mjs, tests/render.test.ts, tests/fixtures/{numbered,render-browser}.mjs, .env.example, docs/local.md, pnpm-workspace.yaml, pnpm-lock.yaml.
+  - Job input besides jobId, kind, callbackUrl and deadline: {projectId, edl, media: {masterUrl, audioUrl}, outputUrl}. All three URLs must be under derived/<projectId>/, and outputUrl must sign exportKey(projectId, jobId) = derived/<projectId>/<jobId>/export.mp4 with If-None-Match: *.
+  - Events: {type: "progress", progressPct} (1 to 97, rising, at most one a second), then one {type: "succeeded", latencyMs, outputKey, bytes, frames} or {type: "failed", latencyMs, errorCode}. Answer 409 to progress of a closed attempt: the render then stops without a final event.
+  - One export at a time. Others wait, and their deadline keeps running.
+  - Drawing runs in a process of its own (draw.mjs). It sees no secrets, and a stopped render leaves no files or browser behind. Remotion alone left its temporary folder.
+  - @remotion/bundler is only a development dependency. The container needs the built folder workers/media-worker/build/composition, not the bundler.
+  - Tests use Playwright's headless shell. Env added: RENDER_BROWSER_PATH (worker, optional). Schema changes: none.
 - [ ] **4.2 Render lifecycle.** Create W/db/{renders.ts,migrations/0004_render.sql}, A/projects/[id]/render/{route.ts,[jobId]/route.ts} and A/webhooks/worker/render/route.ts. Edit W/lib/worker.ts. DoD — `pnpm exec vitest run tests/render-db.live.test.ts` checks ownership, frozen revision, idempotent dispatch, monotone progress, timeout, single terminal run and signed attachment only after completion.
 - [ ] **4.3 Export UI.** Create W/app/editor/[id]/Export.tsx and edit Studio.tsx. DoD — `pnpm exec playwright test tests/export.spec.ts` edits during export, verifies unchanged downloaded revision, stops polling at terminal status and refreshes expired links.
 - [ ] **4.4 Local parity gate.** Create tests/fixtures/markers.mjs and tests/parity-report.md. DoD — `pnpm exec playwright test tests/parity.spec.ts` compares burnt-in frame IDs and caption/SFX onsets around every cut, checks decoded AAC against PCM reference and records cold seeks. Listen on headphones in Player and downloaded MP4. Record any clicks, syllable loss or drift before proceeding.

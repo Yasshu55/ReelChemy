@@ -6,6 +6,7 @@ packages:
 # Exact versions shared by more than one package. Every Remotion package must
 # match, so the browser preview and the worker export run the same code.
 catalog:
+  "@remotion/bundler": 4.0.551
   "@remotion/player": 4.0.551
   "@remotion/renderer": 4.0.551
   "@types/node": 22.20.8

@@ -16,6 +16,8 @@ export const WorkerEnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("production"),
   FFMPEG_PATH: z.string().default("ffmpeg"),
   FFPROBE_PATH: z.string().default("ffprobe"),
+  // Chrome Headless Shell for exports. Unset, Remotion downloads its own once.
+  RENDER_BROWSER_PATH: z.string().optional(),
   // Optional, so one speech provider is enough. Each project names its own, and
   // a job fails with a clear code if that provider has no key.
   DEEPGRAM_API_KEY: z

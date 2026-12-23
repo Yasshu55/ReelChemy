@@ -49,6 +49,17 @@ const commands = [
     : []),
 ];
 
+// Prepares exports. The first time takes about half a minute, and the app can
+// be used meanwhile. Afterwards it only runs again if the composition changed.
+const bundle = spawn(
+  process.execPath,
+  [path.join(root, "workers", "media-worker", "scripts", "bundle.mjs")],
+  { cwd: root, env, shell: false, stdio: "inherit" },
+);
+bundle.on("exit", (code) => {
+  if (code && !stopping) console.error("Exports will not work until this is fixed.");
+});
+
 let stopping = false;
 const children = commands.map(({ name, cwd, args }) => {
   const child = spawn(process.execPath, args, {
@@ -70,7 +81,7 @@ function stop(code) {
   if (stopping) return;
   stopping = true;
   process.exitCode = code;
-  for (const child of children) {
+  for (const child of [bundle, ...children]) {
     if (child.pid === undefined || child.exitCode !== null) continue;
     if (process.platform !== "win32") {
       child.kill("SIGTERM");
