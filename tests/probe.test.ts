@@ -87,6 +87,16 @@ describe("media checks", { timeout: 60_000 }, () => {
     expect((await probe(unknown)).durationMs).toBe(2_000);
   });
 
+  it("measures sound that goes on after the picture", async () => {
+    const clip = (seconds: number, audioSeconds: number) =>
+      makeClip(folder, `sound-${audioSeconds}.webm`, { seconds, audioSeconds });
+    const three = await probe(await clip(1, 3));
+    expect(Math.abs(three.durationMs - 3_000)).toBeLessThan(25);
+    const hidden = await clip(1, 61);
+    await declareWebmDuration(hidden, 1);
+    await expect(probe(hidden)).rejects.toMatchObject({ code: "too_long" });
+  });
+
   it("requires both a picture and sound", async () => {
     const silent = await makeClip(folder, "no-audio.mp4", { audio: false });
     await expect(probe(silent)).rejects.toMatchObject({ code: "no_audio" });

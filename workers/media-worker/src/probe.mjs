@@ -147,9 +147,10 @@ export async function probeMedia(env, file, { signal, run = runProcess }) {
       ...["-max_pixels", String(MAX_PIXELS), "-i", `file:${file}`],
       ...["-map", `0:${video.index}`, "-map", `0:${audio.index}`],
       // Tiny pictures keep the checksums cheap. Every frame is still decoded.
-      ...["-vf", "scale=16:16", "-fps_mode", "passthrough"],
-      // One second and one frame over the limits is enough to see them passed.
-      ...["-t", String(HARD_LIMIT_SECONDS + 1), "-frames:v", String(MAX_FRAMES + 1)],
+      // One frame and one second over the limits is enough to see them passed.
+      // Do not use -frames:v here. It also ends the sound with the picture.
+      ...["-vf", `trim=end_frame=${MAX_FRAMES + 1},scale=16:16`],
+      ...["-fps_mode", "passthrough", "-t", String(HARD_LIMIT_SECONDS + 1)],
       ...["-max_error_rate", "0.05", "-f", "framecrc", "-"],
     ],
     { signal, timeoutMs: DECODE_TIMEOUT_MS },

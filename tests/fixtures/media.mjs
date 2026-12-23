@@ -25,6 +25,7 @@ export function ffmpeg(args) {
  * @property {number} [seconds]
  * @property {string} [size]
  * @property {number} [fps]
+ * @property {number} [audioSeconds] if the sound has another length
  * @property {boolean} [audio]
  * @property {boolean} [video]
  * @property {string[]} [output] extra output options
@@ -40,11 +41,12 @@ export function ffmpeg(args) {
  */
 export async function makeClip(directory, name, options = {}) {
   const { seconds = 2, size = "90x160", fps = 10, audio = true, video = true, output = [] } = options;
+  const { audioSeconds = seconds } = options;
   const file = path.join(directory, name);
   const webm = name.endsWith(".webm");
   await ffmpeg([
     ...(video ? ["-f", "lavfi", "-i", `testsrc2=size=${size}:rate=${fps}:duration=${seconds}`] : []),
-    ...(audio ? ["-f", "lavfi", "-i", `sine=frequency=440:sample_rate=48000:duration=${seconds}`] : []),
+    ...(audio ? ["-f", "lavfi", "-i", `sine=frequency=440:sample_rate=48000:duration=${audioSeconds}`] : []),
     ...(video
       ? webm
         ? ["-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8"]

@@ -36,17 +36,16 @@ const JobSchema = z.looseObject({
  * @returns {Promise<Buffer | null>} null if the body is too large
  */
 async function readBody(request) {
-  if (Number(request.headers["content-length"] ?? 0) > MAX_BODY_BYTES) {
-    return null;
-  }
   const chunks = [];
   let size = 0;
   for await (const chunk of request) {
     size += chunk.length;
-    if (size > MAX_BODY_BYTES) return null;
-    chunks.push(chunk);
+    // Read an oversized body to its end but drop it. Closing the connection
+    // early would lose the answer. requestTimeout limits how long this takes.
+    if (size > MAX_BODY_BYTES) chunks.length = 0;
+    else chunks.push(chunk);
   }
-  return Buffer.concat(chunks);
+  return size > MAX_BODY_BYTES ? null : Buffer.concat(chunks);
 }
 
 /** @param {Buffer} body */
@@ -150,11 +149,7 @@ export function createWorkerServer({ env, handlers, log = console.log }) {
     handle(request)
       .catch(() => /** @type {[number, string]} */ ([400, "bad_request"]))
       .then(([status, result]) => {
-        response.writeHead(status, {
-          "content-type": "application/json",
-          // Drops the rest of a body that was not read to the end.
-          ...(request.complete ? {} : { connection: "close" }),
-        });
+        response.writeHead(status, { "content-type": "application/json" });
         response.end(JSON.stringify({ result }));
       });
   });

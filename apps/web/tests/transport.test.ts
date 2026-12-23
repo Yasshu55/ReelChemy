@@ -170,7 +170,8 @@ describe("worker", () => {
       { sentBody: "{}" },
       { signedPath: "/jobs/render" },
       { headers: { "x-worker-job": randomUUID() } },
-      { headers: { "x-worker-timestamp": String(Math.floor(Date.now() / 1000) + 1) } },
+      // Recent enough, but not the time that was signed.
+      { headers: { "x-worker-timestamp": String(Math.floor(Date.now() / 1000) + 60) } },
       { headers: { "x-worker-signature": "" } },
       { headers: { "x-worker-signature": "00" } },
       { headers: { "x-worker-signature": "0".repeat(64) } },
