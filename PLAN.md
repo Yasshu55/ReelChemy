@@ -1,7 +1,7 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- Current implementation ticket is 1.4.
+- Current implementation ticket is 1.6. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 
 ## How to run a ticket
 
@@ -81,8 +81,8 @@ Every row requires its command plus **pnpm typecheck** and **pnpm test**. Only c
   - Run live database tests with --no-file-parallelism when naming more than one, because each applies the migrations.
   - Browser code must use sessionClient() for refresh, logout and API calls. A second refresh path would bypass the tab lock and could end sessions.
   - Env changes: none.
-- [ ] **1.4 Google login.** Create W/lib/{google,rate-limit}.ts, A/auth/google/{route.ts,callback/route.ts}, W/app/(auth)/login/page.tsx and W/app/dashboard/page.tsx. Add Google client settings and cookie encryption secret to W/lib/env.ts and .env.example. DoD — `pnpm exec vitest run tests/google.test.ts` rejects reused state, wrong verifier/nonce, invalid issuer/audience, email collisions and anonymous dashboard requests. Manually sign in and out on local HTTPS.
-  - Status: code complete, 22 of 22 DoD tests pass. Tick this row once the user has signed in and out with a real Google account on http://localhost:3000 (CLAUDE.md replaces local HTTPS).
+- [x] **1.4 Google login.** Create W/lib/{google,rate-limit}.ts, A/auth/google/{route.ts,callback/route.ts}, W/app/(auth)/login/page.tsx and W/app/dashboard/page.tsx. Add Google client settings and cookie encryption secret to W/lib/env.ts and .env.example. DoD — `pnpm exec vitest run tests/google.test.ts` rejects reused state, wrong verifier/nonce, invalid issuer/audience, email collisions and anonymous dashboard requests. Manually sign in and out on local HTTPS.
+  - Status: 22 of 22 DoD tests pass, and on 2026-12-23 the user signed in and out with a real Google account on http://localhost:3000 (CLAUDE.md replaces local HTTPS).
   - Files: those named above, plus W/lib/{page-auth,cookies,refresh}.ts, W/app/(auth)/login/ResumeSession.tsx, W/app/dashboard/SignOut.tsx, apps/web/tests/{google.test,access.test,fixtures,sessions}.ts, tests/env.test.ts, scripts/{auth-keys,doctor}.mjs, docs/local.md.
   - Limits per address and ten minutes: 30 login starts, 300 refreshes. For later routes: takeToken(db, bucket, limit). The address comes only from cf-connecting-ip, so any host other than Cloudflare needs its own trusted source.
   - Pages: server pages call getPageUserId() and redirect to /login?resume, which renews the session if the refresh cookie is still valid. The dashboard is a placeholder until 1.6.
