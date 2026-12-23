@@ -4,6 +4,7 @@ import {
   mapOutputFrameToSourceFrame,
   mapOutputFrameToSourceMs,
   mapSourceMsToOutputFrame,
+  placeWord,
   quantizeMs,
   type Schedule,
 } from "../src/index.ts";
@@ -203,5 +204,38 @@ describe("100 joins", () => {
       }
       expect(mapSourceMsToOutputFrame(s, end)).toBeNull();
     }
+  });
+});
+
+describe("placeWord", () => {
+  const word = (startMs: number, endMs: number, deleted = false) => ({
+    startMs,
+    endMs,
+    deleted,
+  });
+
+  it("starts at the frame containing the onset, after earlier cuts", () => {
+    const s = schedule([0, 500], [1_000, 2_000]);
+    expect(placeWord(s, word(210, 400))).toEqual({ rangeIndex: 0, startFrame: 6, endFrame: 12 });
+    expect(placeWord(s, word(1_110, 1_400))).toEqual({ rangeIndex: 1, startFrame: 18, endFrame: 27 });
+  });
+
+  it("starts where a partly removed word begins to be heard", () => {
+    const s = schedule([0, 500], [1_000, 2_000]);
+    expect(placeWord(s, word(900, 1_100))).toEqual({ rangeIndex: 1, startFrame: 15, endFrame: 18 });
+    expect(placeWord(s, word(400, 1_100))).toEqual({ rangeIndex: 0, startFrame: 12, endFrame: 15 });
+  });
+
+  it("hides deleted and fully removed words", () => {
+    const s = schedule([0, 500], [701, 730], [1_000, 2_000]);
+    expect(placeWord(s, word(100, 200, true))).toBeNull();
+    expect(placeWord(s, word(600, 700))).toBeNull();
+    expect(placeWord(s, word(500, 1_000))).toBeNull(); // the short keep holds no frame
+    expect(placeWord(s, word(2_000, 2_100))).toBeNull();
+  });
+
+  it("gives a word shorter than a frame one frame", () => {
+    const s = schedule([0, 1_000]);
+    expect(placeWord(s, word(110, 120))).toEqual({ rangeIndex: 0, startFrame: 3, endFrame: 4 });
   });
 });

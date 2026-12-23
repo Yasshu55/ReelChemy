@@ -1,4 +1,4 @@
-import type { KeepSegment } from "./schema.ts";
+import type { KeepSegment, WordToken } from "./schema.ts";
 
 /*
  * The one edit schedule (SPEC.md §7.3). Player, export, captions and cues all
@@ -110,6 +110,37 @@ export function mapOutputFrameToSourceMs(
       if (frameStartMs >= keep.startMs && frameStartMs < keep.endMs) {
         return Math.min(Math.ceil(frameStartMs), keep.endMs - 1);
       }
+    }
+  }
+  return null;
+}
+
+/** Where a word is heard in the output. `endFrame` is exclusive. */
+export interface WordPlacement {
+  /** The range it starts in. Words in different ranges have a cut between. */
+  rangeIndex: number;
+  startFrame: number;
+  endFrame: number;
+}
+
+/**
+ * Places a word at the frame that contains its onset, or at the first part of
+ * it that survives. Null if it is deleted or no frame of it is left.
+ */
+export function placeWord(
+  schedule: Schedule,
+  word: Pick<WordToken, "startMs" | "endMs" | "deleted">,
+): WordPlacement | null {
+  if (word.deleted) return null;
+  for (const [rangeIndex, range] of schedule.ranges.entries()) {
+    for (const keep of range.keeps) {
+      const startMs = Math.max(word.startMs, keep.startMs);
+      const endMs = Math.min(word.endMs, keep.endMs);
+      if (startMs >= endMs) continue;
+      const startFrame = mapSourceMsToOutputFrame(schedule, startMs);
+      if (startFrame === null) continue;
+      const end = range.outputStartFrame + quantizeMs(endMs) - range.sourceStartFrame;
+      return { rangeIndex, startFrame, endFrame: Math.max(end, startFrame + 1) };
     }
   }
   return null;

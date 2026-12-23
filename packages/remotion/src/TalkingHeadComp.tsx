@@ -1,5 +1,6 @@
 import { buildSchedule, type EdlV1 } from "@reelchemy/edl";
 import { AbsoluteFill, Html5Audio, OffthreadVideo, Sequence } from "remotion";
+import { CaptionLayer } from "./captions/CaptionLayer.tsx";
 
 /** A type, not an interface: Remotion needs props assignable to a record. */
 export type TalkingHeadProps = {
@@ -57,6 +58,7 @@ export function TalkingHeadComp({ edl, videoUrl, audioUrl }: TalkingHeadProps) {
           </Sequence>
         );
       })}
+      <CaptionLayer edl={edl} />
       {/* Outside the cuts: it is already joined, so it must never restart. */}
       <Html5Audio src={audioUrl} pauseWhenBuffering />
     </AbsoluteFill>
