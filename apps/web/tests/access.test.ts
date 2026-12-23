@@ -234,10 +234,11 @@ describe("key script", () => {
     const { text, added } = addMissing(
       "APP_ORIGIN=http://localhost:3000\nJWT_ISSUER=\nR2_BUCKET=keep\n",
     );
-    expect(added).toHaveLength(5);
+    expect(added).toHaveLength(6);
     const settings = parseEnv(text);
     expect(settings.R2_BUCKET).toBe("keep");
     expect(text.match(/^JWT_ISSUER=/gm)).toHaveLength(1);
+    expect(settings.AUTH_COOKIE_SECRET).toHaveLength(43);
     expect(fakeEnv(settings as Record<string, string>).JWT_ACTIVE_KID).toBe(
       settings.JWT_ACTIVE_KID,
     );

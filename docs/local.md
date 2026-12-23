@@ -45,8 +45,8 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `FFMPEG_PATH`, `FFPROBE_PATH` | worker | 0.2 | Optional |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET` | web | 0.8 | Required. Test bucket only |
 | `DATABASE_URL` | web | 1.1 | Required. Neon test branch |
-| `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_ACTIVE_KID`, `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEYS` | web | 1.2 | Required. Created by `node scripts/auth-keys.mjs` |
-| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | OAuth web client |
+| `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_ACTIVE_KID`, `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEYS`, `AUTH_COOKIE_SECRET` | web | 1.2, 1.4 | Required. Created by `node scripts/auth-keys.mjs` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | Required. OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | |
 | `SARVAM_API_KEY` | worker, later web | 1.11 | |
 
@@ -86,7 +86,7 @@ After editing `apps/web/src/db/schema.ts`, run `pnpm --filter @reelchemy/web db:
 
 ### Google OAuth, before ticket 1.4
 
-Create an OAuth client of type **Web application**. Add the redirect URI `http://localhost:3000/api/auth/google/callback`.
+Create an OAuth client of type **Web application**. Add the redirect URI `http://localhost:3000/api/auth/google/callback`. While the consent screen is in testing, only the accounts you add as test users can sign in.
 
 ### Deepgram and Sarvam, before tickets 1.10 and 1.11
 

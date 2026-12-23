@@ -13,6 +13,7 @@ import {
 } from "./cookies";
 import type { WebEnv } from "./env";
 import { requireOrigin } from "./origin";
+import { clientIp, takeToken } from "./rate-limit";
 
 /** Fixed for the whole family. Rotation never extends it. */
 export const SESSION_TTL_SECONDS = 14 * 24 * 60 * 60;
@@ -97,6 +98,8 @@ export async function refreshSession(
   const token = readCookie(request, REFRESH_COOKIE);
   if (!token) return reply(401, clearSession(env));
 
+  // Generous, because an office can share one address.
+  await takeToken(db, `refresh:${clientIp(request)}`, 300);
   const successor = randomToken();
   const { rows } = await db.execute(
     sql`select * from rotate_refresh_token(${await sha256(token)}, ${await sha256(successor)})`,

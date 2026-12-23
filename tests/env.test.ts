@@ -127,13 +127,13 @@ describe("doctor", () => {
       ...required,
       APP_ORIGIN: secret,
       R2_SECRET_ACCESS_KEY: secret,
-      GOOGLE_CLIENT_SECRET: secret,
+      DEEPGRAM_API_KEY: secret,
     });
     const text = JSON.stringify(checks);
     expect(text).not.toContain(secret);
     expect(text).toContain("APP_ORIGIN: must be an exact origin");
     expect(text).toContain("R2_SECRET_ACCESS_KEY: must be 64");
-    expect(text).toContain('"missing GOOGLE_CLIENT_ID"');
+    expect(text).toContain('"missing SARVAM_API_KEY"');
     expect(checks.find((c) => c.name === "Web settings")?.status).toBe("fail");
   });
 
@@ -141,7 +141,7 @@ describe("doctor", () => {
     const { code, stdout, stderr } = await run(
       process.execPath,
       [path.join(root, "scripts", "doctor.mjs")],
-      { env: { ...process.env, ...dev, GOOGLE_CLIENT_SECRET: secret } },
+      { env: { ...process.env, ...dev, DEEPGRAM_API_KEY: secret } },
     ).then(
       (output) => ({ code: 0, ...output }),
       (error: { code: number; stdout: string; stderr: string }) => error,
@@ -157,6 +157,9 @@ describe("doctor", () => {
     expect(stdout).toContain("is writable");
     expect(stdout + stderr).not.toContain(secret);
     expect(stdout + stderr).not.toContain(databasePassword);
+    expect(stdout + stderr).not.toContain(dev.GOOGLE_CLIENT_SECRET);
+    expect(stdout + stderr).not.toContain(dev.AUTH_COOKIE_SECRET);
+    expect(stdout + stderr).not.toContain(dev.JWT_PRIVATE_KEY);
     expect(stdout + stderr).not.toContain(r2.R2_SECRET_ACCESS_KEY);
   }, 60_000);
 

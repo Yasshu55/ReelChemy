@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Db } from "../src/db/client.ts";
-import { refreshTokens, users } from "../src/db/schema.ts";
+import { rateLimits, refreshTokens, users } from "../src/db/schema.ts";
 import { verifyAccessToken } from "../src/lib/auth.ts";
 import type { WebEnv } from "../src/lib/env.ts";
 import { respond } from "../src/lib/http.ts";
@@ -30,7 +30,11 @@ export function describeSessions(env: WebEnv, db: Db) {
   const request = (path: string, token: string, origin = env.APP_ORIGIN) =>
     new Request(`${env.APP_ORIGIN}/api/auth/${path}`, {
       method: "POST",
-      headers: { origin, cookie: `rc_refresh=${token}` },
+      headers: {
+        origin,
+        cookie: `rc_refresh=${token}`,
+        "cf-connecting-ip": userId,
+      },
     });
   const refresh = async (token: string) => {
     const response = await respond(() =>
@@ -64,6 +68,9 @@ export function describeSessions(env: WebEnv, db: Db) {
     }, 30_000);
     afterAll(async () => {
       await db.delete(refreshTokens).where(eq(refreshTokens.userId, userId));
+      await db
+        .delete(rateLimits)
+        .where(eq(rateLimits.bucket, `refresh:${userId}`));
       await db.delete(users).where(eq(users.id, userId));
     }, 30_000);
 

@@ -5,11 +5,13 @@ import type { WebEnv } from "./env";
 const PATHS = {
   rc_access: "/",
   rc_refresh: "/api/auth",
+  rc_oauth: "/api/auth/google",
 } as const;
 
 export type CookieName = keyof typeof PATHS;
 export const ACCESS_COOKIE = "rc_access";
 export const REFRESH_COOKIE = "rc_refresh";
+export const OAUTH_COOKIE = "rc_oauth";
 
 type CookieEnv = Pick<WebEnv, "NODE_ENV">;
 

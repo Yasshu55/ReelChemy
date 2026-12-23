@@ -73,6 +73,19 @@ export const WebEnvSchema = z
       abort: true,
       error: "must be a set of public ES256 JWKs",
     }),
+    // Encrypts the short-lived cookie that holds a login attempt.
+    AUTH_COOKIE_SECRET: z
+      .string()
+      .regex(/^[\w-]{43}$/, "must be 32 bytes in base64url"),
+    GOOGLE_CLIENT_ID: z
+      .string()
+      .regex(
+        /^[\w-]+\.apps\.googleusercontent\.com$/,
+        "must be a Google OAuth client ID",
+      ),
+    GOOGLE_CLIENT_SECRET: z
+      .string()
+      .regex(/^[\w-]{10,}$/, "must be a Google OAuth client secret"),
     // Private bucket and an Object Read & Write key limited to it.
     R2_ACCOUNT_ID: z
       .string()

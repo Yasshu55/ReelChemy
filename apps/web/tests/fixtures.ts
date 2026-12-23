@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { parseWebEnv, type WebEnv } from "../src/lib/env.ts";
 import { createSigningSettings } from "../../../scripts/auth-keys.mjs";
 
@@ -14,6 +15,9 @@ export function fakeAuthSettings() {
     JWT_ACTIVE_KID,
     JWT_PRIVATE_KEY,
     JWT_PUBLIC_KEYS,
+    AUTH_COOKIE_SECRET: randomBytes(32).toString("base64url"),
+    GOOGLE_CLIENT_ID: "test-client.apps.googleusercontent.com",
+    GOOGLE_CLIENT_SECRET: "google-secret-that-must-not-print",
   };
 }
 

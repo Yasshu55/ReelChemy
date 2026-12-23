@@ -37,6 +37,7 @@ export function addMissing(text) {
     JWT_ISSUER: current.APP_ORIGIN || "http://localhost:3000",
     JWT_AUDIENCE: "reelchemy-web",
     ...signing,
+    AUTH_COOKIE_SECRET: randomBytes(32).toString("base64url"),
   };
   const added = Object.keys(wanted).filter((name) => !current[name]);
   if (added.length === 0) return { text, added };
