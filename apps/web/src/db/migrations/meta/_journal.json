@@ -43,6 +43,13 @@
       "when": 1798099693532,
       "tag": "0005_assets",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798101213455,
+      "tag": "0006_proposals",
+      "breakpoints": true
     }
   ]
 }

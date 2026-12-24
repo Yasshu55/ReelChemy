@@ -3,6 +3,7 @@ import { eq, inArray } from "drizzle-orm";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/client.ts";
 import {
+  editProposals,
   edlVersions,
   pipelineRuns,
   projectAssets,
@@ -169,6 +170,7 @@ export function ingestTools(env: WebEnv, db: Db) {
       .where(inArray(projects.userId, userIds));
     await db.delete(pipelineRuns).where(inArray(pipelineRuns.userId, userIds));
     await db.delete(renderJobs).where(inArray(renderJobs.userId, userIds));
+    await db.delete(editProposals).where(inArray(editProposals.userId, userIds));
     await db
       .update(projects)
       .set({ currentEdlVersionId: null })
@@ -179,7 +181,7 @@ export function ingestTools(env: WebEnv, db: Db) {
     await db.delete(rateLimits).where(
       inArray(
         rateLimits.bucket,
-        userIds.flatMap((id) => [`ingest:${id}`, `render:${id}`, `asset:${id}`, `asset-upload:${id}`]),
+        userIds.flatMap((id) => [`ingest:${id}`, `render:${id}`, `asset:${id}`, `asset-upload:${id}`, `plan:${id}`]),
       ),
     );
     await db.delete(users).where(inArray(users.id, userIds));

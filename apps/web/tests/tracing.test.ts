@@ -1,25 +1,26 @@
 // Traces of AI edits. Nothing leaves this machine.
 import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { PatchCall } from "../src/lib/llm/patch.ts";
-import { buildTrace, getTracer, type PatchReport } from "../src/lib/llm/tracing.ts";
+import type { ModelCall } from "../src/lib/llm/run.ts";
+import { buildTrace, getTracer, type ModelReport } from "../src/lib/llm/tracing.ts";
 import { fakeEnv } from "./fixtures.ts";
 
-const call = (values: Partial<PatchCall> = {}): PatchCall => ({
+const call = (values: Partial<ModelCall> = {}): ModelCall => ({
   startedAt: 1_766_448_000_000,
   latencyMs: 100,
   usage: { inputTokens: 900, outputTokens: 40, thinkingTokens: 30, costUsd: 0.0004 },
   errorCode: null,
   ...values,
 });
-const report = (calls: PatchCall[], errorCode: PatchReport["errorCode"] = null): PatchReport => ({
+const report = (calls: ModelCall[], errorCode: ModelReport["errorCode"] = null): ModelReport => ({
+  stage: "ai_patch",
   attemptId: randomUUID(),
   projectId: randomUUID(),
   llm: { name: "stand-in", model: "m-1" },
   run: { calls, latencyMs: 100, usage: calls[0]!.usage, schemaValidFirstPass: true, repairs: 0 },
   errorCode,
 });
-const spansOf = (value: PatchReport) =>
+const spansOf = (value: ModelReport) =>
   buildTrace(value, "test").resourceSpans[0]!.scopeSpans[0]!.spans.map((span) => ({
     ...span,
     values: Object.fromEntries(

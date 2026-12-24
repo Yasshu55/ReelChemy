@@ -67,6 +67,15 @@ export async function findSummary(
   return found?.patch?.summary ?? null;
 }
 
+/** The version that a request made, or null. */
+export async function findVersionId(db: Db, projectId: string, requestId: string): Promise<string | null> {
+  const [found] = await db
+    .select({ id: edlVersions.id })
+    .from(edlVersions)
+    .where(and(eq(edlVersions.projectId, projectId), eq(edlVersions.requestId, requestId)));
+  return found?.id ?? null;
+}
+
 const OutcomeSchema = z.object({
   outcome: z.enum(["recorded", "duplicate", "stale", "empty", "missing"]),
 });

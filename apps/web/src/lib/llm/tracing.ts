@@ -1,20 +1,23 @@
-// Sends one trace per AI edit to Langfuse. It gets only counts, codes and IDs,
+// Sends one trace per AI edit or plan to Langfuse. It gets only counts, codes and IDs,
 // never the prompt, the answer, a key or a URL, so none can end up in a trace.
 import type { WebEnv } from "../env";
-import type { PatchFailureCode, PatchRun } from "./patch";
+import type { ModelRun } from "./run";
 
 const TIMEOUT_MS = 5_000;
 
-export interface PatchReport {
+export interface ModelReport {
+  stage: "ai_patch" | "ai_plan";
   /** The attempt ID in pipeline_runs. The trace has the same one, without dashes. */
   attemptId: string;
   projectId: string;
   llm: { name: string; model: string };
-  run: PatchRun;
-  /** Null if the edit was saved. */
-  errorCode: PatchFailureCode | "stale_version" | "not_saved" | null;
+  /** Of the instructions, where they have one. */
+  promptVersion?: string;
+  run: ModelRun;
+  /** A code of this app, never a text. Null if the result was saved. */
+  errorCode: string | null;
 }
-export type Tracer = (report: PatchReport) => void;
+export type Tracer = (report: ModelReport) => void;
 
 type Value = string | number | boolean | null;
 
@@ -38,14 +41,14 @@ const nanoseconds = (ms: number) => `${Math.round(ms)}000000`;
 
 /** The body of an OTLP request, in its JSON form. */
 export function buildTrace(
-  { attemptId, projectId, llm, run, errorCode }: PatchReport,
+  { stage, attemptId, projectId, llm, promptVersion, run, errorCode }: ModelReport,
   environment: string,
 ) {
   const traceId = attemptId.replaceAll("-", "");
   const rootId = spanId();
   // Langfuse needs these on every span. One session per video adds up its cost.
   const shared = {
-    "langfuse.trace.name": "ai_patch",
+    "langfuse.trace.name": stage,
     "langfuse.session.id": projectId,
     "langfuse.environment": environment,
   };
@@ -98,7 +101,7 @@ export function buildTrace(
   const startedAt = run.calls[0]?.startedAt ?? 0;
   const last = run.calls.at(-1);
   const root = span(
-    "ai_patch",
+    stage,
     startedAt,
     last ? last.startedAt + last.latencyMs : startedAt,
     errorCode,
@@ -107,6 +110,7 @@ export function buildTrace(
       // Totals of all calls, as in pipeline_runs. Not as usage, or Langfuse
       // would count them twice.
       "langfuse.observation.metadata.result": errorCode ?? "saved",
+      "langfuse.observation.metadata.prompt_version": promptVersion ?? null,
       "langfuse.observation.metadata.repairs": run.repairs,
       "langfuse.observation.metadata.schema_valid_first_pass": run.schemaValidFirstPass,
       "langfuse.observation.metadata.latency_ms": run.latencyMs,
@@ -142,7 +146,7 @@ export function getTracer(
   const { LANGFUSE_BASE_URL: base, LANGFUSE_PROJECT_ID: project, LANGFUSE_SECRET_KEY: key } = env;
   if (!base || !project || !key) return null;
 
-  const send = async (report: PatchReport) => {
+  const send = async (report: ModelReport) => {
     let problem: string;
     try {
       const response = await fetch(`${base}/api/public/otel/v1/traces`, {

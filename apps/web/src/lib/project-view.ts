@@ -1,4 +1,5 @@
 import { findProject, readHistory } from "../db/projects";
+import { findOpenProposal } from "../db/proposals";
 import { type EditState, readEditState } from "../db/versions";
 import { type AssetView, readAssets } from "./assets";
 import { requireAuth } from "./auth";
@@ -28,6 +29,8 @@ export type ProjectView = Pick<
     media: { masterUrl: string; audioUrl: string; expiresAt: Date } | null;
     /** Pictures of the user. Their links expire with those of the media. */
     assets: AssetView[];
+    /** A suggested edit that waits for the user. */
+    proposal: Awaited<ReturnType<typeof findOpenProposal>>;
   };
 
 /** Shows one project to its owner. Also how a stuck attempt gets noticed. */
@@ -63,11 +66,12 @@ export async function showProject(
     );
     return masterUrl && audioUrl ? { masterUrl, audioUrl, expiresAt } : null;
   };
-  const [history, state, media, assets] = await Promise.all([
+  const [history, state, media, assets, proposal] = await Promise.all([
     readHistory(db, id),
     currentEdlVersionId ? readEditState(db, userId, id) : null,
     sign(),
     ready ? readAssets({ env, db }, userId, id, expiresInSeconds) : [],
+    ready ? findOpenProposal(db, userId, id) : null,
   ]);
 
   // Named one by one, so storage keys and vendor data can never slip out.
@@ -85,6 +89,7 @@ export async function showProject(
     canRedo: state?.canRedo ?? false,
     media,
     assets,
+    proposal,
   };
   return Response.json(view, { headers: { "cache-control": "no-store" } });
 }

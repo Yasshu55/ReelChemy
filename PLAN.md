@@ -1,14 +1,14 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- The next ticket is AE.5, below. The code of Layer 4 is written. 4.4, 4.5 and 4.6 are not ticked, because each still needs a live step named in its status. Do those before release. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- The next ticket is AE.6, below. The code of Layer 4 is written. 4.4, 4.5 and 4.6 are not ticked, because each still needs a live step named in its status. Do those before release. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 - On 2026-12-24 all 42 `.mjs` files became strict TypeScript at the user's request, without a change in behavior. The names in this plan are the new ones. Node 22 runs them directly, so nothing is compiled first.
 
 ## Auto Edit
 
 - [x] **AE.0 Reference review and plan.** Reviewed the tutorial and both vertical reels in `References/`, the local Simcraft video skills and the current caption, prompt and composition paths. Read the [creative and engineering plan](docs/auto-edit.md) and [four-frame concept](docs/auto-edit-storyboard.png). Files changed for this planning ticket only — PLAN.md, docs/auto-edit.md and docs/auto-edit-storyboard.png. No schema, environment, dependency or app changes.
   - Verified the linked files, `pnpm typecheck` and `pnpm test` (743 tests in 35 files). This checks the existing app. The storyboard is an illustration and the proposed features are unbuilt.
-- **Approved by the owner on 2026-12-24**, as a priority before Layer 5. SPEC.md §§1 and 3–8 hold the contracts since AE.1. Work in order. The next ticket is AE.5. The open 4.4 listening and 4.5–4.6 cloud checks stay open. Repeat them with the new scenes before release. The example times and prices in the plan are estimates.
+- **Approved by the owner on 2026-12-24**, as a priority before Layer 5. SPEC.md §§1 and 3–8 hold the contracts since AE.1. Work in order. The next ticket is AE.6. The open 4.4 listening and 4.5–4.6 cloud checks stay open. Repeat them with the new scenes before release. The example times and prices in the plan are estimates.
 
 ### First playable short
 
@@ -49,7 +49,15 @@
   - An export freezes the list of its pictures when it starts. Removing a picture later hides it from the panel, and old versions that use it can still be played and exported.
   - Simpler than first planned, and SPEC.md says so: a picture is never replaced in place, and it expires with its project's files.
   - **Before use outside tests:** apply migration 0005 to Neon, and deploy the Modal worker again for the new asset job.
-- [ ] **AE.5 Director and review service.** Add packages/editorial with the versioned instructions, examples, scene catalog and rubric, W/lib/llm/director.ts, W/db proposal records and migration, project proposal routes and telemetry. Validate through the shared reducer. Run `pnpm exec vitest run tests/director.test.ts tests/proposals.test.ts` with multiple provider fixtures. Assert bounded repair, stale and duplicate handling, review dependencies, one revision and no generation before approval.
+- [x] **AE.5 Director and review service.** Add packages/editorial with the versioned instructions, examples, scene catalog and rubric, W/lib/llm/director.ts, W/db proposal records and migration, project proposal routes and telemetry. Validate through the shared reducer. Run `pnpm exec vitest run tests/director.test.ts tests/proposals.test.ts` with multiple provider fixtures. Assert bounded repair, stale and duplicate handling, review dependencies, one revision and no generation before approval.
+  - Status: the DoD passes offline, with 1018 tests in 44 files and answers written by hand. **No real model has been asked yet**, so nobody knows how good the ideas are. That needs a provider in .env.local and the owner's consent to the cost.
+  - Files: packages/editorial, W/lib/llm/{director,run,patch,types,api-provider,local-client,tracing}.ts, W/lib/{proposals,telemetry,edits,project-view}.ts, W/db/{schema,proposals,versions}.ts, W/db/migrations/0006_proposals.sql, A/projects/[id]/proposals. Tests: packages/editorial/tests/plan.test.ts, tests/{director,proposals}.test.ts, tests/fixtures/plan.ts.
+  - **One call plans everything**, with at most one repair. Every idea is tried on its own with the real reducer. What still fails is left out and counted, so one bad idea never costs the user the good ones.
+  - The server does not trust the model about cuts. If the removed words are not said again right next to the cut, the idea is marked uncertain, and the review leaves it unselected.
+  - The instructions take about 4,200 of the 12,000 input tokens. A minute of fast speech still fits.
+  - Approving asks no model. It applies the accepted ideas as one version and can start an export of exactly that version. A repeated request gives the same version and the same export.
+  - Sarvam answers with at most 4,096 tokens, so a long video can end in a cut-off answer there, which is refused.
+  - Schema: the new table edit_proposals with open_proposal() and approve_proposal(). **Migration 0006 is not applied to Neon yet.** No env changes.
 - [ ] **AE.6 First integrated export.** Connect upload, Studio review, change-one-scene, approval, preview, history and optional automatic export. Run `pnpm exec playwright test tests/auto-edit.spec.ts tests/export.spec.ts` with the actual local worker. Then run a consented raw clip through an actual configured provider. Review the downloaded invoice short with and without its image, with changed numbers and without manual timeline edits. Record measured cost, time and creator feedback before expanding scope.
 
 ### Complete the reference workflows

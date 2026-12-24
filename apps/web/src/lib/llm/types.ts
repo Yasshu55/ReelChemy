@@ -9,6 +9,9 @@ export interface LlmRequest {
   /** Must ask for JSON in words, or some vendors refuse JSON mode. */
   system: string;
   messages: LlmMessage[];
+  /** For a longer answer than an edit by chat. A vendor may allow less. */
+  maxOutputTokens?: number;
+  timeoutMs?: number;
   /** Ends the call early, for example when the browser has gone. */
   signal?: AbortSignal;
 }

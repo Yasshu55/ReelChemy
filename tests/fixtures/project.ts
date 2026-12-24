@@ -4,6 +4,7 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { eq, inArray } from "../../apps/web/tests/drizzle.ts";
 import type { Db } from "../../apps/web/src/db/client.ts";
 import {
+  editProposals,
   edlVersions,
   pipelineRuns,
   projectAssets,
@@ -138,13 +139,14 @@ export async function removeUsers({ env, db }: { env: WebEnv; db: Db }, ids: str
   await db.delete(pipelineRuns).where(inArray(pipelineRuns.userId, ids));
   await db.delete(renderJobs).where(inArray(renderJobs.userId, ids));
   await db.delete(projectAssets).where(inArray(projectAssets.userId, ids));
+  await db.delete(editProposals).where(inArray(editProposals.userId, ids));
   await db.update(projects).set({ currentEdlVersionId: null }).where(inArray(projects.userId, ids));
   if (owned.length > 0) {
     await db.delete(edlVersions).where(inArray(edlVersions.projectId, owned.map(({ id }) => id)));
   }
   await db.delete(projects).where(inArray(projects.userId, ids));
   await db.delete(rateLimits).where(
-    inArray(rateLimits.bucket, ids.flatMap((id) => ["upload", "ingest", "prompt", "render", "asset", "asset-upload"].map((name) => `${name}:${id}`))),
+    inArray(rateLimits.bucket, ids.flatMap((id) => ["upload", "ingest", "prompt", "render", "asset", "asset-upload", "plan"].map((name) => `${name}:${id}`))),
   );
   await db.delete(refreshTokens).where(inArray(refreshTokens.userId, ids));
   await db.delete(users).where(inArray(users.id, ids));

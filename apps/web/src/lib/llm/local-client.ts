@@ -39,10 +39,10 @@ export function createLocalClient(
   return {
     name: "local-cli",
     model,
-    async generate({ system, messages, signal }) {
+    async generate({ system, messages, signal, ...limits }) {
       const start = performance.now();
       const elapsed = () => Math.round(performance.now() - start);
-      const timeout = AbortSignal.timeout(timeoutMs);
+      const timeout = AbortSignal.timeout(limits.timeoutMs ?? timeoutMs);
       const jobId = crypto.randomUUID();
       const body = Buffer.from(JSON.stringify({ jobId, model, system, messages }));
       let status: number;

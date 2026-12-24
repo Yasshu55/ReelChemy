@@ -23,7 +23,7 @@ const nextConfig: NextConfig = {
   },
   outputFileTracingRoot: repoRoot,
   // Shared packages ship TypeScript source.
-  transpilePackages: ["@reelchemy/edl", "@reelchemy/remotion"],
+  transpilePackages: ["@reelchemy/editorial", "@reelchemy/edl", "@reelchemy/remotion"],
 };
 
 export default nextConfig;

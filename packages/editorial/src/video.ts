@@ -1,0 +1,99 @@
+import { type Analysis, type EdlV1, endsSentence, extractFacts, gapId, placeWords } from "@reelchemy/edl";
+
+/*
+ * What a model is told about a video (SPEC.md §7.8). Everything in it is data
+ * from the user, so it goes to the model as JSON and never as instructions.
+ */
+
+export interface PlanImage {
+  id: string;
+  description: string;
+  width: number;
+  height: number;
+}
+
+/** Shorter pauses are not worth a decision. */
+const MIN_GAP_MS = 300;
+const MAX_LINE_WORDS = 16;
+const seconds = (ms: number) => Math.round(ms / 100) / 10;
+
+/** Short names are copied without mistakes, unlike UUIDs. */
+export const imageName = (index: number) => `image_${index + 1}`;
+
+export function describeVideo(edl: EdlV1, analysis: Analysis, images: readonly PlanImage[]): object {
+  const heard = placeWords(edl).map(({ word }) => word);
+  const isHeard = new Set(heard.map(({ id }) => id));
+  const gaps = analysis.silences.filter(({ startMs, endMs }) => endMs - startMs >= MIN_GAP_MS);
+  const isKept = (ms: number) => edl.keepSegments.some(({ startMs, endMs }) => startMs <= ms && ms < endMs);
+
+  type Item = (string | number)[];
+  const lines: { seconds: number; words: Item[] }[] = [];
+  let items: Item[] = [];
+  let [spokenMs, count] = [0, 0];
+  const endLine = () => {
+    if (items.length > 0) lines.push({ seconds: seconds(spokenMs), words: items });
+    [items, spokenMs, count] = [[], 0, 0];
+  };
+  const addGaps = (beforeMs: number) => {
+    for (let gap = gaps[0]; gap && (gap.startMs + gap.endMs) / 2 < beforeMs; gap = gaps[0]) {
+      gaps.shift();
+      const middle = (gap.startMs + gap.endMs) / 2;
+      items.push([gapId(gap), seconds(gap.endMs - gap.startMs), isKept(middle) ? "kept" : "cut"]);
+    }
+  };
+  for (const word of edl.words) {
+    addGaps(word.startMs);
+    const chosen = word.userSet ?? [];
+    const isRemoved = !isHeard.has(word.id);
+    const notes = [
+      isRemoved ? "removed" : "",
+      word.isFiller ? "filler" : "",
+      word.timing === "interpolated" ? "estimated time" : "",
+      word.emphasis === "none" ? "" : word.emphasis,
+      word.lettering === "script" ? "script" : "",
+      chosen.includes("deleted") ? "user cut choice" : "",
+      chosen.includes("emphasis") || chosen.includes("lettering") ? "user styled" : "",
+    ].filter(Boolean);
+    items.push([word.id, word.text, ...notes]);
+    spokenMs += word.endMs - word.startMs;
+    count += 1;
+    if (endsSentence(word.text) || count >= MAX_LINE_WORDS) endLine();
+  }
+  addGaps(Infinity);
+  // A pause at the end belongs to the last line.
+  const last = lines.at(-1);
+  if (count === 0 && last) last.words.push(...items);
+  else endLine();
+
+  const textOf = new Map(edl.words.map(({ id, text }) => [id, text]));
+  return {
+    lines,
+    facts: extractFacts(heard).map(({ id, value, unit, per, wordIds }) => ({
+      id,
+      value,
+      unit,
+      ...(per === null ? {} : { per }),
+      says: wordIds.map((wordId) => textOf.get(wordId)).join(" "),
+    })),
+    images: images.map(({ description, width, height }, index) => ({
+      id: imageName(index),
+      shows: description,
+      size: `${width}x${height}`,
+    })),
+    ...(edl.scenes ? { scenes: withNames(edl.scenes, images) } : {}),
+  };
+}
+
+/** Replaces the IDs of the images by their short names. */
+export function withNames<T>(value: T, images: readonly PlanImage[]): T {
+  const names = new Map(images.map(({ id }, index) => [id, imageName(index)]));
+  return JSON.parse(JSON.stringify(value), (key, item: unknown) =>
+    key === "assetId" && typeof item === "string" ? (names.get(item) ?? "removed image") : item,
+  ) as T;
+}
+
+/** A careful guess. Most scripts other than Latin need about a token a letter. */
+export function estimateTokens(text: string): number {
+  const other = text.match(/[^\p{ASCII}]/gu)?.length ?? 0;
+  return Math.ceil((text.length - other) / 3.2 + other);
+}

@@ -19,39 +19,41 @@ export type ApiProviderName = (typeof API_PROVIDERS)[number];
 export const REASONING_LEVELS = ["none", "minimal", "low", "medium", "high"] as const;
 export type ReasoningLevel = (typeof REASONING_LEVELS)[number];
 
-/** Thinking counts toward this. Sarvam's smallest plan allows no more. */
+/** Unless a request asks for more. Thinking counts toward this. */
 const MAX_OUTPUT_TOKENS = 4_096;
 const TIMEOUT_MS = 60_000;
 
 interface Vendor {
   baseURL: string;
   /** The part of the request body that differs between vendors. */
-  body: (reasoning: ReasoningLevel) => Record<string, unknown>;
+  body: (reasoning: ReasoningLevel, maxTokens: number) => Record<string, unknown>;
+  /** The most that the vendor accepts, if that is little. */
+  maxOutputTokens?: number;
 }
 
 const VENDORS: Record<ApiProviderName, Vendor> = {
   google: {
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
-    body: (reasoning) => ({ max_tokens: MAX_OUTPUT_TOKENS, reasoning_effort: reasoning }),
+    body: (reasoning, maxTokens) => ({ max_tokens: maxTokens, reasoning_effort: reasoning }),
   },
   openrouter: {
     baseURL: "https://openrouter.ai/api/v1",
-    body: (reasoning) => ({
-      max_tokens: MAX_OUTPUT_TOKENS,
+    body: (reasoning, maxTokens) => ({
+      max_tokens: maxTokens,
       reasoning: { effort: reasoning, exclude: true },
     }),
   },
   cerebras: {
     baseURL: "https://api.cerebras.ai/v1",
-    body: (reasoning) => ({
-      max_completion_tokens: MAX_OUTPUT_TOKENS,
+    body: (reasoning, maxTokens) => ({
+      max_completion_tokens: maxTokens,
       reasoning_effort: reasoning,
     }),
   },
   groq: {
     baseURL: "https://api.groq.com/openai/v1",
-    body: (reasoning) => ({
-      max_completion_tokens: MAX_OUTPUT_TOKENS,
+    body: (reasoning, maxTokens) => ({
+      max_completion_tokens: maxTokens,
       reasoning_effort: reasoning,
       // Otherwise the thoughts can end up inside the answer.
       include_reasoning: false,
@@ -59,8 +61,10 @@ const VENDORS: Record<ApiProviderName, Vendor> = {
   },
   sarvam: {
     baseURL: "https://api.sarvam.ai/v1",
-    body: (reasoning) => ({
-      max_tokens: MAX_OUTPUT_TOKENS,
+    // What the smallest plan allows.
+    maxOutputTokens: 4_096,
+    body: (reasoning, maxTokens) => ({
+      max_tokens: maxTokens,
       // Only null turns it off here. "none" is refused or ignored, and leaving
       // it out turns thinking on.
       reasoning_effort: reasoning === "none" ? null : reasoning,
@@ -115,7 +119,7 @@ export function createApiProvider({
   timeoutMs = TIMEOUT_MS,
 }: ApiProviderOptions): LlmProvider {
   const vendor = VENDORS[provider];
-  const chat = createOpenAICompatible({
+  const chatFor = (maxTokens: number) => createOpenAICompatible({
     name: provider,
     baseURL: vendor.baseURL,
     apiKey,
@@ -125,7 +129,7 @@ export function createApiProvider({
       messages,
       stream: false,
       response_format: { type: "json_object" },
-      ...vendor.body(reasoning),
+      ...vendor.body(reasoning, Math.min(maxTokens, vendor.maxOutputTokens ?? maxTokens)),
     }),
     ...(fetch ? { fetch } : {}),
   })(model);
@@ -133,14 +137,14 @@ export function createApiProvider({
   return {
     name: provider,
     model,
-    async generate({ system, messages, signal }: LlmRequest): Promise<LlmAnswer> {
+    async generate({ system, messages, signal, maxOutputTokens = MAX_OUTPUT_TOKENS, ...limits }: LlmRequest): Promise<LlmAnswer> {
       const start = performance.now();
       const elapsed = () => Math.round(performance.now() - start);
-      const timeout = AbortSignal.timeout(timeoutMs);
+      const timeout = AbortSignal.timeout(limits.timeoutMs ?? timeoutMs);
       let result;
       try {
         result = await generateText({
-          model: chat,
+          model: chatFor(maxOutputTokens),
           instructions: system,
           messages,
           abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,

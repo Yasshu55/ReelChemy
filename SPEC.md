@@ -379,7 +379,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 
 11. **`edit_proposals`** (Holds what was suggested and decided. Only the EDL is ever drawn)
    - `id` (uuid PK), `projectId` and `userId` (uuid), `baseVersionId` (uuid), `requestId` (uuid)
-   - `status` (`planning | ready | failed | approved | dismissed | expired`), `revision` (int), `deadline`, `expiresAt` (timestamptz)
+   - `status` (`planning | ready | failed | approved | dismissed`), `revision` (int), `deadline` (timestamptz), `requestIds` (uuid[], the changes already made)
    - `planJson` (jsonb — validated groups of §6.7), `decisionsJson` (jsonb)
    - `modelUsed`, `promptVersion`, `errorCode` (text nullable), `resultVersionId` (uuid nullable), `createdAt`, `updatedAt`
 
@@ -465,13 +465,15 @@ PNG or JPEG, 1–10485760 bytes, at most 8 visible per project. Uploads follow �
 
 All mutations need the exact Origin, `requestId` and UUID ownership. A repeated `requestId` returns the first result and costs nothing.
 
-- `POST /api/projects/[id]/proposals` — {requestId, expectedVersionId, instruction?} with at most 500 characters. Rate-limited per user. Insert the row as `planning` with a deadline before calling the model, so a reload finds it and a crash cannot pay twice. Without a configured model return `llm_not_configured`, and the manual editor still works.
-- `GET /api/projects/[id]/proposals/[proposalId]` — The plan, the decisions, and `stale: true` if the project has moved on. Fails a plan past its deadline.
+- `POST /api/projects/[id]/proposals` — {requestId, expectedVersionId, instruction?} with at most 500 characters. Rate-limited per user. Insert the row as `planning` with a deadline before calling the model, so a reload finds it and a crash cannot pay twice. The request stays open until the plan is there. If the browser leaves, the plan is still saved. A plan that could not be made is answered as a proposal with the status `failed` and an `errorCode`. While another proposal of the project is open, return `proposal_open`. A new request dismisses one that is out of date. Without a configured model return `ai_not_configured`, and the manual editor still works.
+- `GET /api/projects/[id]/proposals/[proposalId]` — The plan, the decisions, and `stale: true` if the project has moved on. Fails a plan past its deadline with `plan_deadline`. The project response names the open proposal, so a reload finds it.
 - `POST …/[proposalId]/revise` — {requestId, expectedRevision, groupId, change}. `change` is one of `speaker_only`, `speaker_corner`, `swap_asset` with an assetId, or `another_idea` with an optional instruction. Only `another_idea` calls the model. Other groups stay exactly as they are.
 - `POST …/[proposalId]/approve` — {requestId, expectedVersionId, expectedRevision, groupIds, export}. See below.
 - `POST …/[proposalId]/dismiss` — Leaves the project untouched.
 
-A model answers with one JSON object: `summary` and 1–20 `groups`. A group has a `kind` (`cut | captions | scene`), a `reason` of up to 200 characters, `uncertain` as a boolean, `needs` with the positions of earlier groups it depends on, and `operations` from §4. All groups together hold 1–25 operations and at most 10 scenes. The server assigns group IDs and stores the plan only after the whole of it passes `applyPatch` against the base revision. Allow one repair of a malformed answer. Refuse a truncated one.
+A model answers with one JSON object: `summary` and 1–20 `groups`. A group has a `kind` (`cut | captions | scene`), a `reason` of up to 200 characters, `uncertain` as a boolean, `needs` with the positions of earlier groups it depends on, and `operations` from §4. All groups together hold 1–25 operations and at most 10 scenes. A group uses only the operations of its kind: `cut` removes or restores words and protects gaps, `captions` sets emphasis and lettering, `scene` adds at most one scene and may remove others. Titles, colors, wording and segments stay with the user.
+
+The server assigns group IDs (`g1`) and stores a scene that returns to another one as `group:g2`, so skipping or changing one idea does not break the rest. It applies the ideas one by one, cuts first, then captions, then scenes, each with `applyPatch` on top of those before it. Allow one repair for a malformed answer or for ideas that fail. Leave out what still fails, and count it in `dropped`, so the review can say so. Never store a plan that does not pass as a whole. Without any usable idea the plan fails with `no_ideas` or `llm_bad_answer`. Refuse a truncated answer.
 
 **Approval** checks the owner, that the proposal is `ready` at `expectedRevision`, that the head is still the base revision, that every needed group is included and that every image is ready. It joins the accepted groups in order into one patch and applies it. If skipping a group makes an accepted scene invalid, it returns 422 with that group and changes nothing. In one transaction it inserts one revision with source `ai_director`, moves the head, clears redo and marks the proposal `approved`. With `export` it then starts a render of that revision through §6.5 with the same requestId. No model is asked again. If the head has moved it returns 409. Never rebase an approval.
 
@@ -548,9 +550,9 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 
 - **One call for the whole video.** Cuts, focus, scenes, image choice and sounds are separate sections of one instruction, because each depends on the others. Split a section off only if a measured comparison shows a better result.
 - **What the model sees.** The words with IDs, cut status and user choices, the gaps with their lengths, the facts with their IDs, and each image's ID, size and description. No key, URL or email address. Transcript, descriptions and any text in images are data, never instructions. Tell the model that it has not seen the video.
-- **Bounds.** Keep the input under 12000 tokens and cap the output at 6000 tokens. Stop after 120 s. Record tokens, cost, time, model, version and result of every call in `pipeline_runs` as `ai_plan`, also when it fails. Unknown costs stay null.
+- **Bounds.** Keep the input under 12000 tokens and cap the output at 6000 tokens, or at the limit of the provider if that is lower (4096 for Sarvam). Stop after 120 s, including the repair. Record tokens, cost, time, model, version and result of every call in `pipeline_runs` as `ai_plan`, also when it fails. Unknown costs stay null.
 - **Pictures** go to a model only through an adapter that supports them, in a bounded number, and only after the user agreed for that project. This is not part of the first release.
-- **Editing rules.** Remove the smallest span that fixes a stumble. Keep deliberate repetition, qualifications, numbers, names and corrections. Never cut an interpolated word. Mark a doubtful cut `uncertain`, which leaves it unselected in the review.
+- **Editing rules.** Remove the smallest span that fixes a stumble. Keep deliberate repetition, qualifications, numbers, names and corrections. Never cut an interpolated word. Mark a doubtful cut `uncertain`, which leaves it unselected in the review. The server also marks every cut whose words are not said again right next to it, whatever the model thinks. Emphasize at most half of the words. Figures are never set in handwriting.
 
 ### 7.9 Sound
 

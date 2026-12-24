@@ -1,0 +1,81 @@
+// Asks a model, once or with one repair, and keeps what every call used.
+import {
+  LlmError,
+  type LlmErrorCode,
+  type LlmProvider,
+  type LlmRequest,
+  type LlmUsage,
+  NO_USAGE,
+} from "./types";
+
+/** One question to the model, for the trace. */
+export interface ModelCall {
+  /** Unix milliseconds. */
+  startedAt: number;
+  latencyMs: number;
+  usage: LlmUsage;
+  /** Why the answer could not be used. Null if it could be read. */
+  errorCode: LlmErrorCode | null;
+}
+
+/** What the calls cost and how they went, for pipeline_runs and the trace. */
+export interface ModelRun {
+  calls: ModelCall[];
+  /** The totals of all calls. */
+  latencyMs: number;
+  usage: LlmUsage;
+  /** Null if no answer arrived. */
+  schemaValidFirstPass: boolean | null;
+  repairs: number;
+}
+
+export const newRun = (): ModelRun => ({
+  calls: [],
+  latencyMs: 0,
+  usage: NO_USAGE,
+  schemaValidFirstPass: null,
+  repairs: 0,
+});
+
+/** Adds what was reported. Stays null if no call reported anything. */
+function add(total: LlmUsage, more: LlmUsage): LlmUsage {
+  const sum = (a: number | null, b: number | null) =>
+    a === null && b === null ? null : (a ?? 0) + (b ?? 0);
+  return {
+    inputTokens: sum(total.inputTokens, more.inputTokens),
+    outputTokens: sum(total.outputTokens, more.outputTokens),
+    thinkingTokens: sum(total.thinkingTokens, more.thinkingTokens),
+    costUsd: sum(total.costUsd, more.costUsd),
+  };
+}
+
+export type RunAnswer<T> = { ok: true; reading: T } | { ok: false; code: LlmErrorCode };
+
+/**
+ * Makes one call and adds it to the run. `read` says whether the answer has the
+ * agreed form. A failed call can cost money too, so it is kept as well.
+ */
+export async function askModel<T extends { isValid: boolean }>(
+  llm: LlmProvider,
+  run: ModelRun,
+  request: LlmRequest,
+  read: (text: string) => T,
+): Promise<RunAnswer<T>> {
+  const startedAt = Date.now();
+  const record = (latencyMs: number, usage: LlmUsage, errorCode: LlmErrorCode | null) => {
+    run.calls.push({ startedAt, latencyMs, usage, errorCode });
+    run.latencyMs += latencyMs;
+    run.usage = add(run.usage, usage);
+  };
+  try {
+    const { text, latencyMs, usage } = await llm.generate(request);
+    const reading = read(text);
+    record(latencyMs, usage, reading.isValid ? null : "llm_bad_answer");
+    run.schemaValidFirstPass ??= reading.isValid;
+    return { ok: true, reading };
+  } catch (error) {
+    if (!(error instanceof LlmError)) throw error;
+    record(error.latencyMs, error.usage, error.code);
+    return { ok: false, code: error.code };
+  }
+}

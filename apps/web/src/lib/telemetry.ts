@@ -1,6 +1,6 @@
 import type { Db } from "../db/client";
 import { pipelineRuns } from "../db/schema";
-import type { PatchRun } from "./llm/patch";
+import type { ModelRun } from "./llm/run";
 
 /** Leave unknown token counts and costs out. They are stored as null. */
 export type PipelineRun = Omit<
@@ -27,20 +27,21 @@ export async function recordPipelineRun(
 }
 
 /**
- * Records one AI edit with the totals of its calls, whether or not it was
- * saved. Never throws, because a saved edit must not be reported as failed.
+ * Records one AI edit or plan with the totals of its calls, whether or not it
+ * was saved. Never throws, because a saved edit must not be reported as failed.
  */
-export async function recordPatchRun(
+export async function recordModelRun(
   db: Db,
-  owner: { userId: string; projectId: string; attemptId: string },
+  about: Pick<PipelineRun, "userId" | "projectId" | "attemptId" | "promptVersion"> & {
+    stage: "ai_patch" | "ai_plan";
+  },
   llm: { name: string; model: string },
-  { latencyMs, usage, schemaValidFirstPass, repairs }: PatchRun,
+  { latencyMs, usage, schemaValidFirstPass, repairs }: ModelRun,
   errorCode: string | null,
 ): Promise<void> {
   try {
     await recordPipelineRun(db, {
-      ...owner,
-      stage: "ai_patch",
+      ...about,
       provider: llm.name,
       model: llm.model,
       latencyMs,

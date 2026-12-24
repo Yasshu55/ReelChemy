@@ -1,3 +1,4 @@
+import type { Plan } from "@reelchemy/editorial";
 import type {
   EdlPatchResponse,
   EdlV1,
@@ -20,6 +21,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -55,6 +57,7 @@ const RENDER_STATUSES = ["queued", "rendering", "completed", "failed"] as const;
 const PIPELINE_STAGES = ["ingest", "ai_patch", "render", "ai_plan", "asset"] as const;
 const ASSET_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
 const ASSET_TYPES = ["image/png", "image/jpeg"] as const;
+const PROPOSAL_STATUSES = ["planning", "ready", "failed", "approved", "dismissed"] as const;
 const PIPELINE_STATUSES = ["success", "error"] as const;
 const CREDIT_REASONS = [
   "signup_bonus",
@@ -244,6 +247,62 @@ export const projectAssets = pgTable(
     }),
     oneOf("project_assets_status_check", t.status, ASSET_STATUSES),
     oneOf("project_assets_type_check", t.contentType, ASSET_TYPES),
+  ],
+);
+
+/** What the user decided about a plan. Kept to learn which ideas are liked. */
+export interface Decisions {
+  /** Ideas that were changed before the approval, in order. */
+  changes: { groupId: string; change: string }[];
+  /** Set by the approval. */
+  accepted?: string[];
+}
+
+/** What the AI suggested. Only the edit made from it is ever drawn. */
+export const editProposals = pgTable(
+  "edit_proposals",
+  {
+    id: id(),
+    projectId: uuid().notNull(),
+    userId: userId(),
+    baseVersionId: uuid().notNull(),
+    requestId: uuid().notNull(),
+    status: text({ enum: PROPOSAL_STATUSES }).notNull().default("planning"),
+    /** Goes up with every change of the plan. */
+    revision: integer().notNull().default(1),
+    /** A plan that is still in the making after this has failed. */
+    deadline: timestamptz().notNull(),
+    planJson: jsonb().$type<Plan>(),
+    decisionsJson: jsonb().$type<Decisions>().notNull().default({ changes: [] }),
+    /** Recent changes, so a repeated one changes nothing. */
+    requestIds: uuid().array().notNull().default([]),
+    modelUsed: text().notNull(),
+    promptVersion: text().notNull(),
+    errorCode: text(),
+    resultVersionId: uuid(),
+    createdAt: createdAt(),
+    updatedAt: timestamptz().notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.projectId, t.requestId),
+    // At most one at a time is waiting for the user.
+    uniqueIndex("edit_proposals_open").on(t.projectId).where(sql`${t.status} in ('planning', 'ready')`),
+    foreignKey({
+      name: "edit_proposals_owner_fk",
+      columns: [t.projectId, t.userId],
+      foreignColumns: [projects.id, projects.userId],
+    }),
+    foreignKey({
+      name: "edit_proposals_base_fk",
+      columns: [t.projectId, t.baseVersionId],
+      foreignColumns: [edlVersions.projectId, edlVersions.id],
+    }),
+    foreignKey({
+      name: "edit_proposals_result_fk",
+      columns: [t.projectId, t.resultVersionId],
+      foreignColumns: [edlVersions.projectId, edlVersions.id],
+    }),
+    oneOf("edit_proposals_status_check", t.status, PROPOSAL_STATUSES),
   ],
 );
 

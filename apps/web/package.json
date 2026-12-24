@@ -15,6 +15,7 @@
     "@ai-sdk/openai-compatible": "^3.0.111",
     "@neondatabase/serverless": "1.2.2",
     "@opennextjs/cloudflare": "1.21.2",
+    "@reelchemy/editorial": "workspace:*",
     "@reelchemy/edl": "workspace:*",
     "@reelchemy/remotion": "workspace:*",
     "@remotion/player": "catalog:",

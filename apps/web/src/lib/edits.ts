@@ -15,11 +15,11 @@ import { parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH } from "./limits";
 import type { LlmProvider } from "./llm";
 import { type PatchFailureCode, requestPatch } from "./llm/patch";
-import type { PatchReport, Tracer } from "./llm/tracing";
+import type { Tracer } from "./llm/tracing";
 import { requireOrigin } from "./origin";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
-import { recordPatchRun } from "./telemetry";
+import { recordModelRun } from "./telemetry";
 
 /**
  * requestId makes a repeated request harmless. expectedVersionId is the version
@@ -144,11 +144,12 @@ export async function savePromptEdit(
     requestId,
     signal: request.signal,
   });
-  const record = (errorCode: PatchReport["errorCode"]) => {
+  const record = (errorCode: string | null) => {
     // Not the browser's request ID, which could repeat someone else's.
     const attemptId = crypto.randomUUID();
-    trace?.({ attemptId, projectId, llm, run: result.run, errorCode });
-    return recordPatchRun(db, { userId, projectId, attemptId }, llm, result.run, errorCode);
+    const stage = "ai_patch";
+    trace?.({ stage, attemptId, projectId, llm, run: result.run, errorCode });
+    return recordModelRun(db, { stage, userId, projectId, attemptId }, llm, result.run, errorCode);
   };
   if (!result.ok) {
     const { code, reason } = result;

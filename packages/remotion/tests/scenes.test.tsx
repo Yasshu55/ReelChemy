@@ -99,7 +99,8 @@ describe("the lettering", () => {
       for (let frame = page.startFrame; frame < page.endFrame; frame += 1) looks.add(layoutOf(drawCaption(frame)));
       expect(looks.size).toBe(1);
     }
-  });
+    // It draws every frame, which takes seconds on a busy computer.
+  }, 30_000);
 
   it("writes by hand only where the font can, and never slants", () => {
     expect([canWrite("evenings."), canWrite("вечера"), canWrite("शामें"), canWrite("40"), canWrite("café शाम")]).toEqual([true, true, false, false, false]);

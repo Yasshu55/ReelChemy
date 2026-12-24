@@ -8,6 +8,7 @@ import ts from "typescript";
 const root = path.resolve(import.meta.dirname, "..");
 const members = [
   "apps/web",
+  "packages/editorial",
   "packages/edl",
   "packages/remotion",
   "workers/media-worker",
@@ -50,7 +51,7 @@ function isNodeOnly(specifier: string): boolean {
 }
 
 describe("workspace", () => {
-  it("contains exactly the four planned packages", () => {
+  it("contains exactly the five planned packages", () => {
     const found = ["apps", "packages", "workers"].flatMap((group) =>
       readdirSync(path.join(root, group))
         .map((name) => `${group}/${name}`)
@@ -59,6 +60,7 @@ describe("workspace", () => {
     expect(found.sort()).toEqual(members);
     expect(members.map((dir) => manifest(dir).name)).toEqual([
       "@reelchemy/web",
+      "@reelchemy/editorial",
       "@reelchemy/edl",
       "@reelchemy/remotion",
       "@reelchemy/media-worker",

@@ -1,0 +1,134 @@
+import { type EdlOperation, EdlOperationSchema, type EdlPatchResponse, type Scene } from "@reelchemy/edl";
+import { z } from "zod";
+
+/*
+ * What a proposal holds (SPEC.md §6.7): ideas that the user accepts or skips
+ * one by one. A scene names an earlier one as "group:g2", so changing or
+ * skipping a group never breaks the others.
+ */
+
+export const MAX_GROUPS = 20;
+export const MAX_OPERATIONS = 25;
+export const MAX_SCENES = 10;
+export const MAX_REASON_LENGTH = 200;
+
+export const GroupKindSchema = z.enum(["cut", "captions", "scene"]);
+export type GroupKind = z.infer<typeof GroupKindSchema>;
+
+/**
+ * What each kind of idea may do. Titles, colors and wording stay with the user.
+ * A scene is replaced by removing it and adding another in one group.
+ */
+export const GROUP_OPERATIONS = {
+  cut: ["toggle_words_deleted", "set_gap_protected"],
+  captions: ["set_word_emphasis", "set_word_lettering"],
+  scene: ["add_scene", "remove_scene"],
+} as const satisfies Record<GroupKind, readonly EdlOperation["op"][]>;
+
+const SummarySchema = z.string().trim().min(1).max(MAX_REASON_LENGTH);
+const groupFields = {
+  kind: GroupKindSchema,
+  /** For the user: why this helps the video. */
+  reason: z.string().trim().min(1).max(MAX_REASON_LENGTH),
+  /** Not selected in the review until the user says so. */
+  uncertain: z.boolean(),
+  operations: z.array(EdlOperationSchema).min(1).max(MAX_OPERATIONS),
+};
+
+function checkGroup(group: { kind: GroupKind; operations: EdlOperation[] }, ctx: z.RefinementCtx): void {
+  const allowed: readonly string[] = GROUP_OPERATIONS[group.kind];
+  group.operations.forEach(({ op }, index) => {
+    if (allowed.includes(op)) return;
+    const message = `a ${group.kind} group may only use ${allowed.join(", ")}`;
+    ctx.addIssue({ code: "custom", path: ["operations", index, "op"], message });
+  });
+  if (group.operations.filter(({ op }) => op === "add_scene").length > 1) {
+    ctx.addIssue({ code: "custom", path: ["operations"], message: "one group adds at most one scene" });
+  }
+}
+
+/** One idea as a model answers it. `needs` counts the groups from 0. */
+export const GroupAnswerSchema = z
+  .strictObject({ ...groupFields, needs: z.array(z.int().min(0)).max(MAX_GROUPS) })
+  .superRefine(checkGroup);
+/** The groups are read one by one, so a broken one does not spoil the rest. */
+export const PlanAnswerSchema = z.object({ summary: SummarySchema, groups: z.array(z.unknown()).max(MAX_GROUPS) });
+
+export const GroupSchema = z
+  .strictObject({ id: z.string().regex(/^g\d+$/), ...groupFields, needs: z.array(z.string()) })
+  .superRefine(checkGroup);
+export const PlanSchema = z.strictObject({
+  summary: SummarySchema,
+  groups: z.array(GroupSchema).min(1).max(MAX_GROUPS),
+  /** Ideas of the model that could not be shown and were left out. */
+  dropped: z.int().min(0),
+});
+export type Group = z.infer<typeof GroupSchema>;
+export type Plan = z.infer<typeof PlanSchema>;
+
+/** The scene that a group adds, or undefined. */
+export function sceneOf({ operations }: Pick<Group, "operations">): Omit<Scene, "id"> | undefined {
+  return operations.flatMap((operation) => (operation.op === "add_scene" ? [operation.scene] : []))[0];
+}
+
+/** One patch from the accepted groups, with their positions in the whole plan. */
+export function toPatch(
+  { summary, groups }: Pick<Plan, "summary" | "groups">,
+  accepted: ReadonlySet<string>,
+): { patch: EdlPatchResponse; operationIndexes: number[] } {
+  const all = groups.flatMap((group) => group.operations.map((operation) => ({ group, operation })));
+  const added = new Map(all.flatMap(({ group, operation }, i) => (operation.op === "add_scene" ? [[group.id, i]] : [])));
+  const chosen = all.flatMap((item, index) => (accepted.has(item.group.id) ? [{ ...item, index }] : []));
+  return {
+    patch: {
+      summary,
+      operations: chosen.map(({ operation }): EdlOperation => {
+        if (operation.op !== "add_scene") return operation;
+        const { returnsTo } = operation.scene;
+        if (!returnsTo?.startsWith("group:")) return operation;
+        const target = added.get(returnsTo.slice("group:".length));
+        return { ...operation, scene: { ...operation.scene, returnsTo: target === undefined ? null : `op:${target}` } };
+      }),
+    },
+    operationIndexes: chosen.map(({ index }) => index),
+  };
+}
+
+/** The group that holds an operation, counted in the whole plan. */
+export function groupAt(groups: readonly Group[], operationIndex: number | null): Group | undefined {
+  if (operationIndex === null) return undefined;
+  return groups.flatMap((group) => group.operations.map(() => group))[operationIndex];
+}
+
+/** Changes that need no model. */
+export type SceneChange =
+  | { change: "speaker_only" }
+  | { change: "speaker_corner" }
+  | { change: "swap_asset"; assetId: string };
+
+/** The group with its scene changed, or null if this scene cannot be changed so. */
+export function changeScene(group: Group, change: SceneChange): Group | null {
+  const scene = sceneOf(group);
+  if (!scene) return null;
+  let next: Omit<Scene, "id">;
+  if (change.change === "speaker_only") {
+    next = { ...scene, layout: "speaker", heading: null, elements: [], reveals: [], returnsTo: null };
+  } else if (change.change === "speaker_corner") {
+    if (scene.elements.length === 0) return null;
+    next = { ...scene, layout: "corner" };
+  } else {
+    // An image takes the place of another image, or of the drawn paper.
+    const slot = scene.elements.findIndex(({ kind }) => kind === "asset" || kind === "paper_stack");
+    const before = scene.elements[slot];
+    if (!before) return null;
+    const treatment = before.kind === "asset" ? before.treatment : "stack";
+    const element = { kind: "asset" as const, version: 1 as const, assetId: change.assetId, treatment };
+    next = { ...scene, elements: scene.elements.with(slot, element) };
+  }
+  return {
+    ...group,
+    operations: group.operations.map((operation) =>
+      operation.op === "add_scene" ? { ...operation, scene: next } : operation,
+    ),
+  };
+}

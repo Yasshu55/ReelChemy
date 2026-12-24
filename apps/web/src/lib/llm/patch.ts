@@ -11,15 +11,8 @@ import {
 } from "@reelchemy/edl";
 import { z } from "zod";
 import { getTranscriptRows } from "../transcript";
-import {
-  type LlmAnswer,
-  LlmError,
-  type LlmErrorCode,
-  type LlmMessage,
-  type LlmProvider,
-  type LlmUsage,
-  NO_USAGE,
-} from "./types";
+import { askModel, type ModelRun, newRun } from "./run";
+import type { LlmErrorCode, LlmMessage, LlmProvider } from "./types";
 
 /** One repair after an answer that breaks the format, then it is refused. */
 const MAX_REPAIRS = 1;
@@ -83,28 +76,7 @@ export type PatchFailureCode =
   /** The model says that the request cannot be done. */
   | "no_edit";
 
-/** One question to the model, for the trace. */
-export interface PatchCall {
-  /** Unix milliseconds. */
-  startedAt: number;
-  latencyMs: number;
-  usage: LlmUsage;
-  /** Why the answer could not be used. Null if it could be read. */
-  errorCode: LlmErrorCode | null;
-}
-
-/** What the calls cost and how they went, for pipeline_runs and the trace. */
-export interface PatchRun {
-  calls: PatchCall[];
-  /** The totals of all calls. */
-  latencyMs: number;
-  usage: LlmUsage;
-  /** Null if no answer arrived. */
-  schemaValidFirstPass: boolean | null;
-  repairs: number;
-}
-
-export type PatchResult = { run: PatchRun } & (
+export type PatchResult = { run: ModelRun } & (
   | { ok: true; patch: EdlPatchResponse; edl: EdlV1 }
   | {
       ok: false;
@@ -120,37 +92,25 @@ const DeclineSchema = z.strictObject({
 });
 
 type Reading =
-  | { kind: "patch"; patch: EdlPatchResponse }
-  | { kind: "decline"; reason: string }
-  | { kind: "broken"; problems: string };
+  | { kind: "patch"; isValid: true; patch: EdlPatchResponse }
+  | { kind: "decline"; isValid: true; reason: string }
+  | { kind: "broken"; isValid: false; problems: string };
 
 function read(text: string): Reading {
   let value: unknown;
   try {
     value = JSON.parse(text);
   } catch {
-    return { kind: "broken", problems: "It is not valid JSON." };
+    return { kind: "broken", isValid: false, problems: "It is not valid JSON." };
   }
   const declined = DeclineSchema.safeParse(value);
-  if (declined.success) return { kind: "decline", reason: declined.data.summary };
+  if (declined.success) return { kind: "decline", isValid: true, reason: declined.data.summary };
   const parsed = ChatPatchResponseSchema.safeParse(value);
-  if (parsed.success) return { kind: "patch", patch: parsed.data };
+  if (parsed.success) return { kind: "patch", isValid: true, patch: parsed.data };
   const problems = parsed.error.issues
     .slice(0, 8)
     .map(({ path, message }) => `${path.join(".") || "answer"}: ${message}`);
-  return { kind: "broken", problems: problems.join("\n").slice(0, 1_000) };
-}
-
-/** Adds what was reported. Stays null if no call reported anything. */
-function add(total: LlmUsage, more: LlmUsage): LlmUsage {
-  const sum = (a: number | null, b: number | null) =>
-    a === null && b === null ? null : (a ?? 0) + (b ?? 0);
-  return {
-    inputTokens: sum(total.inputTokens, more.inputTokens),
-    outputTokens: sum(total.outputTokens, more.outputTokens),
-    thinkingTokens: sum(total.thinkingTokens, more.thinkingTokens),
-    costUsd: sum(total.costUsd, more.costUsd),
-  };
+  return { kind: "broken", isValid: false, problems: problems.join("\n").slice(0, 1_000) };
 }
 
 export interface PatchRequest {
@@ -171,18 +131,7 @@ export async function requestPatch({
   requestId,
   signal,
 }: PatchRequest): Promise<PatchResult> {
-  const run: PatchRun = {
-    calls: [],
-    latencyMs: 0,
-    usage: NO_USAGE,
-    schemaValidFirstPass: null,
-    repairs: 0,
-  };
-  const record = (call: PatchCall) => {
-    run.calls.push(call);
-    run.latencyMs += call.latencyMs;
-    run.usage = add(run.usage, call.usage);
-  };
+  const run = newRun();
   const messages: LlmMessage[] = [
     {
       role: "user",
@@ -190,26 +139,11 @@ export async function requestPatch({
     },
   ];
   for (;;) {
-    const startedAt = Date.now();
-    let answer: LlmAnswer;
-    try {
-      answer = await llm.generate({
-        system: SYSTEM,
-        messages,
-        ...(signal ? { signal } : {}),
-      });
-    } catch (error) {
-      if (!(error instanceof LlmError)) throw error;
-      const { code, latencyMs, usage } = error;
-      record({ startedAt, latencyMs, usage, errorCode: code });
-      return { ok: false, code, run };
-    }
-
-    const { text, latencyMs, usage } = answer;
-    const reading = read(text);
-    const errorCode = reading.kind === "broken" ? "llm_bad_answer" : null;
-    record({ startedAt, latencyMs, usage, errorCode });
-    run.schemaValidFirstPass ??= reading.kind !== "broken";
+    let text = "";
+    const request = { system: SYSTEM, messages, ...(signal ? { signal } : {}) };
+    const answer = await askModel(llm, run, request, (answered) => read((text = answered)));
+    if (!answer.ok) return { ok: false, code: answer.code, run };
+    const { reading } = answer;
     if (reading.kind === "decline") {
       return { ok: false, code: "no_edit", reason: reading.reason, run };
     }
