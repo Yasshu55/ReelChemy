@@ -16,14 +16,14 @@ import {
 } from "../packages/edl/src/index.ts";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
 import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
-import { parseWorkerEnv } from "../workers/media-worker/src/env.mjs";
-import { createWorkerServer } from "../workers/media-worker/src/local-server.mjs";
-import { runProcess } from "../workers/media-worker/src/process.mjs";
-import { createRenderHandler, exportKey } from "../workers/media-worker/src/render.mjs";
-import { verifySignature } from "../workers/media-worker/src/transport.mjs";
-import { mediaTools } from "./fixtures/media.mjs";
-import { makeNumberedMedia, readFrameNumbers } from "./fixtures/numbered.mjs";
-import { findRenderBrowser, makeBundle } from "./fixtures/render-browser.mjs";
+import { parseWorkerEnv } from "../workers/media-worker/src/env.ts";
+import { createWorkerServer } from "../workers/media-worker/src/local-server.ts";
+import { runProcess } from "../workers/media-worker/src/process.ts";
+import { createRenderHandler, exportKey } from "../workers/media-worker/src/render.ts";
+import { verifySignature } from "../workers/media-worker/src/transport.ts";
+import { mediaTools } from "./fixtures/media.ts";
+import { makeNumberedMedia, readFrameNumbers } from "./fixtures/numbered.ts";
+import { findRenderBrowser, makeBundle } from "./fixtures/render-browser.ts";
 
 vi.setConfig({ testTimeout: 120_000 });
 

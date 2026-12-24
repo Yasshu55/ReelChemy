@@ -15,10 +15,10 @@ import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
 import { buildSchedule } from "../packages/edl/src/index.ts";
 import { addSession } from "./fixtures/browser.ts";
 import { db, downloadExport, env, exportPanel, open, read } from "./fixtures/editor.ts";
-import { readMarks } from "./fixtures/markers.mjs";
+import { readMarks } from "./fixtures/markers.ts";
 import { exportAndCompare, note, operations } from "./fixtures/parity.ts";
 import { removeUsers, startSession } from "./fixtures/project.ts";
-import { requireClip } from "./fixtures/speech.mjs";
+import { requireClip } from "./fixtures/speech.ts";
 
 const cloud = env.WORKER_ORIGIN.endsWith(".modal.run") && Boolean(env.WORKER_CALLBACK_ORIGIN);
 test.skip(!cloud, "Needs the worker on Modal, see docs/modal.md.");

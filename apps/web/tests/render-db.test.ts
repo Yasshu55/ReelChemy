@@ -5,12 +5,12 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { projects } from "../src/db/schema.ts";
 import { describeExportFailure, readExport, startExport } from "../src/lib/render-client.ts";
 import { attachmentHeader, exportKey } from "../src/lib/render.ts";
-import { parseWorkerEnv } from "../../../workers/media-worker/src/env.mjs";
-import type { Job } from "../../../workers/media-worker/src/run.mjs";
+import { parseWorkerEnv } from "../../../workers/media-worker/src/env.ts";
+import type { Job } from "../../../workers/media-worker/src/run.ts";
 import {
   createRenderHandler,
   exportKey as workerExportKey,
-} from "../../../workers/media-worker/src/render.mjs";
+} from "../../../workers/media-worker/src/render.ts";
 import { fakeEnv } from "./fixtures.ts";
 import { createTestDb } from "./pglite.ts";
 import { describeRender, failed, progress, rendered, renderTools } from "./render.ts";

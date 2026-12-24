@@ -13,10 +13,10 @@ import { pipelineRuns, projects, users } from "../apps/web/src/db/schema.ts";
 import { parseWebEnv } from "../apps/web/src/lib/env.ts";
 import type { ProjectView } from "../apps/web/src/lib/project-view.ts";
 import { removeUsers } from "./fixtures/project.ts";
-import { expectedWords, requireClip } from "./fixtures/speech.mjs";
+import { expectedWords, requireClip } from "./fixtures/speech.ts";
 
 const offline = process.env.E2E_OFFLINE === "1";
-if (offline) await import("./fixtures/offline-fetch.mjs");
+if (offline) await import("./fixtures/offline-fetch.ts");
 
 const env = parseWebEnv({ ...process.env, NODE_ENV: "test" });
 const db = createDb(env.DATABASE_URL);

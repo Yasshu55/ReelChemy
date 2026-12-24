@@ -20,8 +20,8 @@ In PowerShell, from the repository root:
 ```powershell
 pnpm install
 Copy-Item .env.example .env.local
-node scripts/auth-keys.mjs
-node scripts/doctor.mjs
+node scripts/auth-keys.ts
+node scripts/doctor.ts
 pnpm typecheck
 pnpm test
 pnpm dev
@@ -53,8 +53,8 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `R2_ACCOUNT_ID`, `R2_BUCKET` | web, worker | 0.8 | Required. Test bucket only |
 | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | web | 0.8 | Required. The worker never uses them |
 | `DATABASE_URL` | web | 1.1 | Required. Neon test branch |
-| `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_ACTIVE_KID`, `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEYS`, `AUTH_COOKIE_SECRET` | web | 1.2, 1.4 | Required. Created by `node scripts/auth-keys.mjs` |
-| `WORKER_ORIGIN` | web | 1.7 | Required. Created by `node scripts/auth-keys.mjs`. HTTPS is required in production |
+| `JWT_ISSUER`, `JWT_AUDIENCE`, `JWT_ACTIVE_KID`, `JWT_PRIVATE_KEY`, `JWT_PUBLIC_KEYS`, `AUTH_COOKIE_SECRET` | web | 1.2, 1.4 | Required. Created by `node scripts/auth-keys.ts` |
+| `WORKER_ORIGIN` | web | 1.7 | Required. Created by `node scripts/auth-keys.ts`. HTTPS is required in production |
 | `WORKER_CALLBACK_ORIGIN` | web | 4.5 | Only for a worker on Modal and a web app on this computer. See [modal.md](modal.md) |
 | `RENDER_CONCURRENCY` | worker | 4.5 | Optional. Pages that draw an export at once |
 | `WORKER_DISPATCH_KEY`, `WORKER_CALLBACK_KEY` | web, worker | 1.7 | Required, and must differ. Created by the same script |
@@ -72,11 +72,11 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `LOCAL_CLI_PORT` | web, local AI | 3.2 | Optional, default 4101 |
 | `LANGFUSE_BASE_URL`, `LANGFUSE_PROJECT_ID`, `LANGFUSE_SECRET_KEY` | web | 3.4 | Optional, all three or none. Sends tokens, cost, time and result of each AI edit to Langfuse, never any text. The base URL depends on your region |
 
-A setting takes effect once its ticket adds it to `env.ts` or `env.mjs`. Setting it earlier is harmless.
+A setting takes effect once its ticket adds it to `apps/web/src/lib/env.ts` or `workers/media-worker/src/env.ts`. Setting it earlier is harmless.
 
 ### Session and worker keys
 
-`node scripts/auth-keys.mjs` adds any missing session and worker settings to `.env.local`. It never replaces or prints a value.
+`node scripts/auth-keys.ts` adds any missing session and worker settings to `.env.local`. It never replaces or prints a value.
 
 To change the signing key without signing anyone out:
 
@@ -164,7 +164,7 @@ To check only the files, for example before a deployment:
 
 ```bash
 pnpm --filter @reelchemy/web exec opennextjs-cloudflare build
-node scripts/check-bundle.mjs
+node scripts/check-bundle.ts
 ```
 
 It fails if the server code contains the media worker, tools that start programs, test code or a value from `.env.local`, or is larger than the 3 MiB (compressed) of Workers Free.

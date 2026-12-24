@@ -8,11 +8,11 @@ import {
   analyzeAudio,
   mergeSilences,
   parseSilences,
-} from "../workers/media-worker/src/analysis.mjs";
-import { createMaster } from "../workers/media-worker/src/master.mjs";
-import { probeMedia } from "../workers/media-worker/src/probe.mjs";
-import { runProcess } from "../workers/media-worker/src/process.mjs";
-import { ffmpeg, mediaTools } from "./fixtures/media.mjs";
+} from "../workers/media-worker/src/analysis.ts";
+import { createMaster } from "../workers/media-worker/src/master.ts";
+import { probeMedia } from "../workers/media-worker/src/probe.ts";
+import { runProcess } from "../workers/media-worker/src/process.ts";
+import { ffmpeg, mediaTools } from "./fixtures/media.ts";
 
 let folder: string;
 beforeAll(async () => {

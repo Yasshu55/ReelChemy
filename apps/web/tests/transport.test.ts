@@ -9,13 +9,13 @@ import { fakeEnv } from "./fixtures.ts";
 import { respond } from "../src/lib/http.ts";
 import { readWorkerEvent, signedHeaders } from "../src/lib/webhook.ts";
 import { dispatchJob } from "../src/lib/worker.ts";
-import { parseWorkerEnv } from "../../../workers/media-worker/src/env.mjs";
-import { createWorkerServer } from "../../../workers/media-worker/src/local-server.mjs";
-import type { JobHandler } from "../../../workers/media-worker/src/run.mjs";
+import { parseWorkerEnv } from "../../../workers/media-worker/src/env.ts";
+import { createWorkerServer } from "../../../workers/media-worker/src/local-server.ts";
+import type { JobHandler } from "../../../workers/media-worker/src/run.ts";
 import {
   sendCallback,
   signedHeaders as workerHeaders,
-} from "../../../workers/media-worker/src/transport.mjs";
+} from "../../../workers/media-worker/src/transport.ts";
 
 const base = fakeEnv();
 const workerEnv = parseWorkerEnv({

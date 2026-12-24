@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { findProblems, MAX_GZIP_BYTES, secretsOf } from "../scripts/check-bundle.mjs";
+import { findProblems, MAX_GZIP_BYTES, secretsOf } from "../scripts/check-bundle.ts";
 
 const own = Array.from({ length: 20 }, (_, i) => ({ file: `apps/web/src/lib/${i}.ts`, content: "" }));
 const good = { sources: own, files: [{ name: "worker.js", text: "ok" }], secrets: {}, gzipBytes: 1 };
@@ -13,7 +13,7 @@ it("accepts a clean bundle", () => {
 });
 
 it.each([
-  ["workers/media-worker/src/probe.mjs", "", "must not be on the server: workers/"],
+  ["workers/media-worker/src/probe.ts", "", "must not be on the server: workers/"],
   ["apps/web/tests/pglite.ts", "", "must not be on the server: apps/web/tests"],
   ["node_modules/.pnpm/@remotion+renderer@4/node_modules/@remotion/renderer/dist/x.js", "", "@remotion/renderer"],
   ["node_modules/.pnpm/execa@5/node_modules/execa/index.js", "", "execa"],

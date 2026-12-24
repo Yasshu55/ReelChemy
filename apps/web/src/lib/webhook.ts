@@ -1,5 +1,5 @@
 // Signed messages between this app and the worker, SPEC.md §6.3.
-// workers/media-worker/src/transport.mjs implements the same format. Change
+// workers/media-worker/src/transport.ts implements the same format. Change
 // both together. transport.test.ts runs them against each other.
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { z } from "zod";

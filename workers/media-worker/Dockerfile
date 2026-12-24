@@ -13,10 +13,10 @@ RUN pnpm install --frozen-lockfile --filter "@reelchemy/media-worker..."
 COPY packages packages
 COPY workers workers
 # Bundled now, so no export waits for it. Then only what runs is kept.
-RUN node workers/media-worker/scripts/bundle.mjs
+RUN node workers/media-worker/scripts/bundle.ts
 RUN rm -rf node_modules packages/edl/node_modules packages/remotion/node_modules workers/media-worker/node_modules
 RUN pnpm install --prod --frozen-lockfile --filter "@reelchemy/media-worker..."
-RUN rm -rf apps workers/media-worker/scripts/bundle.mjs
+RUN rm -rf apps workers/media-worker/scripts/bundle.ts
 
 FROM node:22.24.0-bookworm-slim
 ENV NODE_ENV=production
@@ -33,5 +33,5 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=build /app /app
 # Chrome Headless Shell in the version that this Remotion was made for.
-RUN node workers/media-worker/scripts/install-browser.mjs
-CMD ["node", "workers/media-worker/src/run-job.mjs"]
+RUN node workers/media-worker/scripts/install-browser.ts
+CMD ["node", "workers/media-worker/src/run-job.ts"]

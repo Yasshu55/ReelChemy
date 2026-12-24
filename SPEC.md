@@ -97,13 +97,13 @@ A production-grade, browser-based AI video editor for 9:16 vertical talking-head
 ├── workers/
 │   └── media-worker/              # Local Node/Docker runner + Modal Python entrypoint
 │       ├── Dockerfile             # node:22-bookworm-slim + Chromium libs + FFmpeg + pre-bundled Remotion
-│       ├── modal_app.py           # Modal functions wrapping ingest.mjs & render.mjs
+│       ├── modal_app.py           # Modal functions wrapping ingest.ts & render.ts
 │       ├── dev/                   # Isolated CLI server and LocalCliProvider
 │       ├── src/
-│       │   ├── stt/               # index.mjs, deepgram.mjs, sarvam.mjs, batch.mjs
-│       │   ├── ingest.mjs         # ffprobe -> silence detect -> extract audio -> SttProvider -> callback
-│       │   ├── render.mjs         # selectComposition + renderMedia -> R2 upload -> callback
-│       │   └── local-server.mjs   # Lightweight localhost HTTP server for $0 local dev without Modal
+│       │   ├── stt/               # index.ts, deepgram.ts, sarvam.ts, batch.ts
+│       │   ├── ingest.ts          # ffprobe -> silence detect -> extract audio -> SttProvider -> callback
+│       │   ├── render.ts          # selectComposition + renderMedia -> R2 upload -> callback
+│       │   └── local-server.ts    # Lightweight localhost HTTP server for $0 local dev without Modal
 └── evals/                         # Built in final layer: Golden dataset, runner, judge rubric
 ```
 
@@ -338,7 +338,7 @@ Route sarvam-105b through ApiProvider’s OpenAI-compatible chat adapter with ba
 
 ### 7.1 Ingest and source clock
 
-In workers/media-worker/src/ingest.mjs, use shell-free spawn or execFile with explicit argument arrays. Probe actual video and audio streams with ffprobe before any paid transcription. Enforce 1–104857600 bytes, up to 60 s inclusive. Reject above 65 s immediately as a hard safety guard. Reject (60,65] before STT as over product limit. Set meta.sourceDurationMs.max to 60000. Reject missing or inconsistent durations unless bounded decoding establishes the actual duration. Cap decoded dimensions, frames, execution time and scratch space. Check actual streams, rotation and decodability.
+In workers/media-worker/src/ingest.ts, use shell-free spawn or execFile with explicit argument arrays. Probe actual video and audio streams with ffprobe before any paid transcription. Enforce 1–104857600 bytes, up to 60 s inclusive. Reject above 65 s immediately as a hard safety guard. Reject (60,65] before STT as over product limit. Set meta.sourceDurationMs.max to 60000. Reject missing or inconsistent durations unless bounded decoding establishes the actual duration. Cap decoded dimensions, frames, execution time and scratch space. Check actual streams, rotation and decodability.
 
 Align video and audio to one zero-based presentation clock, preserving relative stream offsets with padding or trimming. From that clock create a private, immutable fast-start H.264 yuv420p 30 fps CFR playback master with rotation applied and a 48 kHz PCM audio sidecar. Use this master for both preview and export to avoid browser codec gaps, variable-frame-rate seek errors and raw PUT replacement. Derive 16 kHz mono PCM WAV for STT and silencedetect=noise=-32dB:d=0.15 from the same audio. Clamp, sort and union overlapping silences, close trailing silence at EOF and store even the 150–349 ms events. Keep millisecond source time throughout analysis.
 
@@ -346,7 +346,7 @@ Align video and audio to one zero-based presentation clock, preserving relative 
 
 ### 7.2 Transcription and normalization
 
-Dispatch only through workers/media-worker/src/stt/index.mjs. SttProvider.transcribe takes WAV, durationMs, mode, abort signal and jobId. Return provider, model, mode, providerRequestId if available, raw response for private storage, and ordered words {text, startMs, endMs, confidence: number | null, isFiller, timing: measured | interpolated}. Validate vendor JSON before conversion. Convert seconds to nearest integer ms once. Only adapter input to packages/edl/src/normalize.ts may contain null endpoints. Never fabricate confidence.
+Dispatch only through workers/media-worker/src/stt/index.ts. SttProvider.transcribe takes WAV, durationMs, mode, abort signal and jobId. Return provider, model, mode, providerRequestId if available, raw response for private storage, and ordered words {text, startMs, endMs, confidence: number | null, isFiller, timing: measured | interpolated}. Validate vendor JSON before conversion. Convert seconds to nearest integer ms once. Only adapter input to packages/edl/src/normalize.ts may contain null endpoints. Never fabricate confidence.
 
 Deepgram Nova-3 uses the §2 query including filler_words=true. Read one channel's best alternative words once, display punctuated_word or word, classify exact normalized raw tokens uh and um before display edits. Do not double-count utterances or infer deletion from punctuation. Sarvam saaras:v4 uses timestamp_granularity=word and an explicit supported mode. Use REST through 30 s, then one Batch file with job_parameters.timestamp_granularity=word. Submit, upload, start, poll with bounded backoff/deadline, fetch and validate file result. Record batch ID for retries. Times already refer to the whole file. Do not offset them. Avoid custom splitting, which needs a fallback for continuous speech, boundary deduplication and lost context. Never assume every mode preserves fillers. Map the stored default to transcribe for Sarvam. Support codemix, translit and verbatim explicitly.
 
@@ -391,7 +391,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Layer 1 — Auth, Direct Upload & Media Ingest Engine:**
   - Wire Drizzle and Neon HTTP with custom jose sessions, Google OIDC with PKCE and a protected dashboard. Enforce §6.1.
   - Implement R2 presigned upload dropzone (60s/100MB client + server validation).
-  - Build `workers/media-worker/src/ingest.mjs` + `local-server.mjs` running locally on your machine.
+  - Build `workers/media-worker/src/ingest.ts` + `local-server.ts` running locally on your machine.
   - Verify a 45 s MP4 through each provider, from upload through saved v1.
 - **Layer 2 — Shared Remotion Video Engine & Interactive Studio UI:**
   - Build `packages/remotion` (`TalkingHeadComp`, 3 caption presets, `TitleCard`, bundled SFX cues, shared PCM splicing).
@@ -402,7 +402,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
   - Wire Langfuse OTel tracing and `pipeline_runs` logging. `tracing.ts` sends the spans itself. The `@langfuse/vercel-ai-sdk` package would record prompts and answers by default and miss the local CLI provider, which does not use the AI SDK.
   - Connect the Studio AI Chat sidebar: user prompt -> structured `EdlPatchResponseSchema` -> deterministic `applyPatch()` -> instant browser preview update -> Undo support.
 - **Layer 4 — End-to-End 1080p MP4 Export Pipeline:**
-  - Implement `workers/media-worker/src/render.mjs` (`selectComposition` + `renderMedia` with H.264/AAC, `enableMultiProcessOnLinux`).
+  - Implement `workers/media-worker/src/render.ts` (`selectComposition` + `renderMedia` with H.264/AAC, `enableMultiProcessOnLinux`).
   - Verify local exports against §7.4 frame IDs, decoded audio and listening checks before Modal.
   - Package `workers/media-worker` into Modal (`modal_app.py` + `Dockerfile` with pre-bundled Remotion + `npx remotion browser ensure`) and verify cloud render -> R2 upload -> signed MP4 download.
 

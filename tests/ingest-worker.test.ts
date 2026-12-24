@@ -19,15 +19,15 @@ import {
 } from "vitest";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
 import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
-import { parseWorkerEnv } from "../workers/media-worker/src/env.mjs";
+import { parseWorkerEnv } from "../workers/media-worker/src/env.ts";
 import {
   createIngestHandler,
   outputKeys,
-} from "../workers/media-worker/src/ingest.mjs";
-import { createWorkerServer } from "../workers/media-worker/src/local-server.mjs";
-import { verifySignature } from "../workers/media-worker/src/transport.mjs";
+} from "../workers/media-worker/src/ingest.ts";
+import { createWorkerServer } from "../workers/media-worker/src/local-server.ts";
+import { verifySignature } from "../workers/media-worker/src/transport.ts";
 import deepgram from "./fixtures/deepgram.json" with { type: "json" };
-import { ffmpeg, makeClip, mediaTools } from "./fixtures/media.mjs";
+import { ffmpeg, makeClip, mediaTools } from "./fixtures/media.ts";
 import sarvam from "./fixtures/sarvam.json" with { type: "json" };
 
 const web = fakeEnv();
@@ -476,9 +476,9 @@ it("reaches speech providers only through the adapters", async () => {
   const files = await readdir(folder, { recursive: true });
   const direct = [];
   for (const file of files) {
-    if (!file.endsWith(".mjs") || file.startsWith("stt")) continue;
+    if (!file.endsWith(".ts") || file.startsWith("stt")) continue;
     const text = await readFile(path.join(folder, file), "utf8");
-    if (/api\.(deepgram|sarvam)|stt\/(?!index\.mjs)\w+\.mjs/.test(text)) {
+    if (/api\.(deepgram|sarvam)|stt\/(?!index\.ts)\w+\.ts/.test(text)) {
       direct.push(file);
     }
   }

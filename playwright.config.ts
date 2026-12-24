@@ -3,8 +3,8 @@ import { pathToFileURL } from "node:url";
 import { defineConfig } from "@playwright/test";
 import { fakeAuthSettings } from "./apps/web/tests/fixtures.ts";
 import live from "./playwright.live.config.ts";
-import { STAND_IN } from "./tests/fixtures/offline-fetch.mjs";
-import { findRenderBrowser } from "./tests/fixtures/render-browser.mjs";
+import { STAND_IN } from "./tests/fixtures/offline-fetch.ts";
+import { findRenderBrowser } from "./tests/fixtures/render-browser.ts";
 
 // Runs every browser test against stand-ins, for free. No request leaves this
 // machine, and nothing in .env.local is used:
@@ -32,7 +32,7 @@ if (process.env.E2E_OFFLINE !== "1") {
   });
 }
 const preload = pathToFileURL(
-  path.join(import.meta.dirname, "tests/fixtures/offline-fetch.mjs"),
+  path.join(import.meta.dirname, "tests/fixtures/offline-fetch.ts"),
 ).href;
 
 export default defineConfig({
@@ -41,12 +41,12 @@ export default defineConfig({
   testMatch: "*.spec.ts",
   webServer: [
     {
-      command: "node tests/fixtures/stand-in.mjs",
+      command: "node tests/fixtures/stand-in.ts",
       url: `${STAND_IN}/health`,
       reuseExistingServer: false,
     },
     {
-      command: "node scripts/dev.mjs",
+      command: "node scripts/dev.ts",
       url: "http://localhost:3000/login",
       reuseExistingServer: false,
       timeout: 120_000,

@@ -8,20 +8,20 @@ import { parseWebEnv } from "../apps/web/src/lib/env.ts";
 import { getLlmProvider, LlmError } from "../apps/web/src/lib/llm/index.ts";
 import { createLocalClient } from "../apps/web/src/lib/llm/local-client.ts";
 import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
-import { createCliServer } from "../workers/media-worker/dev/cli-server.mjs";
+import { createCliServer } from "../workers/media-worker/dev/cli-server.ts";
 import {
   createLocalCliProvider,
   LocalCliError,
   resolveCli,
-} from "../workers/media-worker/dev/local-cli.mjs";
-import { parseWorkerEnv } from "../workers/media-worker/src/env.mjs";
+} from "../workers/media-worker/dev/local-cli.ts";
+import { parseWorkerEnv } from "../workers/media-worker/src/env.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
 const allowed = { NODE_ENV: "development", ALLOW_LOCAL_CLI_LLM: "true" };
 /** Node is a native program, so arguments reach the stand-in as they would reach the real tool. */
 const command: [string, ...string[]] = [
   process.execPath,
-  path.join(root, "tests", "fixtures", "fake-cli.mjs"),
+  path.join(root, "tests", "fixtures", "fake-cli.ts"),
 ];
 const ask = (model: string, content = "Make it blue") => ({
   model,
@@ -338,7 +338,7 @@ describe("production", () => {
         .map((file) => readFileSync(path.join(root, directory, file), "utf8"));
     for (const source of files("apps/web/src")) {
       expect(source).not.toMatch(/from\s+["'](node:)?child_process["']/);
-      expect(source).not.toMatch(/(from|import)\s*\(?["'][^"']*(media-worker|cli-server|local-cli(\.mjs)?["'])/);
+      expect(source).not.toMatch(/(from|import)\s*\(?["'][^"']*(media-worker|cli-server|local-cli(\.ts)?["'])/);
     }
     for (const source of files("workers/media-worker/src")) {
       expect(source).not.toMatch(/(from|import)\s*\(?["'][^"']*\/dev\/[^"']*["']/);

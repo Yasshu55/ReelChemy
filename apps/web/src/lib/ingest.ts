@@ -44,7 +44,7 @@ const StartSchema = z
   )
   .or(z.strictObject({}));
 
-/** Must match outputKeys in the worker's ingest.mjs. A test compares them. */
+/** Must match outputKeys in the worker's ingest.ts. A test compares them. */
 export function mediaKeys(projectId: string, jobId: string) {
   const folder = `derived/${projectId}/${jobId}`;
   return { playbackKey: `${folder}/master.mp4`, audioKey: `${folder}/audio.wav` };
@@ -203,7 +203,7 @@ export async function startIngest(
 }
 
 const latencyMs = z.int().nonnegative().max(2_147_483_647);
-/** IngestEvent in the worker's ingest.mjs. */
+/** IngestEvent in the worker's ingest.ts. */
 const EventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("batch"),

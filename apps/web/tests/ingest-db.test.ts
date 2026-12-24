@@ -7,12 +7,12 @@ import {
   startProcessing,
 } from "../src/lib/ingest-client.ts";
 import { mediaKeys } from "../src/lib/ingest.ts";
-import { parseWorkerEnv } from "../../../workers/media-worker/src/env.mjs";
+import { parseWorkerEnv } from "../../../workers/media-worker/src/env.ts";
 import {
   createIngestHandler,
   outputKeys,
-} from "../../../workers/media-worker/src/ingest.mjs";
-import type { Job } from "../../../workers/media-worker/src/run.mjs";
+} from "../../../workers/media-worker/src/ingest.ts";
+import type { Job } from "../../../workers/media-worker/src/run.ts";
 import { fakeEnv } from "./fixtures.ts";
 import { describeIngest, ingestTools, success } from "./ingest.ts";
 import { createTestDb } from "./pglite.ts";

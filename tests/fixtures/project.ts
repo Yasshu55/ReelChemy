@@ -21,7 +21,7 @@ import {
   compileInitialEdl,
   type EdlOperation,
 } from "../../packages/edl/src/index.ts";
-import { makeNumberedMedia, readFrameNumber } from "./numbered.mjs";
+import { makeNumberedMedia, readFrameNumber } from "./numbered.ts";
 
 const SECONDS = 12;
 /** Two long pauses and one "um". Together they give three cuts. */

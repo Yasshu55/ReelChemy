@@ -8,7 +8,7 @@
 On Windows, this makes one with a built-in computer voice, so nobody's consent is needed. It works offline and needs FFmpeg:
 
 ```powershell
-node tests/fixtures/make-speech.mjs
+node tests/fixtures/make-speech.ts
 ```
 
 ## Script

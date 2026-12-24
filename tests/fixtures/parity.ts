@@ -8,8 +8,8 @@ import { buildSchedule, type EdlOperation, type EdlV1, mapOutputFrameToSourceFra
 import { buildAudioTrack, decodeWav } from "../../packages/remotion/src/audio-track.ts";
 import { getCaptionPages, pageAt } from "../../packages/remotion/src/captions/pages.ts";
 import { downloadExport, exportPanel, expectSeek } from "./editor.ts";
-import { compareSound, HIGHLIGHT, readMarks, readSound, sameBox } from "./markers.mjs";
-import { makeNumberedMedia } from "./numbered.mjs";
+import { compareSound, HIGHLIGHT, readMarks, readSound, sameBox } from "./markers.ts";
+import { makeNumberedMedia } from "./numbered.ts";
 import { words } from "./project.ts";
 
 const PER_FRAME = 1_600;

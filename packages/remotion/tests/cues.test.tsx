@@ -59,7 +59,7 @@ const placed = (edl: EdlV1) => {
 
 describe("the sound files", () => {
   it("are the same bytes in the web app and the export", async () => {
-    await promisify(execFile)(process.execPath, [path.join(root, "scripts/sync-assets.mjs")]);
+    await promisify(execFile)(process.execPath, [path.join(root, "scripts/sync-assets.ts")]);
     const source = path.join(root, "packages/remotion/public/sfx");
     const copy = path.join(root, "apps/web/public/sfx");
     const names = SfxTypeSchema.options.map((type) => `${type}.wav`);

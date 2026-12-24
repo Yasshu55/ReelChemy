@@ -33,7 +33,7 @@ const StartSchema = z.strictObject({
   versionId: z.uuid(),
 });
 
-/** Must match exportKey in the worker's render.mjs. A test compares them. */
+/** Must match exportKey in the worker's render.ts. A test compares them. */
 export function exportKey(projectId: string, jobId: string): string {
   return `derived/${projectId}/${jobId}/export.mp4`;
 }
@@ -108,7 +108,7 @@ export async function startRender(
 }
 
 const latencyMs = z.int().nonnegative().max(2_147_483_647);
-/** RenderEvent in the worker's render.mjs. */
+/** RenderEvent in the worker's render.ts. */
 const EventSchema = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("progress"),

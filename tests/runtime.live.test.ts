@@ -11,7 +11,7 @@ import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { checkBundle, secretsOf } from "../scripts/check-bundle.mjs";
+import { checkBundle, secretsOf } from "../scripts/check-bundle.ts";
 import { eq } from "../apps/web/tests/drizzle.ts";
 import { fakeAuthSettings } from "../apps/web/tests/fixtures.ts";
 import { type DispatchedJob, success } from "../apps/web/tests/ingest.ts";
@@ -25,7 +25,7 @@ import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
 
 // Loading offline-fetch below replaces it.
 const realFetch = globalThis.fetch;
-const { STAND_IN } = await import("./fixtures/offline-fetch.mjs");
+const { STAND_IN } = await import("./fixtures/offline-fetch.ts");
 
 const root = path.resolve(import.meta.dirname, "..");
 const web = path.join(root, "apps/web");
@@ -122,7 +122,7 @@ beforeAll(async () => {
   });
   bundle = checkBundle(out, secretsOf(settings));
 
-  standIn = spawn(process.execPath, ["tests/fixtures/stand-in.mjs"], { cwd: root, stdio: "inherit" });
+  standIn = spawn(process.execPath, ["tests/fixtures/stand-in.ts"], { cwd: root, stdio: "inherit" });
   await vi.waitFor(() => realFetch(`${STAND_IN}/health`), { timeout: 30_000 });
   db = createDb(env.DATABASE_URL);
 

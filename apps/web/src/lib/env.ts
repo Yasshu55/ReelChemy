@@ -77,7 +77,7 @@ export const WebEnvSchema = z
     NODE_ENV: z.enum(["development", "test", "production"]),
     APP_ORIGIN: OriginSchema,
     DATABASE_URL: DatabaseUrlSchema,
-    // Session tokens. `node scripts/auth-keys.mjs` creates these.
+    // Session tokens. `node scripts/auth-keys.ts` creates these.
     JWT_ISSUER: OriginSchema,
     JWT_AUDIENCE: z.string().regex(/^[\w.-]+$/, "must be a plain name"),
     JWT_ACTIVE_KID: z.string().regex(/^[\w-]+$/, "must be a plain key ID"),

@@ -17,18 +17,18 @@ import {
   downloadSource,
   MAX_SOURCE_BYTES,
   rawStoragePrefix,
-} from "../workers/media-worker/src/download.mjs";
-import { probeMedia } from "../workers/media-worker/src/probe.mjs";
+} from "../workers/media-worker/src/download.ts";
+import { probeMedia } from "../workers/media-worker/src/probe.ts";
 import {
   runProcess,
   withJobDirectory,
-} from "../workers/media-worker/src/process.mjs";
+} from "../workers/media-worker/src/process.ts";
 import {
   declareWebmDuration,
   ffmpeg,
   makeClip,
   mediaTools,
-} from "./fixtures/media.mjs";
+} from "./fixtures/media.ts";
 
 let folder: string;
 beforeAll(async () => {

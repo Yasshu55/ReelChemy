@@ -1,6 +1,6 @@
 # The media worker on Modal
 
-Modal runs the same JavaScript as `pnpm dev`, in a container made from `workers/media-worker/Dockerfile`. A small endpoint checks each job's signature, starts the job and answers at once. The job reports to the web app like the local worker does.
+Modal runs the same TypeScript as `pnpm dev`, in a container made from `workers/media-worker/Dockerfile`. A small endpoint checks each job's signature, starts the job and answers at once. The job reports to the web app like the local worker does.
 
 | File in `workers/media-worker` | What it does |
 |---|---|
@@ -43,7 +43,7 @@ Then look at `test-results/container-captions.jpg`. Every script must be readabl
 The worker needs the https address where it can reach the web app. Send its settings to Modal, then deploy:
 
 ```powershell
-node scripts/modal-secret.mjs https://your-web-app.example
+node scripts/modal-secret.ts https://your-web-app.example
 ```
 
 ```powershell

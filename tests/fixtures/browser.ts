@@ -28,7 +28,7 @@ export interface StorageOptions {
 
 /**
  * Passes the browser's storage requests on to the stand-in. The browser itself
- * cannot load offline-fetch.mjs.
+ * cannot load offline-fetch.ts.
  */
 export async function routeStorage(
   context: BrowserContext,

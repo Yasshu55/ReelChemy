@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { builtinModules } from "node:module";
 import path from "node:path";
@@ -130,7 +131,7 @@ describe("workspace", () => {
     }
   });
 
-  it("compiles strictly and checks worker JavaScript", () => {
+  it("compiles strictly and holds no JavaScript of our own", () => {
     const read = (file: string) =>
       ts.readConfigFile(path.join(root, file), ts.sys.readFile).config as {
         extends?: string;
@@ -142,8 +143,12 @@ describe("workspace", () => {
       expect(config.extends, dir).toBe("../../tsconfig.base.json");
       expect(config.compilerOptions?.strict, dir).toBeUndefined();
     }
-    expect(read("workers/media-worker/tsconfig.json").compilerOptions).toMatchObject(
-      { allowJs: true, checkJs: true },
+    const patterns = ["*.js", "*.mjs", "*.cjs", "*.jsx"];
+    const found = execFileSync(
+      "git",
+      ["ls-files", "--cached", "--others", "--exclude-standard", "--", ...patterns],
+      { cwd: root, encoding: "utf8", windowsHide: true },
     );
+    expect(found).toBe("");
   });
 });

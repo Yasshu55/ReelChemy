@@ -1,6 +1,6 @@
 """Checks a signed job before the cloud accepts it, SPEC.md §6.3.
 
-src/transport.mjs and src/local-server.mjs do the same on a developer's
+src/transport.ts and src/local-server.ts do the same on a developer's
 computer. Change them together. tests/dispatch.test.ts runs this file against
 the web app's own signatures. It needs nothing but Python.
 """

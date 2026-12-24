@@ -14,7 +14,7 @@ import {
   startRender,
 } from "../src/lib/render.ts";
 import { signedHeaders } from "../src/lib/webhook.ts";
-import type { RenderEvent } from "../../../workers/media-worker/src/render.mjs";
+import type { RenderEvent } from "../../../workers/media-worker/src/render.ts";
 import { historyTools, patchOf, setText } from "./history.ts";
 
 type Tools = ReturnType<typeof historyTools>;

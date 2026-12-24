@@ -14,7 +14,7 @@ import { seedProject, shownFrame, startSession } from "./project.ts";
 
 /** False only in the cloud test, which uses the real services. */
 const offline = process.env.E2E_OFFLINE === "1";
-if (offline) await import("./offline-fetch.mjs");
+if (offline) await import("./offline-fetch.ts");
 
 export const env = parseWebEnv({ ...process.env, NODE_ENV: "test" });
 export const db = createDb(env.DATABASE_URL);

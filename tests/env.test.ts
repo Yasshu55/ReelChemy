@@ -4,8 +4,8 @@ import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { fakeAuthSettings } from "../apps/web/tests/fixtures.ts";
 import { parseWebEnv } from "../apps/web/src/lib/env.ts";
-import { checkSettings, pnpmCandidates } from "../scripts/doctor.mjs";
-import { parseCloudEnv, parseWorkerEnv } from "../workers/media-worker/src/env.mjs";
+import { checkSettings, pnpmCandidates } from "../scripts/doctor.ts";
+import { parseCloudEnv, parseWorkerEnv } from "../workers/media-worker/src/env.ts";
 
 const run = promisify(execFile);
 const root = path.resolve(import.meta.dirname, "..");
@@ -231,7 +231,7 @@ describe("doctor", () => {
   it("runs as a script, reports versions and never prints secrets", async () => {
     const { code, stdout, stderr } = await run(
       process.execPath,
-      [path.join(root, "scripts", "doctor.mjs")],
+      [path.join(root, "scripts", "doctor.ts")],
       { env: { ...process.env, ...dev, DEEPGRAM_API_KEY: secret } },
     ).then(
       (output) => ({ code: 0, ...output }),

@@ -1,9 +1,7 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
-    "allowJs": true,
-    "checkJs": true,
     "types": ["node"]
   },
-  "include": ["src/**/*.mjs", "scripts/**/*.mjs", "dev/**/*.mjs"]
+  "include": ["src/**/*.ts", "scripts/**/*.ts", "dev/**/*.ts"]
 }

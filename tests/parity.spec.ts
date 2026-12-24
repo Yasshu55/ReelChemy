@@ -8,7 +8,7 @@ import { expect, test } from "@playwright/test";
 import { buildSchedule } from "../packages/edl/src/index.ts";
 import { expectSeek, open, position } from "./fixtures/editor.ts";
 import { exportAndCompare, note, operations } from "./fixtures/parity.ts";
-import { makeBundle } from "./fixtures/render-browser.mjs";
+import { makeBundle } from "./fixtures/render-browser.ts";
 
 let folder = "";
 test.beforeAll(async () => {

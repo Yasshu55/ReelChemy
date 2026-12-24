@@ -6,7 +6,7 @@ import { eq } from "../apps/web/tests/drizzle.ts";
 import { pipelineRuns } from "../apps/web/src/db/schema.ts";
 import { buildSchedule } from "../packages/edl/src/index.ts";
 import { db, expectPicture, expectSeek, open, read } from "./fixtures/editor.ts";
-import { STAND_IN } from "./fixtures/offline-fetch.mjs";
+import { STAND_IN } from "./fixtures/offline-fetch.ts";
 
 test.describe.configure({ timeout: 120_000 });
 

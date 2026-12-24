@@ -9,8 +9,8 @@ import { pipelineRuns, renderJobs } from "../apps/web/src/db/schema.ts";
 import { buildSchedule, type EdlV1, mapOutputFrameToSourceFrame } from "../packages/edl/src/index.ts";
 import { db, downloadExport, exportPanel as panel, open, read } from "./fixtures/editor.ts";
 import type { StorageOptions } from "./fixtures/browser.ts";
-import { readFrameNumbers } from "./fixtures/numbered.mjs";
-import { makeBundle } from "./fixtures/render-browser.mjs";
+import { readFrameNumbers } from "./fixtures/numbered.ts";
+import { makeBundle } from "./fixtures/render-browser.ts";
 
 test.describe.configure({ timeout: 180_000 });
 test.beforeAll(async () => {

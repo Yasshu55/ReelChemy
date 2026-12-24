@@ -1,7 +1,7 @@
 import { parseEnv } from "node:util";
 import { decodeJwt, importJWK, SignJWT } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { addMissing } from "../../../scripts/auth-keys.mjs";
+import { addMissing } from "../../../scripts/auth-keys.ts";
 import { GET as getJwks } from "../src/app/.well-known/jwks.json/route.ts";
 import {
   requireAuth,

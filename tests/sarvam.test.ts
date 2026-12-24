@@ -2,9 +2,9 @@
 // leaves this machine, and no credit is used.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
-import { parseWorkerEnv } from "../workers/media-worker/src/env.mjs";
-import { BATCH_DEADLINE_MS } from "../workers/media-worker/src/stt/batch.mjs";
-import { transcribe } from "../workers/media-worker/src/stt/index.mjs";
+import { parseWorkerEnv } from "../workers/media-worker/src/env.ts";
+import { BATCH_DEADLINE_MS } from "../workers/media-worker/src/stt/batch.ts";
+import { transcribe } from "../workers/media-worker/src/stt/index.ts";
 import sample from "./fixtures/sarvam.json" with { type: "json" };
 
 const key = "sk_sarvam-key-that-must-not-leak";

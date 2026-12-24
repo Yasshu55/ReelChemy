@@ -26,7 +26,7 @@ export default defineConfig({
     video: "off",
   },
   webServer: {
-    command: "node scripts/dev.mjs",
+    command: "node scripts/dev.ts",
     url: "http://localhost:3000/login",
     reuseExistingServer: false,
     timeout: 120_000,

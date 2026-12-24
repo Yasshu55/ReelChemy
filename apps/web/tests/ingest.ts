@@ -22,7 +22,7 @@ import {
 import type { ProjectView } from "../src/lib/project-view.ts";
 import { showProject } from "../src/lib/project-view.ts";
 import { signedHeaders } from "../src/lib/webhook.ts";
-import type { IngestEvent } from "../../../workers/media-worker/src/ingest.mjs";
+import type { IngestEvent } from "../../../workers/media-worker/src/ingest.ts";
 
 const etag = '"abc123"';
 const BYTES = 1_234;

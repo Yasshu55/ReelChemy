@@ -3,8 +3,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
 import { compileInitialEdl } from "../packages/edl/src/index.ts";
-import { parseWorkerEnv } from "../workers/media-worker/src/env.mjs";
-import { transcribe } from "../workers/media-worker/src/stt/index.mjs";
+import { parseWorkerEnv } from "../workers/media-worker/src/env.ts";
+import { transcribe } from "../workers/media-worker/src/stt/index.ts";
 import sample from "./fixtures/deepgram.json" with { type: "json" };
 
 const key = "deepgram-key-that-must-not-leak";

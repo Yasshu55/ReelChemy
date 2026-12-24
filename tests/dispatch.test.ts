@@ -7,7 +7,7 @@ import { expect, it } from "vitest";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
 import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
 import { dispatchJob } from "../apps/web/src/lib/worker.ts";
-import { workerSecret } from "../scripts/modal-secret.mjs";
+import { workerSecret } from "../scripts/modal-secret.ts";
 
 const env = fakeEnv();
 const python = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
@@ -17,15 +17,15 @@ interface Message {
   path: string;
   headers: Record<string, string>;
   body: string;
-  /** Seconds after it was signed. */
-  later?: number;
+  /** When it arrives, in seconds. Fixed here, so a slow start of Python changes nothing. */
+  now: number;
 }
 const runner = `
-import json, sys, time
+import json, sys
 sys.path.insert(0, sys.argv[1])
 from dispatch import check
 data = json.load(sys.stdin.buffer)
-print(json.dumps([check(data["env"], m["method"], m["path"], m["headers"], m["body"].encode(), time.time() + m.get("later", 0)) for m in data["messages"]]))
+print(json.dumps([check(data["env"], m["method"], m["path"], m["headers"], m["body"].encode(), m["now"]) for m in data["messages"]]))
 `;
 function check(messages: Message[]) {
   const input = JSON.stringify({ env: { WORKER_DISPATCH_KEY: env.WORKER_DISPATCH_KEY, APP_ORIGIN: env.APP_ORIGIN }, messages });
@@ -40,14 +40,14 @@ const good = { jobId, kind: "render", deadline: inOneMinute(), callbackUrl: `${e
 function message(job: unknown, { key = env.WORKER_DISPATCH_KEY, id = jobId, at = "/jobs/render", later = 0 } = {}): Message {
   const body = typeof job === "string" ? job : JSON.stringify(job);
   const headers = signedHeaders(key, { method: "POST", path: at, jobId: id, body: Buffer.from(body) });
-  return { method: "POST", path: at, headers, body, later };
+  return { method: "POST", path: at, headers, body, now: Date.now() / 1000 + later };
 }
 
 it("accepts what the web app sends", async () => {
   const sent: Message[] = [];
   for (const kind of ["ingest", "render"] as const) {
     await dispatchJob(env, { kind, jobId, deadline: new Date(good.deadline), input: { text: good.text } }, async (url, init) => {
-      sent.push({ method: "POST", path: new URL(String(url)).pathname, headers: init!.headers as Record<string, string>, body: Buffer.from(init!.body as Uint8Array).toString() });
+      sent.push({ method: "POST", path: new URL(String(url)).pathname, headers: init!.headers as Record<string, string>, body: Buffer.from(init!.body as Uint8Array).toString(), now: Date.now() / 1000 });
       return new Response(null, { status: 202 });
     });
   }

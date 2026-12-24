@@ -1,4 +1,4 @@
-// Development only. Sends prompts to workers/media-worker/dev/cli-server.mjs,
+// Development only. Sends prompts to workers/media-worker/dev/cli-server.ts,
 // which runs the AI tool. This file cannot start a program itself.
 import { z } from "zod";
 import type { WebEnv } from "../env";

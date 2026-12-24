@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { parseWebEnv, type WebEnv } from "../src/lib/env.ts";
-import { createSigningSettings } from "../../../scripts/auth-keys.mjs";
+import { createSigningSettings } from "../../../scripts/auth-keys.ts";
 
 /** Fresh keys on every call, so no key is ever stored in the repository. */
 export function fakeAuthSettings() {

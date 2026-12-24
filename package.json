@@ -8,10 +8,10 @@
     "node": ">=22.19.0 <23"
   },
   "scripts": {
-    "dev": "node scripts/dev.mjs",
+    "dev": "node scripts/dev.ts",
     "build": "pnpm --filter @reelchemy/web build",
-    "doctor": "node scripts/doctor.mjs",
-    "sync-assets": "node scripts/sync-assets.mjs",
+    "doctor": "node scripts/doctor.ts",
+    "sync-assets": "node scripts/sync-assets.ts",
     "test": "vitest run",
     "test:e2e": "playwright test",
     "typecheck": "tsc --noEmit && pnpm -r run typecheck"

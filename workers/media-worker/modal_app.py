@@ -2,7 +2,7 @@
 
 A small endpoint checks the signature, starts the job and answers at once. The
 job runs in a container made from the Dockerfile next to this file, with the
-same JavaScript as on a developer's computer.
+same TypeScript as on a developer's computer.
 """
 
 import json
@@ -52,7 +52,7 @@ def run_node(script, body=b"", **options):
 
 @app.function(image=worker_image, secrets=[secret], cpu=2, memory=4096, timeout=JOB_TIMEOUT_SECONDS, max_containers=4)
 def ingest(body: bytes):
-    run_node("src/run-job.mjs", body, check=True)
+    run_node("src/run-job.ts", body, check=True)
 
 
 # Four physical cores are eight threads. Each page that draws uses about one.
@@ -66,7 +66,7 @@ def ingest(body: bytes):
     env={"RENDER_CONCURRENCY": "6"},
 )
 def render(body: bytes):
-    run_node("src/run-job.mjs", body, check=True)
+    run_node("src/run-job.ts", body, check=True)
 
 
 @app.function(image=web_image, secrets=[secret], timeout=60, max_containers=2)
@@ -107,7 +107,7 @@ def web():
 #   modal run workers/media-worker/modal_app.py
 @app.function(image=worker_image, cpu=4, memory=8192, timeout=600, block_network=True, env={"RENDER_CONCURRENCY": "6"})
 def check_container() -> str:
-    done = run_node("scripts/check-container.mjs", stdout=subprocess.PIPE)
+    done = run_node("scripts/check-container.ts", stdout=subprocess.PIPE)
     return done.stdout.decode()
 
 
