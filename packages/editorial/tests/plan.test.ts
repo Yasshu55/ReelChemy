@@ -17,6 +17,7 @@ import {
   type Plan,
   type PlanContext,
   PlanSchema,
+  readCorrections,
   readPlan,
   RUBRIC,
   SYSTEM,
@@ -180,22 +181,23 @@ describe("reading an answer", () => {
       group("scene", [scene(28, 32, { html: "<script>" })]),
       group("captions", [scene(28, 32)]),
       group("scene", [scene(28, 32)], { needs: [7] }),
-      group("captions", [{ op: "set_word_emphasis", wordIds: ids(1, 30), emphasis: "accent" }]),
+      group("captions", [{ op: "set_word_emphasis", wordIds: [...ids(1, 4), ...ids(6, 7), ...ids(12, 16), ...ids(20, 23), ...ids(25, 27), ...ids(29, 32)], emphasis: "accent" }]),
       group("scene", [{ op: "set_speaker_focus", focus: { x: 1, y: 1 } }]),
       "nonsense",
     ]);
-    expect(plan.groups.map(({ id }) => id)).toEqual(["g1", "g4"]);
-    expect(plan.dropped).toBe(11);
-    expect(plan.problems).toHaveLength(11);
+    // The tenth works without the idea it named, so it stays.
+    expect(plan.groups.map(({ id }) => id)).toEqual(["g1", "g4", "g10"]);
+    expect(plan.dropped).toBe(10);
+    expect(plan.problems).toHaveLength(10);
+    expect(plan.refused.toSorted((a, b) => a - b)).toEqual([1, 2, 4, 5, 6, 7, 8, 10, 11, 12]);
     const about = (position: number) => plan.problems.find((line) => line.startsWith(`groups.${position}:`));
-    expect(about(1)).toMatch(/word ID does not exist.*w_9999/);
+    expect(about(1)).toMatch(/not the ID of a word.*w_9999/);
     expect(about(2)).toMatch(/w_0009|does not hold/);
     expect(about(4)).toMatch(/overlaps/);
     expect(about(5)).toMatch(/no such image|image_2|UUID/i);
     expect(about(6)).toMatch(/wrong_result/);
     expect(about(7)).toMatch(/html/);
     expect(about(8)).toMatch(/captions group may only use/);
-    expect(about(9)).toMatch(/needs a group/);
     expect(about(10)).toMatch(/more than half/);
   });
 
@@ -205,14 +207,89 @@ describe("reading an answer", () => {
       expect(reading.summary, text).toBeNull();
       expect(reading.problems, text).toHaveLength(1);
     }
-    expect(read([])).toEqual({ summary: "An edit", groups: [], problems: [], dropped: 0 });
+    expect(read([])).toEqual({ summary: "An edit", groups: [], problems: [], dropped: 0, refused: [] });
   });
 
   it("never holds more than the limits of one patch", () => {
-    const one = { op: "set_word_emphasis", wordIds: ["w_0001"], emphasis: "none" };
-    const plan = read([group("captions", Array(20).fill(one)), group("captions", Array(6).fill(one)), group("captions", Array(5).fill(one))]);
+    const one = { op: "toggle_words_deleted", wordIds: ["w_0001"], deleted: false };
+    const plan = read([group("cut", Array(20).fill(one)), group("cut", Array(6).fill(one)), group("cut", Array(5).fill(one))]);
     expect(plan.groups.map(({ id }) => id)).toEqual(["g1", "g3"]);
     expect(plan.problems[0]).toMatch(/at most 25 operations/);
+  });
+});
+
+describe("what real models get wrong", () => {
+  const speaker = (from: number, to: number, more: object = {}) => scene(from, to, { layout: "speaker", elements: [], ...more });
+  const takeaway = (wordIds: string[], says?: string) => ({ kind: "takeaway", version: 1, wordIds, ...(says ? { says } : {}) });
+  const captions = (...operations: object[]) => read([group("captions", operations)]).groups[0]?.operations;
+  const accent = (wordIds: string[], more: object = {}) => ({ op: "set_word_emphasis", wordIds, emphasis: "accent", ...more });
+
+  it("believes the words it copied more than their IDs", () => {
+    // "forty" is said twice. The place nearest to the ID is meant.
+    expect(captions(accent(["w_0014"], { says: "Forty minutes" }))).toEqual([accent(ids(15, 16))]);
+    expect(captions(accent(["w_0008"], { says: "forty" }))).toEqual([accent(["w_0011"])]);
+    // What nobody says does not count.
+    expect(captions(accent(["w_0004"], { says: "ninety percent" }))).toEqual([accent(["w_0004"])]);
+    const { groups, problems } = read([group("scene", [speaker(28, 32, { elements: [takeaway(["w_0032"], "my evenings back")] })])]);
+    expect(problems).toEqual([]);
+    expect(sceneOf(groups[0]!)?.elements).toEqual([takeaway(ids(30, 32))]);
+  });
+
+  it("joins one operation for each phrase, and leaves out whole sentences", () => {
+    expect(captions(
+      accent(["w_0004"]), accent(ids(12, 18)), accent(["w_0027"]),
+      { op: "set_word_emphasis", wordIds: ids(12, 18), emphasis: "none" },
+    )).toEqual([{ op: "set_word_emphasis", wordIds: ids(12, 18), emphasis: "none" }, accent(["w_0004", "w_0027"])]);
+    expect(read([group("captions", [accent(ids(12, 18))])])).toMatchObject({ groups: [], problems: [/phrases of 1 to 4 words/] });
+  });
+
+  it("moves a scene that misses a sentence by a few words, but never away from its words", () => {
+    const ends = (one: object) => {
+      const found = sceneOf(read([group("scene", [one])]).groups[0]!)!;
+      return [found.firstWordId, found.lastWordId];
+    };
+    expect(ends(scene(11, 17))).toEqual(["w_0012", "w_0018"]);
+    expect(ends(scene(20, 24))).toEqual(["w_0019", "w_0027"]);
+    expect(ends(scene(10, 18))).toEqual(["w_0012", "w_0018"]);
+    expect(ends(scene(10, 18, { reveals: [{ element: 0, part: 0, wordId: "w_0010", sound: null }] }))).toEqual(["w_0010", "w_0018"]);
+  });
+
+  it("drops reveals of parts that do not exist or that appear twice", () => {
+    const reveal = (element: number, part: number, wordId: string) => ({ element, part, wordId, sound: null });
+    const reveals = [reveal(0, 0, "w_0014"), reveal(0, 0, "w_0015"), reveal(0, 1, "w_0016"), reveal(3, 0, "w_0017")];
+    const { groups, problems } = read([group("scene", [scene(12, 18, { reveals })])]);
+    expect(problems).toEqual([]);
+    expect(sceneOf(groups[0]!)?.reveals).toEqual([reveals[0]]);
+  });
+
+  it("lays words alone over the speaker, not beside an empty page", () => {
+    const layoutOf = (elements: object[]) => sceneOf(read([group("scene", [scene(12, 18, { elements })])]).groups[0]!)?.layout;
+    expect(layoutOf([takeaway(ids(15, 16))])).toBe("speaker");
+    expect(layoutOf([{ kind: "paper_stack", version: 1 }, takeaway(ids(15, 16))])).toBe("split");
+  });
+
+  it("refuses scattered words as a takeaway, and passes over a scene that shows nothing new", () => {
+    const plan = read([
+      group("scene", [speaker(12, 18, { elements: [takeaway(["w_0013", "w_0016"])] })]),
+      group("scene", [speaker(28, 32)]),
+    ]);
+    expect(plan).toMatchObject({ groups: [], dropped: 1, problems: [/^groups\.0: .*follow each other/] });
+  });
+
+  it("puts corrected ideas next to the good ones", () => {
+    const first = read([group("scene", [scene(5, 7)]), group("cut", [cut(19, 20)]), group("scene", [speaker(28, 32, { elements: [takeaway(["w_0028", "w_0032"])] })])]);
+    expect(first).toMatchObject({ groups: [{ id: "g1" }], refused: [1, 2] });
+    const correct = (groups: unknown[]) => readCorrections(JSON.stringify({ summary: "Fixed", groups }), context, first);
+    const fixed = group("scene", [speaker(28, 32, { elements: [takeaway(ids(30, 32))] })]);
+    const both = correct([group("cut", [cut(8, 11)], { needs: [0] }), fixed]);
+    expect(both).toMatchObject({ summary: "An edit", dropped: 0, problems: [] });
+    expect(both.groups.map(({ id, kind, needs }) => [id, kind, needs])).toEqual([["g2", "cut", []], ["g1", "scene", []], ["g3", "scene", []]]);
+    expect(correct([fixed])).toMatchObject({ dropped: 1, groups: [{ id: "g1" }, { kind: "scene" }] });
+    expect(correct([])).toMatchObject({ dropped: 2, groups: [{ id: "g1" }] });
+    // Some answer with the whole plan again. It counts if it is not worse.
+    expect(correct([group("scene", [scene(5, 7)]), group("cut", [cut(8, 11)]), fixed])).toMatchObject({ summary: "An edit", dropped: 0, groups: [{}, {}, {}] });
+    expect(correct([cut(1, 2), cut(1, 2), cut(1, 2)])).toBe(first);
+    expect(readCorrections("Sorry", context, first)).toBe(first);
   });
 });
 
@@ -227,6 +304,16 @@ describe("cuts", () => {
     expect(uncertain(1, 7, no)).toBe(true); // Loses the "not".
     const clean = contextOf(videoOf("I want this at last. I want this at last. So it went."));
     expect(uncertain(6, 10, clean)).toBe(false);
+  });
+
+  it("never offers a cut that leaves half a sentence", () => {
+    // "Now it" and "saved. I got my" say nothing twice.
+    for (const [from, to] of [[19, 20], [27, 31]] as const) {
+      expect(read([group("cut", [cut(from, to)])])).toMatchObject({ groups: [], problems: [/half a sentence/], refused: [0] });
+    }
+    // Without punctuation nobody knows where a sentence ends, so the user decides.
+    const plain = contextOf(videoOf("one two three four five six seven eight nine ten"));
+    expect(uncertain(3, 5, plain)).toBe(true);
   });
 
   it("does not let a doubtful cut take a scene away", () => {

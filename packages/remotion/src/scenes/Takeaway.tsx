@@ -13,7 +13,7 @@ const SIZE = 150;
 
 /** Up to six of the speaker's own words, large. Each appears as it is said. */
 export function Takeaway({
-  words,
+  words: spoken,
   style,
   surface,
   box,
@@ -24,6 +24,10 @@ export function Takeaway({
   style: CaptionStyle;
   surface: Surface;
 }) {
+  // A phrase that stands alone does not end in a comma.
+  const words = spoken.map((word, index) =>
+    index === spoken.length - 1 ? { ...word, text: word.text.replace(/(?<=.)[,;:]$/u, "") } : word,
+  );
   const colors = textColors(style, surface);
   const space = { fontSize: SIZE, width: box.width * 0.98, height: box.height, uppercase: style.uppercase };
   const lines = planLines(words, space);

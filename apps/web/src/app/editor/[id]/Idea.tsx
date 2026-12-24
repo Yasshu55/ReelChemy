@@ -1,6 +1,6 @@
 "use client";
 
-import { type Group, type Plan, removedWords, sceneOf } from "@reelchemy/editorial";
+import { type Group, isSaidAgain, type Plan, removedWords, sceneOf } from "@reelchemy/editorial";
 import { type EdlV1, placeWords, type WordToken } from "@reelchemy/edl";
 import { useState } from "react";
 import { MAX_PROMPT_LENGTH } from "@/lib/limits";
@@ -70,7 +70,11 @@ export function Idea(props: IdeaProps) {
       </div>
       {group.uncertain && (
         <p className="text-sm text-yellow-200">
-          {group.kind === "cut" ? "Please listen first. This may take out something you want to keep." : "The AI is not sure about this one."}
+          {group.kind !== "cut"
+            ? "The AI is not sure about this one."
+            : isSaidAgain(group, saved)
+              ? "Please listen first. The AI is not sure about this cut."
+              : "Please listen first. You do not say these words again, so they would be gone."}
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">

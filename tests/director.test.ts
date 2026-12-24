@@ -87,7 +87,7 @@ describe("answers with faults", () => {
     const result = await requestPlan(llm, context, null);
     expect(result).toMatchObject({ ok: true, value: { dropped: 0 }, run: { repairs: 1, schemaValidFirstPass: false, usage: { inputTokens: 18_000 } } });
     expect(calls).toHaveLength(2);
-    expect(calls[1]!.messages.at(-1)!.content).toMatch(/groups\.0: This word ID does not exist/);
+    expect(calls[1]!.messages.at(-1)!.content).toMatch(/groups\.0: This is not the ID of a word/);
   });
 
   it("leaves out what still fails, and says how much", async () => {
@@ -107,15 +107,38 @@ describe("answers with faults", () => {
     }
   });
 
-  it("gives up after one repair, and repairs neither a cut-off answer nor an outage", async () => {
+  it("gives up after one repair, and does not repair an outage", async () => {
     const twice = standInModel("Sure!", "Sure!");
     expect(await requestPlan(twice.llm, context, null)).toMatchObject({ ok: false, code: "llm_bad_answer", run: { repairs: 1 } });
     expect(twice.calls).toHaveLength(2);
-    for (const code of ["llm_truncated", "llm_unavailable", "llm_limited"] as const) {
+    for (const code of ["llm_unavailable", "llm_limited"] as const) {
       const once = standInModel(new LlmError(code, 7, { usage: { inputTokens: 5, outputTokens: 6, thinkingTokens: null, costUsd: null } }));
       expect(await requestPlan(once.llm, context, null)).toMatchObject({ ok: false, code, run: { repairs: 0, usage: { inputTokens: 5 } } });
       expect(once.calls).toHaveLength(1);
     }
+  });
+
+  it("asks once for a shorter answer after one that was cut off, and never uses the cut one", async () => {
+    const usage = { inputTokens: 5, outputTokens: 6, thinkingTokens: null, costUsd: null };
+    const cutOff = new LlmError("llm_truncated", 7, { usage });
+    const saved = standInModel(cutOff, goodAnswer());
+    const result = await requestPlan(saved.llm, context, "Make it calm.");
+    expect(result).toMatchObject({ ok: true, run: { repairs: 1, schemaValidFirstPass: false, latencyMs: 7 + 100 } });
+    const [first, second] = saved.calls.map(({ messages }) => messages);
+    expect(second).toHaveLength(1);
+    expect(second![0]!.content.startsWith(first![0]!.content)).toBe(true);
+    expect(second![0]!.content).toContain("at most 6 groups");
+
+    // That was the one repair, also if ideas in the shorter answer fail.
+    const partly = standInModel(cutOff, { ...goodAnswer(), groups: [badIdea, ...goodAnswer().groups] });
+    expect(await requestPlan(partly.llm, context, null)).toMatchObject({ ok: true, value: { dropped: 1 } });
+    expect(partly.calls).toHaveLength(2);
+
+    const twice = standInModel(cutOff, cutOff);
+    expect(await requestPlan(twice.llm, context, null)).toMatchObject({
+      ok: false, code: "llm_truncated", run: { repairs: 1, usage: { inputTokens: 10, outputTokens: 12 } },
+    });
+    expect(twice.calls).toHaveLength(2);
   });
 
   it("accepts that a video needs nothing", async () => {

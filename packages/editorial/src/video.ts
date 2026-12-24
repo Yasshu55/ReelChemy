@@ -14,13 +14,15 @@ export interface PlanImage {
 
 /** Shorter pauses are not worth a decision. */
 const MIN_GAP_MS = 300;
-const MAX_LINE_WORDS = 16;
+/** A long sentence is divided after a comma, or it would look like several. */
+const LONG_LINE_WORDS = 16;
+const MAX_LINE_WORDS = 40;
 const seconds = (ms: number) => Math.round(ms / 100) / 10;
 
 /** Short names are copied without mistakes, unlike UUIDs. */
 export const imageName = (index: number) => `image_${index + 1}`;
 
-export function describeVideo(edl: EdlV1, analysis: Analysis, images: readonly PlanImage[]): object {
+export function describeVideo(edl: EdlV1, analysis: Analysis, images: readonly PlanImage[]) {
   const heard = placeWords(edl).map(({ word }) => word);
   const isHeard = new Set(heard.map(({ id }) => id));
   const gaps = analysis.silences.filter(({ startMs, endMs }) => endMs - startMs >= MIN_GAP_MS);
@@ -57,7 +59,8 @@ export function describeVideo(edl: EdlV1, analysis: Analysis, images: readonly P
     items.push([word.id, word.text, ...notes]);
     spokenMs += word.endMs - word.startMs;
     count += 1;
-    if (endsSentence(word.text) || count >= MAX_LINE_WORDS) endLine();
+    const isDivided = count >= LONG_LINE_WORDS && word.text.endsWith(",");
+    if (endsSentence(word.text) || isDivided || count >= MAX_LINE_WORDS) endLine();
   }
   addGaps(Infinity);
   // A pause at the end belongs to the last line.

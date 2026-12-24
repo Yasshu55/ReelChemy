@@ -168,10 +168,12 @@ describe("a suggestion", () => {
   it("records a failure and its cost, and lets the user try again", async () => {
     const project = await invoiceProject();
     const usage = { inputTokens: 70, outputTokens: 6_000, thinkingTokens: null, costUsd: null };
-    const failed = await ask(project, standInModel(new LlmError("llm_truncated", 50, { usage })).llm);
+    const cutOff = new LlmError("llm_truncated", 50, { usage });
+    // The shorter answer is cut off as well. Both are billed.
+    const failed = await ask(project, standInModel(cutOff, cutOff).llm);
     expect(failed).toMatchObject({ code: 200, status: "failed", errorCode: "llm_truncated", plan: null });
     expect((await show(project)).body.proposal).toBeNull();
-    expect(await runsOf(project)).toMatchObject([{ status: "error", errorCode: "llm_truncated", inputTokens: 70, estimatedCostUsd: null }]);
+    expect(await runsOf(project)).toMatchObject([{ status: "error", errorCode: "llm_truncated", inputTokens: 140, estimatedCostUsd: null }]);
     expect(await ask(project, standInModel(goodAnswer()).llm)).toMatchObject({ status: "ready" });
     await expectUntouched(project);
   });
