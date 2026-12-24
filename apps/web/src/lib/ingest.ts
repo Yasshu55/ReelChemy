@@ -12,6 +12,7 @@ import {
   saveProviderJob,
   startAttempt,
 } from "../db/projects";
+import { findRunPace } from "../db/runs";
 import { requireAuth } from "./auth";
 import type { WebEnv } from "./env";
 import { HttpError, readJson } from "./http";
@@ -236,6 +237,8 @@ const EventSchema = z.discriminatedUnion("type", [
 export async function receiveIngestEvent(
   request: Request,
   { env, db }: AuthContext,
+  /** Called once the project is ready. */
+  goOn?: (projectId: string) => void,
 ): Promise<Response> {
   const event = await readWorkerEvent(request, env, EventSchema);
   const { jobId } = event;
@@ -265,20 +268,21 @@ export async function receiveIngestEvent(
   ) {
     throw new HttpError(400, "invalid_event");
   }
+  const pace = (await findRunPace(db, project.id)) ?? "gentle";
   let edl;
   try {
-    edl = compileInitialEdl(transcript.words, analysis);
+    edl = compileInitialEdl(transcript.words, analysis, pace);
   } catch {
     throw new HttpError(400, "invalid_event");
   }
-  return done(
-    await completeAttempt(db, jobId, {
-      ...keys,
-      latencyMs: event.latencyMs,
-      analysis,
-      transcript,
-      transcriptRaw: event.transcriptRaw,
-      edl,
-    }),
-  );
+  const outcome = await completeAttempt(db, jobId, {
+    ...keys,
+    latencyMs: event.latencyMs,
+    analysis,
+    transcript,
+    transcriptRaw: event.transcriptRaw,
+    edl,
+  });
+  if (outcome === "recorded") goOn?.(project.id);
+  return done(outcome);
 }

@@ -1,0 +1,205 @@
+// The way from a processed video to the finished MP4 without a click
+// (SPEC.md §6.9). Each step is noted before it starts. If the process ends in
+// the middle, the next one that looks at the project goes on from there.
+import { applyGroups, firstChoice, type Group, groupAt, type Plan, type PlanContext } from "@reelchemy/editorial";
+import { z } from "zod";
+import { listAssets } from "../db/assets";
+import { findProject } from "../db/projects";
+import { approveProposal, dismissProposal, findProposal, finishPlan } from "../db/proposals";
+import { claimRun, type EditRun, findRun, isIdle, moveRun, restartRun, saveRun } from "../db/runs";
+import { RUN_MODELS, RUN_MODES, RUN_PACES } from "../db/schema";
+import { requireAuth } from "./auth";
+import { startFootage, waitForAssets } from "./footage";
+import { HttpError, readJson } from "./http";
+import { type IngestContext, parseProjectId } from "./ingest";
+import { MAX_PROMPT_LENGTH } from "./limits";
+import type { LlmProvider } from "./llm";
+import { newRun } from "./llm/run";
+import type { Tracer } from "./llm/tracing";
+import { requireOrigin } from "./origin";
+import { lookAtPictures, planImagesOf } from "./pictures";
+import { makePlan, readBase, recordRun } from "./proposals";
+import { takeToken } from "./rate-limit";
+import type { AuthContext } from "./refresh";
+import { beginRender } from "./render";
+
+/** How long the pictures of the user, and later the clips, may take. */
+const PICTURES_WAIT_MS = 90_000;
+const CLIPS_WAIT_MS = 150_000;
+
+export type RunContext = IngestContext & {
+  /** The model that a run asks for. Null if none is set up. */
+  chooseLlm: (model: EditRun["model"]) => LlmProvider | null;
+  trace?: Tracer | null;
+};
+
+const ChoiceSchema = z.strictObject({
+  mode: z.enum(RUN_MODES),
+  model: z.enum(RUN_MODELS).default("sonnet"),
+  pace: z.enum(RUN_PACES).default("gentle"),
+  footage: z.boolean().default(true),
+  wish: z.string().trim().max(MAX_PROMPT_LENGTH).optional(),
+});
+const noStore = { headers: { "cache-control": "no-store" } };
+
+/** Stores what should happen once the video has been read. */
+export async function requestRun(request: Request, id: string, { env, db }: AuthContext): Promise<Response> {
+  requireOrigin(request, env);
+  const { userId } = await requireAuth(request, env);
+  const projectId = parseProjectId(id);
+  const { wish, ...choice } = await readJson(request, ChoiceSchema);
+  await takeToken(db, `run:${userId}`, 30);
+  if (await saveRun(db, { userId, projectId }, { ...choice, wish: wish || null })) return Response.json({ saved: true }, noStore);
+  throw (await findProject(db, userId, projectId)) ? new HttpError(409, "already_started") : new HttpError(404, "not_found");
+}
+
+/** Goes on after a failure. A plan that was applied is not made again. */
+export async function retryRun(request: Request, id: string, context: RunContext, later: (work: () => Promise<void>) => void): Promise<Response> {
+  const { env, db } = context;
+  requireOrigin(request, env);
+  const { userId } = await requireAuth(request, env);
+  const projectId = parseProjectId(id);
+  await takeToken(db, `run:${userId}`, 30);
+  const run = await findRun(db, userId, projectId);
+  if (!run) throw new HttpError(404, "not_found");
+  const proposal = await findProposal(db, userId, projectId, { requestId: run.id });
+  const isDone = run.mode === "captions" || proposal?.status === "approved";
+  if ((await restartRun(db, run, isDone ? "export" : "waiting")) && proposal && !isDone) {
+    // Another plan can only be made once this one is closed.
+    await dismissProposal(db, { userId, projectId, id: proposal.id });
+  }
+  later(() => driveRun(context, projectId));
+  return Response.json({ restarted: true }, { status: 202, ...noStore });
+}
+
+/** What the browser sees of a run. */
+export type RunView = Pick<EditRun, "mode" | "model" | "pace" | "footage" | "step" | "note" | "errorCode" | "renderJobId"> & {
+  /** Cuts that the plan was not sure about. They were not made. */
+  leftOut: Pick<Group, "id" | "reason" | "operations">[];
+};
+
+export async function readRun({ db }: AuthContext, userId: string, projectId: string): Promise<{ view: RunView; canGoOn: boolean } | null> {
+  const run = await findRun(db, userId, projectId);
+  if (!run) return null;
+  const { mode, model, pace, footage, step, note, errorCode, renderJobId, proposalId } = run;
+  const proposal = proposalId ? await findProposal(db, userId, projectId, { id: proposalId }) : null;
+  const leftOut = (proposal?.status === "approved" ? (proposal.planJson?.groups ?? []) : [])
+    .filter(({ kind, uncertain, needs }) => kind === "cut" && uncertain && needs.length === 0)
+    .map(({ id, reason, operations }) => ({ id, reason, operations }));
+  return { view: { mode, model, pace, footage, step, note, errorCode, renderJobId, leftOut }, canGoOn: isIdle(run) };
+}
+
+/** Another process has taken over, so this one stops without a trace. */
+class TakenOver extends Error {}
+
+/** Works on a run until its export has started. Safe to call at any time. */
+export async function driveRun(context: RunContext, projectId: string): Promise<void> {
+  const { db } = context;
+  const run = await claimRun(db, projectId);
+  if (!run) return;
+  const move = async (change: Parameters<typeof moveRun>[2]) => {
+    if (!(await moveRun(db, run, change))) throw new TakenOver();
+  };
+  try {
+    if (run.mode === "full" && run.step !== "export") {
+      const note = await makeEdit(context, run, move).catch((error: unknown) => {
+        if (error instanceof HttpError) return error.code;
+        throw error;
+      });
+      await move({ step: "export", note });
+    } else {
+      await move({ step: "export" });
+    }
+    const { userId } = run;
+    const project = await findProject(db, userId, projectId);
+    if (!project?.currentEdlVersionId) throw new HttpError(404, "not_found");
+    const started = await beginRender(context, { userId, projectId, requestId: run.id, versionId: project.currentEdlVersionId });
+    if ("error" in started) throw new HttpError(409, started.error);
+    await move({ step: "rendering", renderJobId: started.id });
+  } catch (error) {
+    if (error instanceof TakenOver) return;
+    // Only a name of its own is safe to log. Others can hold a prompt or a URL.
+    const errorCode = error instanceof HttpError ? error.code : "run_failed";
+    console.error(`automatic edit failed: ${errorCode} (${error instanceof Error ? error.name : "unknown"})`);
+    await moveRun(db, run, { step: "failed", errorCode });
+  }
+}
+
+/** The ideas that work together, without the doubtful ones. */
+function settle(context: PlanContext, plan: Plan) {
+  // Scenes whose clip is missing fail here, because the clip is unknown.
+  let groups = plan.groups;
+  for (;;) {
+    const accepted = firstChoice(groups);
+    if (accepted.size === 0) return null;
+    const { patch, result } = applyGroups(context, { summary: plan.summary, groups }, accepted);
+    if (result.ok) return { patch, edl: result.edl, accepted: [...accepted] };
+    const faulty = groupAt(groups, result.error.operationIndex);
+    if (!faulty) return null;
+    groups = groups.filter((group) => group !== faulty);
+  }
+}
+
+/** Plans and applies the edit. Null, or why the video keeps its captions only. */
+async function makeEdit(
+  context: RunContext,
+  run: EditRun,
+  move: (change: Parameters<typeof moveRun>[2]) => Promise<void>,
+): Promise<string | null> {
+  const { db } = context;
+  const { userId, projectId, id: requestId } = run;
+  const owner = { userId, projectId };
+  const llm = context.chooseLlm(run.model);
+  if (!llm) return "ai_not_configured";
+  const planning = { ...context, llm };
+
+  let proposal = await findProposal(db, userId, projectId, { requestId });
+  if (proposal?.status === "planning") {
+    // The process that asked is gone, and its answer with it.
+    await finishPlan(db, { ...owner, id: proposal.id }, { errorCode: "plan_failed" });
+    return "plan_failed";
+  }
+  if (!proposal) {
+    await move({ step: "pictures" });
+    await waitForAssets(context, owner, PICTURES_WAIT_MS);
+    const looked = await lookAtPictures(context, await listAssets(db, userId, projectId), llm);
+    await recordRun(planning, owner, llm, looked.run, null);
+    await move({ step: "planning" });
+    const project = await findProject(db, userId, projectId);
+    if (!project?.currentEdlVersionId) return "plan_failed";
+    const id = await makePlan(planning, owner, {
+      requestId,
+      versionId: project.currentEdlVersionId,
+      wish: run.wish,
+      findsClips: run.footage,
+    });
+    proposal = await findProposal(db, userId, projectId, { id });
+  }
+  if (!proposal) return "plan_failed";
+  if (proposal.status === "approved") return null;
+  const { planJson: plan, baseVersionId, revision, id } = proposal;
+  if (proposal.status !== "ready" || !plan) return proposal.errorCode ?? "plan_failed";
+  await move({ step: "clips", proposalId: id });
+
+  const base = await readBase(context, owner, baseVersionId, id);
+  // Doubtful scenes are not shown, so their clips are not needed.
+  const accepted = firstChoice(plan.groups);
+  const groups = plan.groups.filter((group) => accepted.has(group.id));
+  if (plan.footage) {
+    const clips = newRun();
+    await startFootage(context, owner, { groups, footage: plan.footage, edl: base.edl, llm, run: clips });
+    await recordRun(planning, owner, llm, clips, null);
+  }
+  const assets = plan.footage ? await waitForAssets(context, owner, CLIPS_WAIT_MS) : await listAssets(db, userId, projectId);
+
+  await move({ step: "saving" });
+  const settled = settle({ ...base, images: planImagesOf(assets) }, plan);
+  if (!settled) return "no_ideas";
+  const outcome = await approveProposal(
+    db,
+    { ...owner, id, requestId, expectedVersionId: baseVersionId },
+    { revision, accepted: settled.accepted, patch: settled.patch, edl: settled.edl },
+  );
+  // The user was faster and changed the video. Their version is exported.
+  return outcome === "recorded" || outcome === "duplicate" ? null : "stale_version";
+}

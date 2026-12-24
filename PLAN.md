@@ -84,11 +84,13 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
 - [x] **CF.1 Default style and motion graphics.** Layouts `band` and `cover`, and the elements evidence, figure, list, card and clip. Check with `pnpm exec vitest run packages`.
   - Status: frames of every element in several layouts were rendered with real footage and looked at.
   - A model never gives a position in a picture, a file or a time. It names a mark, a picture or a search, and `check.ts` resolves each name.
-  - The clip element is drawn, but nothing finds clips before CF.3, and nothing sees marks before CF.2.
-- [ ] **CF.2 Pictures as evidence.** A model looks at each picture once and names what can be pointed at. Sonnet or Opus, by choice.
-- [ ] **CF.3 B-roll.** Clips from Coverr, and Wikimedia Commons for a named person, place or thing.
-- [ ] **CF.4 Pauses and sounds.** Gentler pauses by default, and five new sounds.
-- [ ] **CF.5 Automatic run.** From ingest to MP4 without a click.
+- [x] **CF.2 Pictures as evidence.** A model looks at each picture once and names what can be pointed at. Sonnet or Opus, by choice. Check with `pnpm exec vitest run tests/stock.test.ts tests/cli.test.ts tests/run.test.ts`.
+  - Status: tried with the real Claude Code on three pictures. Every mark was drawn on its picture and sat on the right spot.
+- [x] **CF.3 B-roll.** Clips from Coverr, and Wikimedia Commons for a named person, place or thing. Check with `pnpm exec vitest run tests/project-assets.test.ts tests/stock.test.ts`.
+  - Schema: migration 0007. Env: optional `COVERR_API_KEY`.
+  - Many portraits on Wikimedia are CC BY-SA and are not used. Pixabay is not connected.
+- [x] **CF.4 Pauses and sounds.** Gentler pauses by default, and five new sounds, which came with CF.1.
+- [x] **CF.5 Automatic run.** From ingest to MP4 without a click. Check with `pnpm exec vitest run tests/run.test.ts`.
 - [ ] **CF.6 Start box.** Video, pictures, wish, style and model in one place.
 - [ ] **CF.7 Result.** The finished video on the dashboard, with download and edit.
 - [ ] **CF.8 Trial.** A real clip, a real model, real clips and a real export.

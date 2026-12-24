@@ -6,6 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { createStock } from "../apps/web/src/db/assets.ts";
 import { projectAssets, projects } from "../apps/web/src/db/schema.ts";
 import {
   addAsset,
@@ -16,6 +17,7 @@ import {
 } from "../apps/web/src/lib/assets.ts";
 import type { ImageTicket } from "../apps/web/src/lib/asset-rules.ts";
 import { respond } from "../apps/web/src/lib/http.ts";
+import { presign } from "../apps/web/src/lib/r2.ts";
 import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
 import { eq } from "../apps/web/tests/drizzle.ts";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
@@ -26,6 +28,7 @@ import type { EdlOperation } from "../packages/edl/src/index.ts";
 import { createAssetHandler, normalizePicture, pictureKey as workerKey } from "../workers/media-worker/src/asset.ts";
 import { parseWorkerEnv } from "../workers/media-worker/src/env.ts";
 import { readPicture } from "../workers/media-worker/src/picture.ts";
+import { probeMedia } from "../workers/media-worker/src/probe.ts";
 import type { Job } from "../workers/media-worker/src/run.ts";
 import { ffmpeg, mediaTools } from "./fixtures/media.ts";
 
@@ -50,10 +53,15 @@ const { readyProject, newUser, show, edit } = tools;
 let folder = "";
 let png: Buffer;
 let jpeg: Buffer;
+/** Too large, too long, with sound, and at another frame rate. */
+let clip: Buffer;
 beforeAll(async () => {
   folder = await mkdtemp(path.join(os.tmpdir(), "reelchemy-assets-"));
   // Left half red, right half blue, so that a turn can be seen.
   const picture = ["-f", "lavfi", "-i", "color=red:s=60x40", "-f", "lavfi", "-i", "color=blue:s=60x40", "-filter_complex", "hstack", "-frames:v", "1"];
+  const film = path.join(folder, "film.mp4");
+  await ffmpeg(["-f", "lavfi", "-i", "color=blue:s=2560x1440:r=10:d=9", "-f", "lavfi", "-i", "sine=d=9", "-c:v", "libx264", "-preset", "ultrafast", "-shortest", film]);
+  clip = await readFile(film);
   const files = ["a.png", "a.jpg"].map((name) => path.join(folder, name)) as [string, string];
   await Promise.all([ffmpeg([...picture, files[0]]), ffmpeg([...picture, "-q:v", "2", files[1]])]);
   [png, jpeg] = await Promise.all([readFile(files[0]), readFile(files[1])]);
@@ -194,6 +202,12 @@ beforeEach(() => {
     if (url.pathname === "/api/webhooks/worker/asset") {
       return respond(() => receiveAssetEvent(new Request(url, init as RequestInit), { env, db }));
     }
+    if (url.host === "cdn.coverr.co") {
+      expect(new Headers(init?.headers).has("authorization")).toBe(false);
+      return url.pathname.endsWith("/moved.mp4")
+        ? new Response(null, { status: 302, headers: { location: "https://evil.example/a.mp4" } })
+        : new Response(new Uint8Array(clip), { headers: { "content-length": String(clip.length) } });
+    }
     expect(url.origin).toBe(STORE);
     const headers = new Headers(init?.headers);
     // Storage refuses a request without the headers that were signed.
@@ -283,7 +297,7 @@ const sceneWith = (assetId: string): EdlOperation[] => [{ op: "toggle_words_dele
 }];
 
 it("agrees with the worker on where a picture is stored", () => {
-  for (const type of ["image/png", "image/jpeg"] as const) expect(pictureKey("p", "j", type)).toBe(workerKey("p", "j", type));
+  for (const type of ["image/png", "image/jpeg", "video/mp4"] as const) expect(pictureKey("p", "j", type)).toBe(workerKey("p", "j", type));
 });
 
 it("takes a picture from the upload into a saved edit and its export", async () => {
@@ -298,7 +312,7 @@ it("takes a picture from the upload into a saved edit and its export", async () 
   const [view] = await assetsOf(project);
   expect(view).toEqual({
     id, status: "ready", description: "The paper invoices on my desk", errorCode: null,
-    width: 40, height: 120, isRemoved: false, url: expect.stringContaining("/picture.jpg?"),
+    width: 40, height: 120, durationMs: null, origin: "upload", credit: null, sourceUrl: null, isRemoved: false, url: expect.stringContaining("/picture.jpg?"),
   });
   const picture = Buffer.from(await (await fetch(view!.url!)).arrayBuffer());
   expect(readPicture(picture)).toMatchObject({ width: 40, height: 120, orientation: 1 });
@@ -315,7 +329,7 @@ it("takes a picture from the upload into a saved edit and its export", async () 
   const head = await tools.head(project.id);
   const job = await tools.startJob(project, { versionId: head });
   expect(job.assets).toEqual([
-    { assetId: id, contentType: "image/jpeg", width: 40, height: 120, bytes: picture.length, url: expect.stringContaining("/picture.jpg?") },
+    { assetId: id, contentType: "image/jpeg", width: 40, height: 120, durationMs: null, bytes: picture.length, url: expect.stringContaining("/picture.jpg?") },
   ]);
 
   // It is in use, so it stays. Without the scene it can go, and undo still shows it.
@@ -327,6 +341,46 @@ it("takes a picture from the upload into a saved edit and its export", async () 
   expect(await assetsOf(project)).toMatchObject([{ id, isRemoved: true, url: expect.any(String) }]);
   expect(await tools.start(project, { versionId: head })).toMatchObject({ status: 202 });
 });
+
+it("makes a clip from a library fit the video", async () => {
+  const project = await readyProject();
+  const fetchClip = async (fileUrl: string) => {
+    const [id, jobId] = [randomUUID(), randomUUID()];
+    const deadline = new Date(Date.now() + 60_000);
+    const stock = {
+      id, jobId, deadline, userId: project.user.id, projectId: project.id, contentType: "video/mp4" as const, fileUrl,
+      description: "typing on laptop", credit: "Videos by Coverr (coverr.co)", sourceUrl: "https://coverr.co/videos/x",
+    };
+    expect(await createStock(db, stock)).toBe(true);
+    expect(await createStock(db, stock)).toBe(false);
+    const outputUrl = await presign(env, {
+      method: "PUT", key: pictureKey(project.id, jobId, "video/mp4"), expiresInSeconds: 60,
+      headers: { "content-type": "video/mp4", "if-none-match": "*" },
+    });
+    await work({
+      jobId, projectId: project.id, assetId: id, contentType: "video/mp4", stockUrl: fileUrl, outputUrl,
+      callbackUrl: `${env.APP_ORIGIN}/api/webhooks/worker/asset`, deadline: deadline.toISOString(),
+    });
+    return id;
+  };
+  const id = await fetchClip("https://cdn.coverr.co/videos/a/1080p.mp4?download=true");
+  expect(await rowOf(id)).toMatchObject({ status: "ready", width: 1920, height: 1080, durationMs: 8_000, origin: "stock" });
+  const [view] = await assetsOf(project);
+  expect(view).toMatchObject({ id, origin: "stock", credit: "Videos by Coverr (coverr.co)", url: expect.stringContaining("/clip.mp4?") });
+  const file = path.join(folder, "made.mp4");
+  await writeFile(file, Buffer.from(await (await fetch(view!.url!)).arrayBuffer()));
+  expect(await probeMedia(worker, file, { signal: AbortSignal.timeout(20_000) }).catch((error: { code: string }) => error.code)).toBe("no_audio");
+
+  // Another host, plain HTTP, a redirect, and a file that is no video.
+  for (const url of ["https://evil.example/a.mp4", "http://cdn.coverr.co/a.mp4", "https://cdn.coverr.co/moved.mp4"]) {
+    expect(await rowOf(await fetchClip(url)), url).toMatchObject({ status: "failed" });
+  }
+  clip = Buffer.from("not a video");
+  const broken = await fetchClip("https://cdn.coverr.co/videos/b/1080p.mp4");
+  expect(await rowOf(broken)).toMatchObject({ status: "failed" });
+  // The user cannot start it again, because it is not an upload.
+  expect(await start(project, broken)).toMatchObject({ status: 409, error: "stock_failed" });
+}, 60_000);
 
 it("lets only the owner add, use and remove pictures", async () => {
   const [project, other] = [await readyProject(), await readyProject()];

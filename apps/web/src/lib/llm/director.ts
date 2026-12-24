@@ -24,7 +24,7 @@ import type { LlmErrorCode, LlmMessage, LlmProvider } from "./types";
 const MAX_INPUT_TOKENS = 24_000;
 const MAX_OUTPUT_TOKENS = 8_000;
 /** For the first answer and its repair together. */
-export const PLAN_TIME_MS = 120_000;
+export const PLAN_TIME_MS = 180_000;
 /** A repair needs about as long as the answer it repairs. */
 const MIN_REPAIR_MS = 20_000;
 

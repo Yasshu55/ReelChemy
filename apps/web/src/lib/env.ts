@@ -162,6 +162,8 @@ export const WebEnvSchema = z
     CEREBRAS_API_KEY: ApiKeySchema,
     GROQ_API_KEY: ApiKeySchema,
     SARVAM_API_KEY: ApiKeySchema,
+    // Clips for the automatic edit. Without it, only Wikimedia is searched.
+    COVERR_API_KEY: ApiKeySchema,
     // Traces of the AI edits. All three or none.
     LANGFUSE_BASE_URL: OriginSchema.optional(),
     LANGFUSE_PROJECT_ID: z

@@ -14,15 +14,26 @@ import {
   type LocalCliProvider,
 } from "./local-cli.ts";
 
-const MAX_BODY_BYTES = 1_000_000;
-const MAX_AT_ONCE = 2;
+/** Pictures come as base64. */
+const MAX_BODY_BYTES = 12_000_000;
+const MAX_AT_ONCE = 4;
+const MAX_IMAGES = 30;
 
 const RequestSchema = z.strictObject({
   jobId: z.uuid(),
   model: z.string(),
   system: z.string(),
   messages: z
-    .array(z.strictObject({ role: z.enum(["user", "assistant"]), content: z.string() }))
+    .array(
+      z.strictObject({
+        role: z.enum(["user", "assistant"]),
+        content: z.string(),
+        images: z
+          .array(z.strictObject({ type: z.enum(["image/png", "image/jpeg"]), base64: z.base64() }))
+          .max(MAX_IMAGES)
+          .optional(),
+      }),
+    )
     .min(1),
 });
 

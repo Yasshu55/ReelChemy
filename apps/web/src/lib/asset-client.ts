@@ -114,14 +114,18 @@ export interface LoadedPicture {
   url: string;
   width: number;
   height: number;
+  durationMs?: number;
 }
 
 /** Loads and decodes a picture, so that it can be drawn at once. */
-export async function loadPicture({ url, width, height }: ProjectAsset, signal: AbortSignal): Promise<LoadedPicture> {
+export async function loadPicture({ url, width, height, durationMs }: ProjectAsset, signal: AbortSignal): Promise<LoadedPicture> {
   if (!url || !width || !height) throw new Error("not ready");
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error("picture not available");
-  const blobUrl = URL.createObjectURL(await response.blob());
+  // A type that says what it is, or a browser may refuse to play it.
+  const blob = await response.blob();
+  const blobUrl = URL.createObjectURL(durationMs === null ? blob : new Blob([blob], { type: "video/mp4" }));
+  if (durationMs !== null) return { url: blobUrl, width, height, durationMs };
   try {
     const image = new Image();
     image.src = blobUrl;

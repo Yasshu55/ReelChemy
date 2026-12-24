@@ -5,6 +5,7 @@ import { type AssetView, readAssets } from "./assets";
 import { requireAuth } from "./auth";
 import { HttpError } from "./http";
 import { failIfOverdue, parseProjectId } from "./ingest";
+import { readRun, type RunView } from "./run";
 import { PLAYBACK_URL_TTL_SECONDS, presign } from "./r2";
 import type { AuthContext } from "./refresh";
 
@@ -31,6 +32,8 @@ export type ProjectView = Pick<
     assets: AssetView[];
     /** A suggested edit that waits for the user. */
     proposal: Awaited<ReturnType<typeof findOpenProposal>>;
+    /** How far the automatic edit is. Null if none was asked for. */
+    run: RunView | null;
   };
 
 /** Shows one project to its owner. Also how a stuck attempt gets noticed. */
@@ -38,6 +41,8 @@ export async function showProject(
   request: Request,
   projectId: string,
   { env, db }: AuthContext,
+  /** Called if an automatic edit has stopped and could go on. */
+  goOn?: (projectId: string) => void,
 ): Promise<Response> {
   const { userId } = await requireAuth(request, env);
   const id = parseProjectId(projectId);
@@ -66,13 +71,16 @@ export async function showProject(
     );
     return masterUrl && audioUrl ? { masterUrl, audioUrl, expiresAt } : null;
   };
-  const [history, state, media, assets, proposal] = await Promise.all([
+  const [history, state, media, assets, proposal, run] = await Promise.all([
     readHistory(db, id),
     currentEdlVersionId ? readEditState(db, userId, id) : null,
     sign(),
     ready ? readAssets({ env, db }, userId, id, expiresInSeconds) : [],
     ready ? findOpenProposal(db, userId, id) : null,
+    readRun({ env, db }, userId, id),
   ]);
+
+  if (ready && run?.canGoOn) goOn?.(id);
 
   // Named one by one, so storage keys and vendor data can never slip out.
   const view: ProjectView = {
@@ -90,6 +98,7 @@ export async function showProject(
     media,
     assets,
     proposal,
+    run: run?.view ?? null,
   };
   return Response.json(view, { headers: { "cache-control": "no-store" } });
 }

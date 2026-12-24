@@ -6,7 +6,7 @@ import { signedHeaders } from "../webhook";
 import { LlmError, type LlmErrorCode, type LlmProvider, NO_USAGE } from "./types";
 
 /** Longer than the server's own limit, which gives the better answer. */
-const TIMEOUT_MS = 130_000;
+const TIMEOUT_MS = 190_000;
 
 const count = z.number().int().nonnegative().nullable();
 const UsageSchema = z.object({
@@ -30,15 +30,15 @@ const FailureSchema = z.object({ error: z.enum(CODES), usage: UsageSchema.option
 
 export function createLocalClient(
   env: WebEnv,
-  { fetch: send = fetch, timeoutMs = TIMEOUT_MS }: { fetch?: typeof fetch; timeoutMs?: number } = {},
+  { fetch: send = fetch, timeoutMs = TIMEOUT_MS, model = env.LLM_MODEL ?? "" }: { fetch?: typeof fetch; timeoutMs?: number; model?: string } = {},
 ): LlmProvider {
   if (env.NODE_ENV !== "development" || env.ALLOW_LOCAL_CLI_LLM !== "true") {
     throw new Error("The local AI tool is for development only");
   }
-  const model = env.LLM_MODEL ?? "";
   return {
     name: "local-cli",
     model,
+    canSee: true,
     async generate({ system, messages, signal, ...limits }) {
       const start = performance.now();
       const elapsed = () => Math.round(performance.now() - start);

@@ -132,6 +132,18 @@ describe("running the tool", () => {
     expect(existsSync(seen.systemFile)).toBe(false);
   });
 
+  it("sends pictures after the text, and only then in another format", async () => {
+    const image = { type: "image/png" as const, base64: "AAAA" };
+    const { text } = await provider.generate({ ...ask("echo"), messages: [{ role: "user", content: "What is it?", images: [image] }] });
+    const seen = JSON.parse(text) as Seen;
+    expect(seen.args.join(" ")).toContain("--input-format stream-json");
+    expect(JSON.parse(seen.stdin)).toMatchObject({
+      type: "user",
+      message: { role: "user", content: [{ type: "text" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }] },
+    });
+    expect(seen.stdin).toContain("What is it?");
+  });
+
   it.each([
     `" & calc.exe & "`,
     "%PATH% $(whoami) `id` ^ | > out.txt",

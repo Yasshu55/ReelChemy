@@ -4,6 +4,7 @@
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
+import { downloadStock, normalizeClip } from "./clip.ts";
 import { downloadSource, rawStoragePrefix } from "./download.ts";
 import { errorCode, JobError } from "./job.ts";
 import { type PictureInfo, PictureError, type PictureType, readPicture } from "./picture.ts";
@@ -18,23 +19,35 @@ const MAX_OUTPUT_SIDE = 2_160;
 const DECODE_TIMEOUT_MS = 60_000;
 
 /** What the web app sends, besides the fields local-server.ts checks. */
-const InputSchema = z.object({
+const shared = {
   jobId: z.uuid(),
   projectId: z.uuid(),
   assetId: z.uuid(),
-  contentType: z.enum(["image/png", "image/jpeg"]),
-  source: z.object({ url: z.url(), etag: z.string(), bytes: z.int().max(MAX_BYTES) }),
   /** Signed for the key that pictureKey returns. */
   outputUrl: z.url(),
-});
+};
+const InputSchema = z.union([
+  z.object({
+    ...shared,
+    contentType: z.enum(["image/png", "image/jpeg"]),
+    source: z.object({ url: z.url(), etag: z.string(), bytes: z.int().max(MAX_BYTES) }),
+  }),
+  /** From a public library. */
+  z.object({
+    ...shared,
+    contentType: z.enum(["image/png", "image/jpeg", "video/mp4"]),
+    stockUrl: z.url(),
+  }),
+]);
 
 /** What the web app hears. The first event is final. */
 export type AssetEvent =
-  | { type: "succeeded"; latencyMs: number; normalizedKey: string; width: number; height: number; bytes: number }
+  | { type: "succeeded"; latencyMs: number; normalizedKey: string; width: number; height: number; durationMs: number | null; bytes: number }
   | { type: "failed"; latencyMs: number; errorCode: string };
 
 /** Each attempt has its own key, so a retry never touches an earlier file. */
-export function pictureKey(projectId: string, jobId: string, type: PictureType) {
+export function pictureKey(projectId: string, jobId: string, type: PictureType | "video/mp4") {
+  if (type === "video/mp4") return `derived/${projectId}/${jobId}/clip.mp4`;
   return `derived/${projectId}/${jobId}/picture.${type === "image/png" ? "png" : "jpg"}`;
 }
 
@@ -93,22 +106,28 @@ export async function normalizePicture(
 async function process(env: WorkerEnv, job: Job, signal: AbortSignal) {
   const input = InputSchema.safeParse(job).data;
   if (!input) throw new JobError("asset", "invalid_job");
-  const { jobId, projectId, assetId, contentType, source, outputUrl } = input;
+  const { jobId, projectId, assetId, contentType, outputUrl } = input;
   // A job may read only its own picture.
-  if (!new URL(source.url).pathname.includes(`/${projectId}/${assetId}.`)) {
+  if ("source" in input && !new URL(input.source.url).pathname.includes(`/${projectId}/${assetId}.`)) {
     throw new JobError("asset", "invalid_job");
   }
   const normalizedKey = pictureKey(projectId, jobId, contentType);
   return withJobDirectory(async (directory) => {
     const file = path.join(directory, "source");
     const output = path.join(directory, "picture");
-    await downloadSource(source, file, { allowedPrefix: rawStoragePrefix(env), signal });
+    if ("source" in input) await downloadSource(input.source, file, { allowedPrefix: rawStoragePrefix(env), signal });
+    else await downloadStock(input.stockUrl, file, contentType === "video/mp4" ? null : MAX_BYTES, signal);
+    if (contentType === "video/mp4") {
+      const { file: made, ...clip } = await normalizeClip(env, file, directory, signal);
+      await uploadOnce(env, made, { key: normalizedKey, url: outputUrl, contentType }, { signal });
+      return { normalizedKey, ...clip, bytes: (await stat(made)).size };
+    }
     const info = readPicture(await readFile(file));
     // The key and the signature of the output are for the type it claimed.
     if (info.type !== contentType) throw new PictureError("unsupported");
     const size = await normalizePicture(env, info, file, output, signal);
     await uploadOnce(env, output, { key: normalizedKey, url: outputUrl, contentType }, { signal });
-    return { normalizedKey, ...size, bytes: (await stat(output)).size };
+    return { normalizedKey, ...size, durationMs: null, bytes: (await stat(output)).size };
   });
 }
 

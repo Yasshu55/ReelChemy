@@ -46,12 +46,14 @@ const InputSchema = z.object({
         assetId: z.uuid(),
         url: z.url(),
         bytes: z.int().positive().max(MAX_PICTURE_BYTES),
-        contentType: z.enum(["image/png", "image/jpeg"]),
+        contentType: z.enum(["image/png", "image/jpeg", "video/mp4"]),
         width: z.int().positive(),
         height: z.int().positive(),
+        /** Only for clips. */
+        durationMs: z.int().positive().nullable().default(null),
       }),
     )
-    .max(20)
+    .max(24)
     .default([]),
   /** Signed for the key that exportKey returns. */
   outputUrl: z.url(),
@@ -270,7 +272,10 @@ async function render(
               videoUrl: urlOf("master.mp4"),
               audioUrl: urlOf("track.wav"),
               assets: Object.fromEntries(
-                pictures.map(({ assetId, width, height }) => [assetId, { url: urlOf(assetId), width, height }]),
+                pictures.map(({ assetId, width, height, durationMs }) => [
+                  assetId,
+                  { url: urlOf(assetId), width, height, ...(durationMs === null ? {} : { durationMs }) },
+                ]),
               ),
             },
             output,

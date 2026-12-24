@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it, vi } from "vitest";
 import type { Db } from "../src/db/client.ts";
 import {
   editProposals,
+  editRuns,
   edlVersions,
   pipelineRuns,
   projectAssets,
@@ -170,6 +171,7 @@ export function ingestTools(env: WebEnv, db: Db) {
       .where(inArray(projects.userId, userIds));
     await db.delete(pipelineRuns).where(inArray(pipelineRuns.userId, userIds));
     await db.delete(renderJobs).where(inArray(renderJobs.userId, userIds));
+    await db.delete(editRuns).where(inArray(editRuns.userId, userIds));
     await db.delete(editProposals).where(inArray(editProposals.userId, userIds));
     await db
       .update(projects)
@@ -181,7 +183,7 @@ export function ingestTools(env: WebEnv, db: Db) {
     await db.delete(rateLimits).where(
       inArray(
         rateLimits.bucket,
-        userIds.flatMap((id) => [`ingest:${id}`, `render:${id}`, `asset:${id}`, `asset-upload:${id}`, `plan:${id}`]),
+        userIds.flatMap((id) => [`ingest:${id}`, `render:${id}`, `asset:${id}`, `asset-upload:${id}`, `plan:${id}`, `run:${id}`]),
       ),
     );
     await db.delete(users).where(inArray(users.id, userIds));

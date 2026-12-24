@@ -44,9 +44,14 @@ const CreateSchema = z.strictObject({
 const endingOf = (type: ImageType) => (type === "image/png" ? "png" : "jpg");
 
 /** Must match pictureKey in the worker's asset.ts. A test compares them. */
-export function pictureKey(projectId: string, jobId: string, type: ImageType): string {
+export function pictureKey(projectId: string, jobId: string, type: Asset["contentType"]): string {
+  if (type === "video/mp4") return `derived/${projectId}/${jobId}/clip.mp4`;
   return `derived/${projectId}/${jobId}/picture.${endingOf(type)}`;
 }
+
+/** Before the video is processed there is no date yet, and nothing has expired. */
+const isExpired = ({ mediaExpiresAt }: { mediaExpiresAt: Date | null }) =>
+  mediaExpiresAt !== null && mediaExpiresAt.getTime() <= Date.now();
 
 const noStore = { headers: { "cache-control": "no-store" } };
 
@@ -73,7 +78,7 @@ export async function addAsset(
   if (outcome === "full") throw new HttpError(409, "too_many_images");
   const asset = await findAsset(db, userId, id, { requestId });
   if (!asset) throw new HttpError(404, "not_found");
-  if ((asset.mediaExpiresAt?.getTime() ?? 0) <= Date.now()) throw new HttpError(410, "media_expired");
+  if (isExpired(asset)) throw new HttpError(410, "media_expired");
   const isSame =
     asset.status === "uploading" &&
     asset.contentType === contentType &&
@@ -115,7 +120,8 @@ export async function processAsset(
   const overdue = await failIfOverdue(db, asset);
   // A second click is not an error. The first one's job goes on.
   if (asset.status === "ready" || (asset.status === "processing" && !overdue)) return accepted(asset.status);
-  if ((asset.mediaExpiresAt?.getTime() ?? 0) <= Date.now()) throw new HttpError(410, "media_expired");
+  if (asset.origin !== "upload") throw new HttpError(409, "stock_failed");
+  if (isExpired(asset)) throw new HttpError(410, "media_expired");
 
   const { rawKey, expectedBytes, contentType } = asset;
   const { etag } = await readUpload(env, rawKey, expectedBytes, send);
@@ -178,6 +184,7 @@ const EventSchema = z.discriminatedUnion("type", [
     bytes: z.int().positive().max(2_147_483_647),
     width: side,
     height: side,
+    durationMs: z.int().positive().max(60_000).nullable(),
   }),
 ]);
 
@@ -214,7 +221,7 @@ export async function removeAsset(
 
 export type AssetView = Pick<
   Asset,
-  "id" | "description" | "status" | "errorCode" | "width" | "height"
+  "id" | "description" | "status" | "errorCode" | "width" | "height" | "durationMs" | "origin" | "credit" | "sourceUrl"
 > & {
   /** The user removed it, but an earlier version may show it. */
   isRemoved: boolean;
@@ -233,13 +240,17 @@ export async function readAssets(
   const overdue = await Promise.all(assets.map((asset) => failIfOverdue(db, asset)));
   if (overdue.includes(true)) assets = await listAssets(db, userId, projectId);
   return Promise.all(
-    assets.map(async ({ id, description, status, errorCode, width, height, hiddenAt, normalizedKey }) => ({
+    assets.map(async ({ id, description, status, errorCode, width, height, durationMs, origin, credit, sourceUrl, hiddenAt, normalizedKey }) => ({
       id,
       description,
       status,
       errorCode,
       width,
       height,
+      durationMs,
+      origin,
+      credit,
+      sourceUrl,
       isRemoved: hiddenAt !== null,
       url:
         status === "ready" && normalizedKey
@@ -261,12 +272,13 @@ export async function assetManifest(
   const missing = used.find(({ assetId }) => !byId.has(assetId));
   if (missing) return { ok: false, sceneId: missing.sceneId };
   const assets = await Promise.all(
-    ready.map(async ({ id, contentType, normalizedKey, normalizedBytes, width, height }) => ({
+    ready.map(async ({ id, contentType, normalizedKey, normalizedBytes, width, height, durationMs }) => ({
       assetId: id,
       contentType,
       bytes: normalizedBytes,
       width,
       height,
+      durationMs,
       url: await presign(env, { method: "GET", key: normalizedKey ?? "", expiresInSeconds }),
     })),
   );

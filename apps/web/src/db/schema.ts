@@ -1,4 +1,4 @@
-import type { Plan } from "@reelchemy/editorial";
+import type { Plan, Seen } from "@reelchemy/editorial";
 import type {
   EdlPatchResponse,
   EdlV1,
@@ -56,7 +56,13 @@ const EDL_SOURCES = ["initial_auto", "manual_ui", "ai_prompt", "ai_director"] as
 const RENDER_STATUSES = ["queued", "rendering", "completed", "failed"] as const;
 const PIPELINE_STAGES = ["ingest", "ai_patch", "render", "ai_plan", "asset"] as const;
 const ASSET_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
-const ASSET_TYPES = ["image/png", "image/jpeg"] as const;
+const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4"] as const;
+const ASSET_ORIGINS = ["upload", "stock"] as const;
+export const RUN_MODES = ["full", "captions"] as const;
+export const RUN_MODELS = ["sonnet", "opus"] as const;
+export const RUN_PACES = ["gentle", "tight"] as const;
+/** In this order. A captions run goes from "waiting" to "export". */
+const RUN_STEPS = ["waiting", "pictures", "planning", "clips", "saving", "export", "rendering", "failed"] as const;
 const PROPOSAL_STATUSES = ["planning", "ready", "failed", "approved", "dismissed"] as const;
 const PIPELINE_STATUSES = ["success", "error"] as const;
 const CREDIT_REASONS = [
@@ -210,7 +216,7 @@ export const renderJobs = pgTable(
   ],
 );
 
-/** Pictures of a project. A ready one never changes, so edits can name it. */
+/** Pictures and clips of a project. A ready one never changes, so edits can name it. */
 export const projectAssets = pgTable(
   "project_assets",
   {
@@ -222,8 +228,14 @@ export const projectAssets = pgTable(
     /** What the picture shows, in the words of the user. */
     description: text().notNull(),
     contentType: text({ enum: ASSET_TYPES }).notNull(),
+    /** "stock" comes from a public library, and never proves a claim. */
+    origin: text({ enum: ASSET_ORIGINS }).notNull().default("upload"),
+    /** The key of the upload, or the public address of a stock file. */
     rawKey: text().notNull(),
     expectedBytes: integer().notNull(),
+    /** Who made a stock file, and where it can be found. */
+    credit: text(),
+    sourceUrl: text(),
     // Set when it is processed.
     rawEtag: text(),
     jobId: uuid().unique(),
@@ -233,6 +245,10 @@ export const projectAssets = pgTable(
     normalizedBytes: integer(),
     width: integer(),
     height: integer(),
+    /** Only for clips. */
+    durationMs: integer(),
+    /** What a model saw in it. Null until one has looked. */
+    seenJson: jsonb().$type<Seen>(),
     errorCode: text(),
     /** The user removed it. Saved edits that use it still can. */
     hiddenAt: timestamptz(),
@@ -247,6 +263,46 @@ export const projectAssets = pgTable(
     }),
     oneOf("project_assets_status_check", t.status, ASSET_STATUSES),
     oneOf("project_assets_type_check", t.contentType, ASSET_TYPES),
+    oneOf("project_assets_origin_check", t.origin, ASSET_ORIGINS),
+  ],
+);
+
+/** The way of one project from upload to MP4 without a click. */
+export const editRuns = pgTable(
+  "edit_runs",
+  {
+    /** Also the request ID of its proposal, version and export. */
+    id: id(),
+    projectId: uuid().notNull().unique(),
+    userId: userId(),
+    mode: text({ enum: RUN_MODES }).notNull(),
+    model: text({ enum: RUN_MODELS }).notNull(),
+    pace: text({ enum: RUN_PACES }).notNull(),
+    /** Whether clips from public libraries may be shown. */
+    footage: boolean().notNull(),
+    wish: text(),
+    step: text({ enum: RUN_STEPS }).notNull().default("waiting"),
+    /** One process at a time works on a run. After this another may take over. */
+    leaseUntil: timestamptz(),
+    attempts: integer().notNull().default(0),
+    /** Why the video has captions only, although more was asked for. */
+    note: text(),
+    errorCode: text(),
+    proposalId: uuid(),
+    renderJobId: uuid(),
+    createdAt: createdAt(),
+    updatedAt: timestamptz().notNull().defaultNow(),
+  },
+  (t) => [
+    foreignKey({
+      name: "edit_runs_owner_fk",
+      columns: [t.projectId, t.userId],
+      foreignColumns: [projects.id, projects.userId],
+    }),
+    oneOf("edit_runs_mode_check", t.mode, RUN_MODES),
+    oneOf("edit_runs_model_check", t.model, RUN_MODELS),
+    oneOf("edit_runs_pace_check", t.pace, RUN_PACES),
+    oneOf("edit_runs_step_check", t.step, RUN_STEPS),
   ],
 );
 

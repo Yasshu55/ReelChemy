@@ -27,9 +27,11 @@ import { HttpError, readJson } from "./http";
 import { type IngestContext, parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH } from "./limits";
 import type { LlmProvider } from "./llm";
-import { PLAN_TIME_MS, type PlanResult, requestAnotherIdea, requestPlan } from "./llm/director";
+import type { ModelRun } from "./llm/run";
+import { PLAN_TIME_MS, requestAnotherIdea, requestPlan } from "./llm/director";
 import type { Tracer } from "./llm/tracing";
 import { requireOrigin } from "./origin";
+import { lookAtPictures, planImagesOf } from "./pictures";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
 import { beginRender } from "./render";
@@ -37,8 +39,8 @@ import { recordModelRun } from "./telemetry";
 
 /** Plans and other ideas per user in ten minutes. */
 const MAX_PLANS = 10;
-/** Added to the time of the model, for everything around it. */
-const DEADLINE_MARGIN_MS = 30_000;
+/** Added to the time of the plan, for a look at new pictures and all around it. */
+const DEADLINE_MARGIN_MS = 110_000;
 
 const WishSchema = z.string().trim().max(MAX_PROMPT_LENGTH).optional();
 const StartSchema = z.strictObject({ requestId: z.uuid(), expectedVersionId: z.uuid(), instruction: WishSchema });
@@ -81,7 +83,7 @@ function answer({ id, status, revision, baseVersionId, errorCode, planJson, isSt
   return json(view);
 }
 
-type PlanningContext = AuthContext & { llm: LlmProvider | null; trace?: Tracer | null };
+type PlanningContext = IngestContext & { llm: LlmProvider | null; trace?: Tracer | null };
 
 async function authorize(request: Request, { env }: AuthContext, projectId: string, proposalId?: string) {
   requireOrigin(request, env);
@@ -93,6 +95,7 @@ async function authorize(request: Request, { env }: AuthContext, projectId: stri
   };
 }
 type Owner = Awaited<ReturnType<typeof authorize>>;
+type ProjectOwner = Pick<Owner, "userId" | "projectId">;
 
 /** Fails a plan whose deadline has passed, for example after a crash. */
 async function readProposal({ db }: AuthContext, { userId, projectId, id }: Owner): Promise<Found> {
@@ -107,28 +110,25 @@ async function readProposal({ db }: AuthContext, { userId, projectId, id }: Owne
 }
 
 /** The version that a plan is about, and the images it may show. */
-async function readBase(
+export async function readBase(
   { db }: AuthContext,
-  { userId, projectId }: Owner,
+  { userId, projectId }: ProjectOwner,
   versionId: string,
   proposalId: string,
 ): Promise<PlanContext> {
   const base = await findVersion(db, userId, projectId, versionId);
   if (!base) throw new HttpError(404, "not_found");
   if ((base.mediaExpiresAt?.getTime() ?? 0) <= Date.now()) throw new HttpError(410, "media_expired");
-  const assets = await listAssets(db, userId, projectId);
-  const images = assets.flatMap(({ id, description, status, hiddenAt, width, height }) =>
-    status === "ready" && !hiddenAt && width && height ? [{ id, description, width, height }] : [],
-  );
+  const images = planImagesOf(await listAssets(db, userId, projectId));
   return { edl: base.edl, analysis: base.analysis, images, proposalId };
 }
 
 /** Stores what the calls cost, also when they failed. Not in the user's way. */
-async function record(
+export async function recordRun(
   { db, trace }: PlanningContext,
-  { userId, projectId }: Owner,
+  { userId, projectId }: ProjectOwner,
   llm: LlmProvider,
-  { run }: PlanResult<unknown>,
+  run: ModelRun,
   errorCode: string | null,
 ) {
   const about = { stage: "ai_plan" as const, projectId, attemptId: crypto.randomUUID(), promptVersion: EDITORIAL_VERSION };
@@ -136,6 +136,48 @@ async function record(
   if (run.calls.length === 0) return;
   trace?.({ ...about, llm, run, errorCode });
   await recordModelRun(db, { ...about, userId }, llm, run, errorCode);
+}
+
+/**
+ * Asks for a plan and stores it, or why there is none. Returns the ID of the
+ * proposal. `findsClips` lets scenes ask for clips that are still to be found.
+ */
+export async function makePlan(
+  context: PlanningContext & { llm: LlmProvider },
+  { userId, projectId }: ProjectOwner,
+  { requestId, versionId, wish, findsClips }: { requestId: string; versionId: string; wish: string | null; findsClips: boolean },
+): Promise<string> {
+  const { db, llm } = context;
+  const proposalId = crypto.randomUUID();
+  const base = await readBase(context, { userId, projectId }, versionId, proposalId);
+  await takeToken(db, `plan:${userId}`, MAX_PLANS);
+  const owned = { userId, projectId, id: proposalId };
+  const outcome = await openProposal(
+    db,
+    { ...owned, requestId, expectedVersionId: versionId },
+    { deadline: new Date(Date.now() + PLAN_TIME_MS + DEADLINE_MARGIN_MS), model: llm.model, promptVersion: EDITORIAL_VERSION },
+  );
+  if (outcome === "missing") throw new HttpError(404, "not_found");
+  if (outcome === "stale") throw new HttpError(409, "stale_version");
+  if (outcome === "open") throw new HttpError(409, "proposal_open");
+  if (outcome === "recorded") {
+    try {
+      const looked = await lookAtPictures(context, await listAssets(db, userId, projectId), llm);
+      await recordRun(context, owned, llm, looked.run, null);
+      const sees = { ...base, images: planImagesOf(looked.assets) };
+      const result = await requestPlan(llm, findsClips ? { ...sees, newClipId: () => crypto.randomUUID() } : sees, wish);
+      const errorCode = result.ok ? null : result.code;
+      if (errorCode) console.warn(`AI plan failed: ${errorCode}`);
+      await finishPlan(db, owned, result.ok ? { plan: result.value } : { errorCode: result.code });
+      await recordRun(context, owned, llm, result.run, errorCode);
+    } catch (error) {
+      await finishPlan(db, owned, { errorCode: "plan_failed" });
+      throw error;
+    }
+  }
+  const found = await findProposal(db, userId, projectId, { requestId });
+  if (!found) throw new HttpError(404, "not_found");
+  return found.id;
 }
 
 /**
@@ -153,33 +195,13 @@ export async function startProposal(request: Request, id: string, context: Plann
   // Everything below is checked before the call, because each call costs money.
   const repeated = await findProposal(db, userId, projectId, { requestId });
   if (repeated) return answer(await readProposal(context, { ...owner, id: repeated.id }));
-  const proposalId = crypto.randomUUID();
-  const base = await readBase(context, owner, expectedVersionId, proposalId);
-  await takeToken(db, `plan:${userId}`, MAX_PLANS);
-  const owned = { userId, projectId, id: proposalId };
-  const outcome = await openProposal(
-    db,
-    { ...owned, requestId, expectedVersionId },
-    { deadline: new Date(Date.now() + PLAN_TIME_MS + DEADLINE_MARGIN_MS), model: llm.model, promptVersion: EDITORIAL_VERSION },
-  );
-  if (outcome === "missing") throw new HttpError(404, "not_found");
-  if (outcome === "stale") throw new HttpError(409, "stale_version");
-  if (outcome === "open") throw new HttpError(409, "proposal_open");
-  if (outcome === "recorded") {
-    try {
-      const result = await requestPlan(llm, base, instruction || null);
-      const errorCode = result.ok ? null : result.code;
-      if (errorCode) console.warn(`AI plan failed: ${errorCode}`);
-      await finishPlan(db, owned, result.ok ? { plan: result.value } : { errorCode: result.code });
-      await record(context, owner, llm, result, errorCode);
-    } catch (error) {
-      await finishPlan(db, owned, { errorCode: "plan_failed" });
-      throw error;
-    }
-  }
-  const found = await findProposal(db, userId, projectId, { requestId });
-  if (!found) throw new HttpError(404, "not_found");
-  return answer(found);
+  const proposalId = await makePlan({ ...context, llm }, owner, {
+    requestId,
+    versionId: expectedVersionId,
+    wish: instruction || null,
+    findsClips: false,
+  });
+  return answer(await readProposal(context, { ...owner, id: proposalId }));
 }
 
 export async function showProposal(request: Request, id: string, proposalId: string, context: AuthContext): Promise<Response> {
@@ -232,7 +254,7 @@ export async function changeProposal(
       throw error instanceof HttpError ? new HttpError(409, "already_requested") : error;
     });
     const result = await requestAnotherIdea(llm, base, plan, group, change.instruction || null);
-    await record(context, owner, llm, result, result.ok ? null : result.code);
+    await recordRun(context, owner, llm, result.run, result.ok ? null : result.code);
     if (!result.ok) throw new HttpError(502, result.code);
     changed = result.value;
   } else {

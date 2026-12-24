@@ -6,12 +6,15 @@ import type { LlmProvider } from "./types";
 
 export * from "./types";
 
-/** Null if no model is set up. The rest of the editor works without one. */
-export function getLlmProvider(env: WebEnv): LlmProvider | null {
+/**
+ * Null if no model is set up. The rest of the editor works without one.
+ * `choice` counts only for the local tool, which has both of these.
+ */
+export function getLlmProvider(env: WebEnv, choice?: "sonnet" | "opus"): LlmProvider | null {
   const { LLM_PROVIDER: provider, LLM_MODEL: model, LLM_REASONING: reasoning } = env;
   if (!provider || !model) return null;
   // Never a fallback. It is used only if chosen, and throws outside development.
-  if (provider === "local-cli") return createLocalClient(env);
+  if (provider === "local-cli") return createLocalClient(env, choice ? { model: choice } : {});
   const keys: Record<ApiProviderName, string | undefined> = {
     google: env.GEMINI_API_KEY,
     openrouter: env.OPENROUTER_API_KEY,

@@ -3,6 +3,13 @@
 export interface LlmMessage {
   role: "user" | "assistant";
   content: string;
+  /** Only for a provider that can see. In the order in which the text names them. */
+  images?: LlmImage[];
+}
+
+export interface LlmImage {
+  type: "image/png" | "image/jpeg";
+  base64: string;
 }
 
 export interface LlmRequest {
@@ -35,6 +42,8 @@ export interface LlmAnswer {
 export interface LlmProvider {
   readonly name: string;
   readonly model: string;
+  /** Whether messages may hold images. */
+  readonly canSee?: boolean;
   /** Throws only LlmError. */
   generate(request: LlmRequest): Promise<LlmAnswer>;
 }

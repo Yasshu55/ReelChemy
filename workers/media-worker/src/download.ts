@@ -105,6 +105,28 @@ async function save(url: URL, destination: string, { headers, maxBytes, check, s
   }
 }
 
+/**
+ * Downloads a file that anyone can read, from one of a few hosts. A redirect
+ * is refused, because it could lead anywhere.
+ *
+ * @param destination a new file. The caller deletes its folder.
+ */
+export async function downloadPublic(
+  address: string,
+  destination: string,
+  { hosts, maxBytes, signal }: { hosts: readonly string[]; maxBytes: number; signal: AbortSignal },
+): Promise<void> {
+  const url = URL.canParse(address) ? new URL(address) : null;
+  const isAllowed = url?.protocol === "https:" && hosts.includes(url.host) && url.username === "" && url.password === "";
+  if (!url || !isAllowed) throw new DownloadError("url_not_allowed");
+  await save(url, destination, {
+    headers: { "user-agent": "video-editor/1.0" },
+    maxBytes,
+    check: (headers) => (Number(headers.get("content-length") ?? 0) > maxBytes ? "size_mismatch" : null),
+    signal,
+  });
+}
+
 /** @param destination a new file. The caller deletes its folder. */
 export async function downloadSource(
   source: Source,

@@ -1,3 +1,4 @@
+import type { Seen } from "@reelchemy/editorial";
 import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./client";
@@ -14,7 +15,7 @@ export interface NewAsset {
   projectId: string;
   requestId: string;
   description: string;
-  contentType: Asset["contentType"];
+  contentType: "image/png" | "image/jpeg";
   rawKey: string;
   bytes: number;
 }
@@ -113,6 +114,7 @@ export async function claimAsset(
         eq(projectAssets.projectId, projectId),
         eq(projectAssets.userId, userId),
         isNull(projectAssets.hiddenAt),
+        eq(projectAssets.origin, "upload"),
         inArray(projectAssets.status, ["uploading", "failed"]),
       ),
     )
@@ -129,16 +131,51 @@ export async function findAssetAttempt(db: Db, jobId: string) {
   return found ?? null;
 }
 
+export interface NewStock {
+  /** The scenes of a plan name it already. */
+  id: string;
+  userId: string;
+  projectId: string;
+  jobId: string;
+  deadline: Date;
+  description: string;
+  contentType: Asset["contentType"];
+  fileUrl: string;
+  sourceUrl: string;
+  credit: string;
+}
+
+/**
+ * Notes a file from a library whose job is about to start. The caller knows
+ * that the project is the user's, and the foreign key refuses any other. False
+ * if it was noted before.
+ */
+export async function createStock(db: Db, { fileUrl, ...stock }: NewStock): Promise<boolean> {
+  const created = await db
+    .insert(projectAssets)
+    .values({ ...stock, requestId: stock.id, origin: "stock", status: "processing", rawKey: fileUrl, expectedBytes: 0, attempts: 1 })
+    .onConflictDoNothing()
+    .returning({ id: projectAssets.id });
+  return created.length === 1;
+}
+
+export async function saveSeen(db: Db, { userId, id }: { userId: string; id: string }, seen: Seen): Promise<void> {
+  await db
+    .update(projectAssets)
+    .set({ seenJson: seen })
+    .where(and(eq(projectAssets.id, id), eq(projectAssets.userId, userId)));
+}
+
 const FinishSchema = z.object({ outcome: z.enum(["recorded", "duplicate", "stale"]) });
 
 export type AssetEnding =
   | { errorCode: string }
-  | { normalizedKey: string; bytes: number; width: number; height: number };
+  | { normalizedKey: string; bytes: number; width: number; height: number; durationMs: number | null };
 
 /** Ends an attempt and logs its one pipeline run. */
 export async function finishAsset(db: Db, jobId: string, latencyMs: number, ending: AssetEnding) {
-  const none = { errorCode: null, normalizedKey: null, bytes: null, width: null, height: null };
-  const { errorCode, normalizedKey, bytes, width, height } = { ...none, ...ending };
+  const none = { errorCode: null, normalizedKey: null, bytes: null, width: null, height: null, durationMs: null };
+  const { errorCode, normalizedKey, bytes, width, height, durationMs } = { ...none, ...ending };
   const { rows } = await db.execute(sql`
     select finish_asset(
       ${jobId}::uuid,
@@ -147,7 +184,8 @@ export async function finishAsset(db: Db, jobId: string, latencyMs: number, endi
       ${normalizedKey}::text,
       ${bytes}::integer,
       ${width}::integer,
-      ${height}::integer
+      ${height}::integer,
+      ${durationMs}::integer
     ) as outcome`);
   return FinishSchema.parse(rows[0]).outcome;
 }

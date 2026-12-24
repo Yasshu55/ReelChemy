@@ -2,6 +2,7 @@ import { getDb } from "@/db/client";
 import { getEnv } from "@/lib/env";
 import { respond } from "@/lib/http";
 import { showProject } from "@/lib/project-view";
+import { driveLater } from "@/lib/run-context";
 
 export async function GET(
   request: Request,
@@ -9,6 +10,6 @@ export async function GET(
 ): Promise<Response> {
   const { id } = await params;
   return respond(() =>
-    showProject(request, id, { env: getEnv(), db: getDb() }),
+    showProject(request, id, { env: getEnv(), db: getDb() }, driveLater),
   );
 }

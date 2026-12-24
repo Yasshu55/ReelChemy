@@ -12,7 +12,7 @@ import {
   type ProcessErrorCode,
 } from "../src/process.ts";
 
-const TIMEOUT_MS = 120_000;
+const TIMEOUT_MS = 180_000;
 const MAX_STDOUT_BYTES = 2_000_000;
 const MAX_OUTPUT_TOKENS = 8_192;
 /** Never starts with a dash, so it cannot become an option. */
@@ -38,6 +38,7 @@ interface Usage {
 interface Message {
   role: "user" | "assistant";
   content: string;
+  images?: { type: "image/png" | "image/jpeg"; base64: string }[] | undefined;
 }
 
 interface CliRequest {
@@ -121,9 +122,11 @@ export function resolveCli(
  * Every argument is fixed except the model name and a file made here. The
  * prompt goes through stdin.
  */
-function argumentsFor(model: string, systemFile: string) {
+function argumentsFor(model: string, systemFile: string, hasImages: boolean) {
   return [
     "-p",
+    // Pictures travel in the message itself, so no file has to be readable.
+    ...(hasImages ? ["--input-format", "stream-json"] : []),
     "--output-format", "stream-json",
     "--verbose",
     "--model", model,
@@ -167,6 +170,16 @@ function cliEnvironment() {
 export function encodePrompt(messages: Message[]) {
   const json = JSON.stringify(messages.map(({ role, content }) => ({ role, content })));
   return `This JSON holds the conversation so far. Answer its last message.\n${json.replaceAll("@", "\\u0040")}\n`;
+}
+
+/** The same text as one message event, with the pictures after it. */
+export function encodeWithImages(messages: Message[]) {
+  const images = messages.flatMap((message) => message.images ?? []);
+  const content = [
+    { type: "text", text: encodePrompt(messages) },
+    ...images.map(({ type, base64 }) => ({ type: "image", source: { type: "base64", media_type: type, data: base64 } })),
+  ];
+  return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
 }
 
 const count = z.number().int().nonnegative().catch(0);
@@ -284,12 +297,13 @@ export function createLocalCliProvider(
         // An empty folder of its own, so there is no project to look at.
         const cwd = path.join(directory, "empty");
         await mkdir(cwd);
+        const hasImages = messages.some(({ images }) => images !== undefined && images.length > 0);
         let stdout: string;
         try {
-          stdout = await runProcess(file, [...first, ...argumentsFor(model, systemFile)], {
+          stdout = await runProcess(file, [...first, ...argumentsFor(model, systemFile, hasImages)], {
             timeoutMs,
             maxOutputBytes: MAX_STDOUT_BYTES,
-            input: encodePrompt(messages),
+            input: hasImages ? encodeWithImages(messages) : encodePrompt(messages),
             cwd,
             env: cliEnvironment(),
             ...(signal ? { signal } : {}),

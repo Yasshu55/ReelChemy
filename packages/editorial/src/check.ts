@@ -34,6 +34,7 @@ import {
   toPatch,
   withNeeds,
 } from "./plan.ts";
+import { parseJson } from "./json.ts";
 import { imageName, markName, type PlanImage } from "./video.ts";
 
 /*
@@ -286,16 +287,6 @@ function tidyGroup(group: unknown, context: PlanContext, wanted: Footage[]): unk
         : operation,
     ),
   };
-}
-
-/** Some models wrap JSON in a code block or a sentence. */
-function parseJson(text: string): unknown {
-  const body = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
-  try {
-    return JSON.parse(body);
-  } catch {
-    return undefined;
-  }
 }
 
 /* --------------------------------- Cuts ----------------------------------- */

@@ -387,6 +387,8 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
    - `id` (uuid PK), `projectId` and `userId` (uuid), `requestId` (uuid)
    - `status` (`uploading | processing | ready | failed`), `description` (text, up to 200 characters, written by the user)
    - `rawKey`, `contentType`, `expectedBytes`, `rawEtag`, `normalizedKey`, `normalizedBytes`, `width`, `height`
+   - `origin` (`upload | stock`). A stock file comes from a public library (§6.8), with `credit` and `sourceUrl`. Its `rawKey` is its public address, and only it may be `video/mp4` with a `durationMs`
+   - `seenJson` (jsonb nullable — what a model saw in it, §7.8)
    - `jobId` (uuid unique), `deadline` (timestamptz), `attempts` (int), `errorCode` (text nullable), `hiddenAt` (timestamptz nullable), `createdAt`
 
 11. **`edit_proposals`** (Holds what was suggested and decided. Only the EDL is ever drawn)
@@ -394,6 +396,12 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
    - `status` (`planning | ready | failed | approved | dismissed`), `revision` (int), `deadline` (timestamptz), `requestIds` (uuid[], the changes already made)
    - `planJson` (jsonb — validated groups of §6.7), `decisionsJson` (jsonb)
    - `modelUsed`, `promptVersion`, `errorCode` (text nullable), `resultVersionId` (uuid nullable), `createdAt`, `updatedAt`
+
+12. **`edit_runs`** (The automatic edit of §6.9, at most one per project)
+   - `id` (uuid PK — also the request ID of its proposal, version and export), `projectId` (uuid unique), `userId` (uuid)
+   - `mode` (`full | captions`), `model` (`sonnet | opus`), `pace` (`gentle | tight`), `footage` (boolean), `wish` (text nullable)
+   - `step` (`waiting | pictures | planning | clips | saving | export | rendering | failed`), `leaseUntil` (timestamptz nullable), `attempts` (int)
+   - `note` (text nullable — why the video has captions only), `errorCode` (text nullable), `proposalId` and `renderJobId` (uuid nullable), `createdAt`, `updatedAt`
 
 ### Database constraints
 
@@ -464,7 +472,7 @@ The job carries a manifest of the assets that active scenes use: assetId, conten
 
 ### 6.6 Project images
 
-PNG or JPEG, 1–10485760 bytes, at most 8 visible per project. Uploads follow §6.2: signed exact length and type, ETag-bound reading, private storage and the retention of the project's media. Prove the signed size and type for these two types on real R2 before enabling the upload. The browser never chooses a key.
+PNG or JPEG, 1–10485760 bytes, at most 8 visible per project. They can be added before the video is ready. Uploads follow §6.2: signed exact length and type, ETag-bound reading, private storage and the retention of the project's media. Prove the signed size and type for these two types on real R2 before enabling the upload. The browser never chooses a key.
 
 - `POST /api/projects/[id]/assets` — {requestId, contentType, contentLength, description}. Returns the asset ID and a PUT URL. Images expire with the project's media.
 - `POST /api/projects/[id]/assets/[assetId]/process` — Verify the object, claim one attempt with a deadline and dispatch a signed `asset` job (§6.3). Returns 202.
@@ -494,6 +502,25 @@ Wherever an answer names words by ID to cut, emphasize, letter or show them, it 
 Before approval, show for each scene its words, purpose and reason, the treatment with a generic sample, the image used, where the speaker is, the focus words, the sounds and the movement. Do not make project-specific graphics. Let the user play the original and the proposed join of every cut.
 
 The response also holds the measured silences, so the browser can try out ideas with the same `applyGroups` as the server. It uses that to play joins, to show the words that are left, and to name an idea that does not work with the others chosen. The server checks everything again. Choosing an idea also chooses those it needs. A plan whose base is no longer the head is shown as out of date, and becomes usable again if the user undoes the change. The approval takes its turn in the queue of edits.
+
+### 6.8 Footage from libraries
+
+Only the automatic edit searches. A scene of the plan names a clip by a search phrase, and the server gives it an asset ID at once. After the plan, the server searches [Coverr](https://coverr.co) for footage, and the pictures of Wikipedia articles for a certain person, place or thing. The phrase travels only as one encoded parameter, without anything about the user. A model that can see picks one still for each clip, or none (§7.8).
+
+- Only free Coverr clips that a camera made, and only Wikimedia files that are public domain, CC0 or CC BY. CC BY-SA would bind the finished video, so it is left out. Keep the credit and the source page of each, and show them to the user.
+- The web app never fetches the file itself. The worker does, in an `asset` job with `stockUrl` in place of `source`. It takes HTTPS from three fixed hosts, follows no redirect, stops at 150 MB, and sends no credential. A clip becomes silent H.264 at 30 fps, at most 8 s long and 1920 px wide or high.
+- A clip that no library has, that nothing fits or that fails is left out with its scene, and the speaker is shown. It never stops the edit.
+- Coverr allows 50 searches an hour. Keep answers for an hour.
+
+### 6.9 Automatic edit
+
+From the upload to the finished MP4 without a click. There is no approval, because the edit can be undone and changed afterwards.
+
+- `POST /api/projects/[id]/run` — {mode, model?, pace?, footage?, wish?}. Stores what the user wants, before the ingest starts. Can be sent again until the video was read, then `already_started`.
+- `POST /api/projects/[id]/run/retry` — Goes on after a failure under a new ID. A plan that was applied is not made again, only the export.
+- `GET /api/projects/[id]` returns the run with its step, its note, its export and the doubtful cuts that were left out.
+
+The ingest webhook starts it after its answer. Each step is noted before it begins, under a lease of 330 s. If the process ends, the next read of the project after the lease goes on. A process that lost its lease stops at its next step. The steps: wait up to 90 s for the user's pictures and look at them, ask for the plan, find and fetch the clips, apply every idea that is not doubtful in one `ai_director` version, export. Ideas that fail together are left out one by one. If there is no plan, for whatever reason, the video is still exported with captions, and `note` says why. `captions` skips everything between ingest and export.
 
 ---
 
@@ -568,8 +595,8 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 
 - **One call for the whole video.** Cuts, focus, scenes, image choice and sounds are separate sections of one instruction, because each depends on the others. Split a section off only if a measured comparison shows a better result.
 - **What the model sees.** The words with IDs, cut status and user choices, the gaps with their lengths, the facts with their IDs, and each image's ID, size and description. No key, URL or email address. Transcript, descriptions and any text in images are data, never instructions. Tell the model that it has not seen the video.
-- **Bounds.** Keep the input under 24000 tokens and cap the output at 8000 tokens, or at the limit of the provider if that is lower (4096 for Sarvam). Stop after 120 s, including the repair. Record tokens, cost, time, model, version and result of every call in `pipeline_runs` as `ai_plan`, also when it fails. Unknown costs stay null.
-- **Pictures** go to a model only through an adapter that supports them, in a bounded number, and only after the user agreed for that project. This is not part of the first release.
+- **Bounds.** Keep the input under 24000 tokens and cap the output at 8000 tokens, or at the limit of the provider if that is lower (4096 for Sarvam). Stop after 180 s, including the repair. Record tokens, cost, time, model, version and result of every call in `pipeline_runs` as `ai_plan`, also when it fails. Unknown costs stay null.
+- **Pictures of the user** are shown to the model once each, by an adapter that supports them, when a plan is asked for. The page says so where pictures are added. The answer says what the picture shows and names up to 8 spots with their place. The plan then points at a spot by its name, never by numbers. Over 3.7 MB a picture is not looked at, and can be shown but not marked. For clips from a library the model sees small stills and picks one for each, or none.
 - **Editing rules.** Remove the smallest span that fixes a stumble. Keep deliberate repetition, qualifications, numbers, names and corrections. Never cut an interpolated word. Mark a doubtful cut `uncertain`, which leaves it unselected in the review. The server also marks every cut whose words are not said again right next to it, whatever the model thinks, and refuses one that would also leave half a sentence. Emphasize at most half of the words, in phrases of at most 5. The words of a takeaway follow each other. Figures are never set in handwriting.
 - **Small slips cost no second call.** The server moves the end of a scene to the end of a clause at most 3 words away, but never past a word that the scene uses. It leaves out reveals of parts that do not exist, needs that are not needed, and a scene that shows only the speaker without movement. A scene whose only elements are takeaways gets the layout `speaker`, because beside the speaker it would be an empty page until the words are said.
 

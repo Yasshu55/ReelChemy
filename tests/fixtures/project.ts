@@ -5,6 +5,7 @@ import { eq, inArray } from "../../apps/web/tests/drizzle.ts";
 import type { Db } from "../../apps/web/src/db/client.ts";
 import {
   editProposals,
+  editRuns,
   edlVersions,
   pipelineRuns,
   projectAssets,
@@ -139,6 +140,7 @@ export async function removeUsers({ env, db }: { env: WebEnv; db: Db }, ids: str
   await db.delete(pipelineRuns).where(inArray(pipelineRuns.userId, ids));
   await db.delete(renderJobs).where(inArray(renderJobs.userId, ids));
   await db.delete(projectAssets).where(inArray(projectAssets.userId, ids));
+  await db.delete(editRuns).where(inArray(editRuns.userId, ids));
   await db.delete(editProposals).where(inArray(editProposals.userId, ids));
   await db.update(projects).set({ currentEdlVersionId: null }).where(inArray(projects.userId, ids));
   if (owned.length > 0) {
@@ -146,7 +148,7 @@ export async function removeUsers({ env, db }: { env: WebEnv; db: Db }, ids: str
   }
   await db.delete(projects).where(inArray(projects.userId, ids));
   await db.delete(rateLimits).where(
-    inArray(rateLimits.bucket, ids.flatMap((id) => ["upload", "ingest", "prompt", "render", "asset", "asset-upload", "plan"].map((name) => `${name}:${id}`))),
+    inArray(rateLimits.bucket, ids.flatMap((id) => ["upload", "ingest", "prompt", "render", "asset", "asset-upload", "plan", "run"].map((name) => `${name}:${id}`))),
   );
   await db.delete(refreshTokens).where(inArray(refreshTokens.userId, ids));
   await db.delete(users).where(inArray(users.id, ids));

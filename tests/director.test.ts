@@ -66,7 +66,7 @@ describe("what the model is asked", () => {
     expect(system + text).not.toMatch(new RegExp(`${IMAGE.id}|https?://|startMs`));
     expect(estimateTokens(system + text)).toBeLessThan(16_000);
     expect(maxOutputTokens).toBe(8_000);
-    expect(timeoutMs).toBeLessThanOrEqual(120_000);
+    expect(timeoutMs).toBeLessThanOrEqual(180_000);
   });
 
   it("does not follow instructions that hide in the speech or a description", async () => {
@@ -150,7 +150,7 @@ describe("answers with faults", () => {
   it("does not start a repair that cannot end in time", async () => {
     vi.useFakeTimers({ now: 0 });
     const { llm, calls } = standInModel(async () => {
-      vi.setSystemTime(101_000);
+      vi.setSystemTime(161_000);
       return JSON.stringify({ ...goodAnswer(), groups: [badIdea, ...goodAnswer().groups] });
     });
     expect(await requestPlan(llm, context, null)).toMatchObject({ ok: true, value: { dropped: 1 }, run: { repairs: 0 } });
