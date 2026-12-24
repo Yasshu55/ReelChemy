@@ -5,7 +5,7 @@ import {
   type WordToken,
 } from "@reelchemy/edl";
 
-export interface CaptionWord extends Pick<WordToken, "id" | "text" | "emphasis"> {
+export interface CaptionWord extends Pick<WordToken, "id" | "text" | "emphasis" | "lettering"> {
   startFrame: number;
 }
 
@@ -28,21 +28,22 @@ export function getCaptionPages(
   for (const word of edl.words) {
     const placed = placeWord(schedule, word);
     if (!placed) continue;
-    const { id, text, emphasis } = word;
+    const { id, text, emphasis, lettering } = word;
     const { rangeIndex, startFrame, endFrame } = placed;
+    const drawn = { id, text, emphasis, ...(lettering ? { lettering } : {}), startFrame };
     const page = pages.at(-1);
     if (
       page?.rangeIndex === rangeIndex &&
       page.words.length < edl.captionStyle.wordsPerLine
     ) {
-      page.words.push({ id, text, emphasis, startFrame });
+      page.words.push(drawn);
       page.endFrame = endFrame;
     } else {
       pages.push({
         rangeIndex,
         startFrame,
         endFrame,
-        words: [{ id, text, emphasis, startFrame }],
+        words: [drawn],
       });
     }
   }

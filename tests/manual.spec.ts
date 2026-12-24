@@ -80,7 +80,7 @@ test("changes everything by hand, and history brings it back", async ({ page }) 
   edl = await step(() => page.getByText("Highlight box").click());
   edl = await step(() => page.getByLabel("Text color").fill("#aabbcc"));
   edl = await step(() => page.getByLabel("Highlight color").fill("#00ff88"));
-  edl = await step(() => page.getByLabel("Capital letters").uncheck());
+  edl = await step(() => page.getByLabel("Capital letters").check());
   // Holding a key makes many values and one version.
   edl = await step(async () => {
     await page.getByLabel("Size").focus();
@@ -91,7 +91,7 @@ test("changes everything by hand, and history brings it back", async ({ page }) 
     preset: "highlight-box",
     textColor: "#AABBCC",
     highlightColor: "#00FF88",
-    uppercase: false,
+    uppercase: true,
     fontSize: original.captionStyle.fontSize + 6,
   });
   await expectSeek(page, edl, 30);
@@ -189,14 +189,14 @@ test("shows a choice at once, and keeps the last one made while saving", async (
     await route.continue();
   });
   const capitals = page.getByLabel("Capital letters");
-  await capitals.uncheck();
   await capitals.check();
+  await capitals.uncheck();
   await page.getByText("Minimal clean").click();
   await expect(page.getByRole("radio", { name: "Minimal clean" })).toBeChecked();
   await expect(history(page).getByRole("status")).toHaveText("Saving…");
   release();
   await expect(history(page).getByRole("status")).toHaveText("Version 4 saved");
-  await expect(capitals).toBeChecked();
+  await expect(capitals).not.toBeChecked();
   expect((await read(page, id)).current?.edl.captionStyle).toEqual({
     ...edl.captionStyle,
     preset: "minimal-clean",

@@ -74,7 +74,9 @@ export async function saveManualEdit(
     throw new HttpError(410, "media_expired");
   }
   // Uses the version the user saw. Saving then checks that it is still current.
-  const result = applyPatch(base.edl, patch, base.analysis, requestId);
+  const result = applyPatch(base.edl, patch, base.analysis, requestId, {
+    requestedBy: "user",
+  });
   if (!result.ok) {
     const { code, operationIndex, reference } = result.error;
     // The reference comes from the request, so keep it short and quoted.

@@ -12,6 +12,7 @@ import { heading } from "./styles";
 import { useDraft } from "./useDraft";
 
 const PRESETS: [CaptionPreset, string][] = [
+  ["signature", "Signature"],
   ["bold-pop", "Bold pop"],
   ["highlight-box", "Highlight box"],
   ["minimal-clean", "Minimal clean"],

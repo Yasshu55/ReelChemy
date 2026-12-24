@@ -106,8 +106,9 @@ describe("operations", () => {
       wordIds: ["world", "again"],
       emphasis: "accent",
     });
+    expect(initial.words.map((w) => w.emphasis)).toEqual(["none", "none", "hook", "none"]);
     expect(edl.words.map((w) => w.emphasis)).toEqual([
-      "hook",
+      "none",
       "none",
       "accent",
       "accent",

@@ -3,9 +3,9 @@
 import {
   type Analysis,
   applyPatch,
-  EdlOperationSchema,
+  ChatOperationSchema,
+  ChatPatchResponseSchema,
   type EdlPatchResponse,
-  EdlPatchResponseSchema,
   type EdlV1,
   type PatchErrorCode,
 } from "@reelchemy/edl";
@@ -26,9 +26,12 @@ const MAX_REPAIRS = 1;
 /** Of a broken answer, for the repair. */
 const MAX_REPEATED_LENGTH = 8_000;
 
-/** The patch contract, but an empty list is allowed, to decline a request. */
+/**
+ * The patch contract, but an empty list is allowed, to decline a request.
+ * Scenes and gaps are left to proposals, which the user reviews first.
+ */
 const { $schema: _, ...ANSWER_SCHEMA } = z.toJSONSchema(
-  EdlPatchResponseSchema.extend({ operations: z.array(EdlOperationSchema).max(25) }),
+  ChatPatchResponseSchema.extend({ operations: z.array(ChatOperationSchema).max(25) }),
   { io: "input" },
 );
 
@@ -41,6 +44,7 @@ Rules:
 - To cut words, use toggle_words_deleted. To cut a whole part, use set_segment_deleted.
 - update_word_text corrects the caption only. It does not change what is said.
 - Emphasized words are drawn in highlightColor. Emphasis "hook" is also larger. Keep textColor and highlightColor clearly different, or emphasis cannot be seen. If the request sets one of them to the color of the other, change the other one too.
+- set_word_lettering with "script" marks a few expressive words for handwriting, never a number. Only the preset "signature" shows it.
 - A higher silenceThresholdMs keeps more pauses.
 - Titles start at their anchor word. Write new text in the language of the request, unless it asks for another.
 - "summary" tells the user in one short sentence what you changed, in the language of the request.
@@ -63,6 +67,7 @@ export function describeEdit(edl: EdlV1): object {
       words: words.map((word) => {
         const notes = [
           word.emphasis === "none" ? "" : word.emphasis,
+          word.lettering === "script" ? "script" : "",
           word.isFiller ? "filler" : "",
           word.deleted ? "removed" : "",
         ].filter(Boolean);
@@ -110,7 +115,7 @@ export type PatchResult = { run: PatchRun } & (
 );
 
 const DeclineSchema = z.strictObject({
-  summary: EdlPatchResponseSchema.shape.summary,
+  summary: ChatPatchResponseSchema.shape.summary,
   operations: z.array(z.never()).length(0),
 });
 
@@ -128,7 +133,7 @@ function read(text: string): Reading {
   }
   const declined = DeclineSchema.safeParse(value);
   if (declined.success) return { kind: "decline", reason: declined.data.summary };
-  const parsed = EdlPatchResponseSchema.safeParse(value);
+  const parsed = ChatPatchResponseSchema.safeParse(value);
   if (parsed.success) return { kind: "patch", patch: parsed.data };
   const problems = parsed.error.issues
     .slice(0, 8)
@@ -209,7 +214,9 @@ export async function requestPatch({
       return { ok: false, code: "no_edit", reason: reading.reason, run };
     }
     if (reading.kind === "patch") {
-      const result = applyPatch(edl, reading.patch, analysis, requestId);
+      const result = applyPatch(edl, reading.patch, analysis, requestId, {
+        requestedBy: "user",
+      });
       // A wrong ID or an empty video is refused as a whole and not repaired.
       return result.ok
         ? { ok: true, patch: reading.patch, edl: result.edl, run }

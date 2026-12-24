@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { mentionsNumber } from "./facts.ts";
 
 /*
  * Contracts from SPEC.md §4. Absolute times are integer milliseconds on the
@@ -17,9 +18,12 @@ export const CaptionPresetSchema = z.enum([
   "bold-pop",
   "highlight-box",
   "minimal-clean",
+  "signature",
 ]);
 export const SfxTypeSchema = z.enum(["whoosh", "pop", "ding", "thud"]);
 export const EmphasisSchema = z.enum(["none", "accent", "hook"]);
+export const LetteringSchema = z.enum(["sans", "script"]);
+export const UserFieldSchema = z.enum(["text", "deleted", "emphasis", "lettering"]);
 export const TimingSchema = z.enum(["measured", "interpolated"]);
 
 const IdSchema = z.string().trim().min(1);
@@ -46,6 +50,14 @@ const positiveLength = {
   path: ["endMs"],
   error: "endMs must be greater than startMs",
 };
+
+const isUnique = (values: readonly string[]) => new Set(values).size === values.length;
+
+const WordIdsSchema = z
+  .array(IdSchema)
+  .min(1)
+  .max(MAX_WORD_IDS)
+  .refine(isUnique, { error: "word ids must be unique" });
 
 /** Reports each index whose value already appeared earlier in the list. */
 function duplicateIndexes(values: readonly string[]): number[] {
@@ -79,6 +91,9 @@ export const WordTokenSchema = z
     isFiller: z.boolean().default(false),
     deleted: z.boolean().default(false),
     emphasis: EmphasisSchema.default("none"),
+    lettering: LetteringSchema.optional(),
+    /** What the user chose. A proposal may not change it. */
+    userSet: z.array(UserFieldSchema).min(1).refine(isUnique, { error: "repeated field" }).optional(),
   })
   .refine(hasPositiveLength, positiveLength);
 
@@ -139,6 +154,208 @@ export const SfxCueSchema = z.strictObject({
   volume: z.number().min(0.1).max(1).default(0.6),
 });
 
+/* ---------------------------- Facts and scenes ---------------------------- */
+
+const UnitSchema = z.string().trim().min(1).max(24).nullable();
+
+/** A figure the speaker gives. Only `extractFacts` makes one. */
+export const FactSchema = z
+  .strictObject({
+    /** "fact_" and the first of its words. */
+    id: IdSchema,
+    value: z.number(),
+    unit: UnitSchema,
+    /** "batch" in "forty minutes per batch". */
+    per: UnitSchema,
+    wordIds: WordIdsSchema,
+  })
+  .refine(({ id, wordIds }) => id === `fact_${wordIds[0]}`, { path: ["id"], error: "id must name the first word" });
+
+const elementVersion = z.literal(1);
+export const SceneElementSchema = z.discriminatedUnion("kind", [
+  z.strictObject({
+    kind: z.literal("asset"),
+    version: elementVersion,
+    assetId: z.uuid(),
+    treatment: z.enum(["card", "stack"]),
+  }),
+  z.strictObject({ kind: z.literal("paper_stack"), version: elementVersion }),
+  z.strictObject({
+    kind: z.literal("comparison"),
+    version: elementVersion,
+    factIds: z.array(IdSchema).min(2).max(4).refine(isUnique, { error: "fact ids must be unique" }),
+    /** Computed from the facts. `factId` is the same result as the speaker says it. */
+    result: z
+      .strictObject({
+        operation: z.enum(["difference", "sum", "ratio"]),
+        factId: IdSchema.nullable(),
+      })
+      .nullable(),
+  }),
+  z.strictObject({
+    kind: z.literal("takeaway"),
+    version: elementVersion,
+    wordIds: WordIdsSchema.max(6),
+  }),
+]);
+
+/** Quotation marks would present the model's own words as someone's. */
+const QUOTATION = /["“”„‟«»‹›「」『』‘‚`]|(^|[\s(])['’]/;
+const HeadingSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(40)
+  .refine((text) => !/[%٪‰\p{Sc}]/u.test(text) && !mentionsNumber(text), { error: "a heading states no figure" })
+  .refine((text) => !QUOTATION.test(text), { error: "a heading quotes nobody" });
+
+const sceneFields = {
+  /** Both ends are part of the scene. */
+  firstWordId: IdSchema,
+  lastWordId: IdSchema,
+  purpose: z.string().trim().min(1).max(120),
+  layout: z.enum(["speaker", "split", "corner", "graphic"]),
+  framing: z.strictObject({
+    move: z.enum(["hold", "push_in", "punch_in"]),
+    /** Where the move starts. Null means at once. */
+    wordId: IdSchema.nullable(),
+  }),
+  heading: HeadingSchema.nullable(),
+  elements: z.array(SceneElementSchema).max(4),
+  reveals: z
+    .array(
+      z.strictObject({
+        /** Position in `elements`. */
+        element: z.number().int().min(0).max(3),
+        part: z.number().int().min(0).max(4),
+        wordId: IdSchema,
+        sound: SfxTypeSchema.nullable(),
+      }),
+    )
+    .max(6),
+  /** An earlier scene whose object comes back. */
+  returnsTo: IdSchema.nullable(),
+};
+
+/** The rules that need nothing but the scene. */
+function checkScene(
+  scene: {
+    layout: string;
+    elements: z.infer<typeof SceneElementSchema>[];
+    reveals: { element: number; part: number }[];
+  },
+  ctx: z.RefinementCtx,
+): void {
+  const refuse = (path: (string | number)[], message: string) =>
+    ctx.addIssue({ code: "custom", path, message });
+  if (scene.layout === "speaker") {
+    scene.elements.forEach(({ kind }, index) => {
+      if (kind !== "takeaway") refuse(["elements", index], "the speaker layout shows only takeaways");
+    });
+  } else if (scene.elements.length === 0) {
+    refuse(["elements"], "this layout needs an element");
+  }
+  scene.elements.forEach((element, index) => {
+    if (element.kind !== "comparison" || !element.result?.factId) return;
+    if (element.factIds.includes(element.result.factId)) {
+      refuse(["elements", index, "result", "factId"], "a result is not one of its bars");
+    }
+  });
+  scene.reveals.forEach(({ element: position, part }, index) => {
+    const element = scene.elements[position];
+    if (!element) return refuse(["reveals", index, "element"], "unknown element");
+    const parts = element.kind === "comparison" ? element.factIds.length + (element.result ? 1 : 0) : 1;
+    if (part >= parts) refuse(["reveals", index, "part"], "unknown part");
+  });
+  for (const index of duplicateIndexes(scene.reveals.map(({ element, part }) => `${element}.${part}`))) {
+    refuse(["reveals", index], "this part already has a reveal");
+  }
+}
+
+export const SceneSchema = z.strictObject({ id: IdSchema, ...sceneFields }).superRefine(checkScene);
+
+/* ------------------------------ The document ------------------------------ */
+
+const FocusPointSchema = z.strictObject({
+  x: z.number().int().min(0).max(100),
+  y: z.number().int().min(0).max(100),
+});
+const MAX_SOUNDS = 12;
+
+/** The words that a scene uses itself, without those of its facts. */
+export function sceneWordIds(scene: Omit<Scene, "id">): string[] {
+  return [
+    scene.firstWordId,
+    scene.lastWordId,
+    ...(scene.framing.wordId === null ? [] : [scene.framing.wordId]),
+    ...scene.reveals.map(({ wordId }) => wordId),
+    ...scene.elements.flatMap((element) => (element.kind === "takeaway" ? element.wordIds : [])),
+  ];
+}
+
+export function sceneFactIds(scene: Omit<Scene, "id">): string[] {
+  return scene.elements.flatMap((element) =>
+    element.kind === "comparison"
+      ? [...element.factIds, ...(element.result?.factId ? [element.result.factId] : [])]
+      : [],
+  );
+}
+
+/** The rules that need the words, facts and other scenes. */
+function checkScenes(
+  edl: { words: WordToken[]; sfx: unknown[]; facts?: Fact[] | undefined; scenes?: Scene[] | undefined },
+  ctx: z.RefinementCtx,
+): void {
+  const { words, facts = [], scenes = [] } = edl;
+  const refuse = (path: (string | number)[], message: string) =>
+    ctx.addIssue({ code: "custom", path, message });
+  const position = new Map(words.map((word, index) => [word.id, index]));
+  const at = (wordId: string) => position.get(wordId) ?? -1;
+
+  facts.forEach((fact, index) => {
+    if (fact.wordIds.some((id) => !position.has(id))) refuse(["facts", index, "wordIds"], "unknown word");
+  });
+
+  const factIds = new Set(facts.map(({ id }) => id));
+  let previousEnd = -1;
+  scenes.forEach((scene, index) => {
+    const path = ["scenes", index];
+    const [first, last] = [at(scene.firstWordId), at(scene.lastWordId)];
+    const used = sceneWordIds(scene);
+    if (used.some((id) => !position.has(id))) return refuse(path, "unknown word");
+    if (last < first) return refuse([...path, "lastWordId"], "ends before it starts");
+    if (first <= previousEnd) refuse([...path, "firstWordId"], "overlaps or precedes the previous scene");
+    previousEnd = Math.max(previousEnd, last);
+    if (used.some((id) => at(id) < first || at(id) > last)) refuse(path, "uses a word outside the scene");
+    if (sceneFactIds(scene).some((id) => !factIds.has(id))) refuse([...path, "elements"], "unknown fact");
+    if (scene.returnsTo !== null && !scenes.slice(0, index).some(({ id }) => id === scene.returnsTo)) {
+      refuse([...path, "returnsTo"], "does not name an earlier scene");
+    }
+
+    scene.elements.forEach((element, position) => {
+      if (element.kind === "takeaway") {
+        const order = element.wordIds.map(at);
+        if (order.some((value, i) => i > 0 && value <= order[i - 1]!)) {
+          refuse([...path, "elements", position, "wordIds"], "words are out of order");
+        }
+      }
+      if (element.kind !== "comparison" || !element.result) return;
+      // A part without a reveal is there from the start.
+      const reveals = scene.reveals.filter((reveal) => reveal.element === position);
+      const result = reveals.find(({ part }) => part === element.factIds.length);
+      const shown = result ? at(result.wordId) : -1;
+      if (reveals.some((reveal) => reveal !== result && at(reveal.wordId) > shown)) {
+        refuse([...path, "reveals"], "the result comes before a bar");
+      }
+    });
+  });
+
+  const sounds = scenes.flatMap(({ reveals }) => reveals.filter(({ sound }) => sound !== null));
+  if (sounds.length > 0 && sounds.length + edl.sfx.length > MAX_SOUNDS) {
+    refuse(["scenes"], `more than ${MAX_SOUNDS} sounds`);
+  }
+}
+
 export const EdlV1Schema = z
   .strictObject({
     version: z.literal(1),
@@ -155,7 +372,12 @@ export const EdlV1Schema = z
     words: z.array(WordTokenSchema),
     captionStyle: CaptionStyleSchema,
     overlays: z.array(TitleOverlaySchema).max(8).default([]),
-    sfx: z.array(SfxCueSchema).max(12).default([]),
+    sfx: z.array(SfxCueSchema).max(MAX_SOUNDS).default([]),
+    // Auto Edit. Without defaults, so an older document stays exactly itself.
+    protectedGaps: z.array(KeepSegmentSchema).max(40).optional(),
+    speakerFocus: FocusPointSchema.optional(),
+    facts: z.array(FactSchema).max(20).optional(),
+    scenes: z.array(SceneSchema).max(10).optional(),
   })
   .superRefine((edl, ctx) => {
     const lists = {
@@ -164,6 +386,9 @@ export const EdlV1Schema = z
       words: edl.words,
       overlays: edl.overlays,
       sfx: edl.sfx,
+      protectedGaps: edl.protectedGaps ?? [],
+      facts: edl.facts ?? [],
+      scenes: edl.scenes ?? [],
     };
     for (const [name, items] of Object.entries(lists)) {
       for (const index of duplicateIndexes(items.map((item) => item.id))) {
@@ -179,6 +404,7 @@ export const EdlV1Schema = z
       manualCuts: edl.manualCuts,
       keepSegments: edl.keepSegments,
       words: edl.words,
+      protectedGaps: edl.protectedGaps ?? [],
     };
     for (const [name, intervals] of Object.entries(timed)) {
       intervals.forEach((interval, index) => {
@@ -213,6 +439,7 @@ export const EdlV1Schema = z
         }
       });
     }
+    checkScenes(edl, ctx);
   });
 
 /* --------------------------- Immutable evidence --------------------------- */
@@ -303,14 +530,6 @@ function hasAnyField(patch: Record<string, unknown>): boolean {
 }
 const nonEmpty = { error: "patch must change at least one field" };
 
-const WordIdsSchema = z
-  .array(IdSchema)
-  .min(1)
-  .max(MAX_WORD_IDS)
-  .refine((ids) => new Set(ids).size === ids.length, {
-    error: "word ids must be unique",
-  });
-
 export const CaptionStylePatchSchema = z
   .strictObject(captionStyleFields)
   .partial()
@@ -321,7 +540,12 @@ export const TitleOverlayPatchSchema = z
   .partial()
   .refine(hasAnyField, nonEmpty);
 
-export const EdlOperationSchema = z.discriminatedUnion("op", [
+export const ScenePatchSchema = z
+  .strictObject(sceneFields)
+  .partial()
+  .refine(hasAnyField, nonEmpty);
+
+const chatOperations = [
   z.strictObject({
     op: z.literal("update_caption_style"),
     patch: CaptionStylePatchSchema,
@@ -365,18 +589,58 @@ export const EdlOperationSchema = z.discriminatedUnion("op", [
     op: z.literal("set_silence_threshold"),
     thresholdMs: SilenceThresholdSchema,
   }),
+  z.strictObject({
+    op: z.literal("set_word_lettering"),
+    wordIds: WordIdsSchema,
+    lettering: LetteringSchema,
+  }),
+] as const;
+
+export const EdlOperationSchema = z.discriminatedUnion("op", [
+  ...chatOperations,
+  z.strictObject({
+    op: z.literal("set_gap_protected"),
+    /** A silence of the analysis, see `gapId`. */
+    gapId: IdSchema,
+    protected: z.boolean(),
+  }),
+  z.strictObject({
+    op: z.literal("set_speaker_focus"),
+    focus: FocusPointSchema.nullable(),
+  }),
+  z.strictObject({
+    op: z.literal("add_scene"),
+    /** `returnsTo` may be "op:3" for a scene that operation 3 adds. */
+    scene: z.strictObject(sceneFields).superRefine(checkScene),
+  }),
+  z.strictObject({
+    op: z.literal("update_scene"),
+    id: IdSchema,
+    patch: ScenePatchSchema,
+  }),
+  z.strictObject({ op: z.literal("remove_scene"), id: IdSchema }),
 ]);
 
-/** What a model or the manual editor may return. It never contains times. */
+/** What a proposal or the manual editor may ask for. It never contains times. */
 export const EdlPatchResponseSchema = z.strictObject({
   summary: z.string().trim().min(1).max(200),
   operations: z.array(EdlOperationSchema).min(1).max(25),
+});
+
+/** What an edit by chat may ask for. It has no scenes and no gaps. */
+export const ChatOperationSchema = z.discriminatedUnion("op", chatOperations);
+export const ChatPatchResponseSchema = EdlPatchResponseSchema.extend({
+  operations: z.array(ChatOperationSchema).min(1).max(25),
 });
 
 /* ---------------------------------- Types --------------------------------- */
 
 export type CaptionPreset = z.infer<typeof CaptionPresetSchema>;
 export type SfxType = z.infer<typeof SfxTypeSchema>;
+export type UserField = z.infer<typeof UserFieldSchema>;
+export type Fact = z.infer<typeof FactSchema>;
+export type SceneElement = z.infer<typeof SceneElementSchema>;
+export type Scene = z.infer<typeof SceneSchema>;
 export type WordToken = z.infer<typeof WordTokenSchema>;
 export type KeepSegment = z.infer<typeof KeepSegmentSchema>;
 export type CaptionStyle = z.infer<typeof CaptionStyleSchema>;

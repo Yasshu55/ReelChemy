@@ -71,6 +71,7 @@ A production-grade, browser-based AI video editor for 9:16 vertical talking-head
 │   │   │   ├── patcher.ts         # Pure deterministic applyPatch(edl, patch, analysis) + validation
 │   │   │   ├── facts.ts           # Figures the speaker gives, read from the words
 │   │   │   ├── scenes.ts          # Scene ranges, reveals and whether a scene still holds
+│   │   │   ├── emphasis.ts        # Which words a new project emphasizes
 │   │   │   ├── normalize.ts       # Provider-neutral timestamp repair
 │   │   │   └── compiler.ts        # Normalized transcript + source silences + measured duration
 │   │   └── tests/                 # Vitest unit tests (frame math, patching, edge cases)
@@ -258,21 +259,21 @@ export const SceneSchema = z.strictObject({
 });
 ```
 
-**Facts.** `extractFacts(words)` in `facts.ts` is the only source of figures. It is pure and reads digits in any script and English number words, with the unit that follows, from visible words. Anything it cannot read is not a fact, and then no chart is possible. The reducer copies the facts that a scene uses into `facts`. A model can only name a fact by ID. It can never give a value, a unit or a result.
+**Facts.** `extractFacts(words)` in `facts.ts` is the only source of figures. It is pure and reads digits in any script and English number words, with the unit that follows, from visible words. Anything it cannot read as exactly one figure is not a fact, such as a range, a fraction or "one of them", and then no chart is possible. The reducer copies the facts that a scene uses into `facts`. A model can only name a fact by ID. It can never give a value, a unit or a result.
 
-- Comparison bars need facts with one identical unit and values of at least 0. Two facts that name different things after "per" cannot be compared. If only one names it, the review shows that the others are assumed to mean the same. All bars share one scale that starts at zero. No unit is converted.
+- Comparison bars need facts with one identical unit and values of at least 0. A figure without a unit cannot be compared. Two facts that name different things after "per" cannot be compared. If only one names it, the review shows that the others are assumed to mean the same. All bars share one scale that starts at zero. No unit is converted.
 - The reducer computes `result` as first minus last, the sum, or first divided by last. If `factId` names a spoken result, it must equal the computed one, or the operation is refused. Example: 40 − 10 = 30, and the speaker says "thirty minutes saved".
-- `heading` is the only text a model writes for a scene. It may hold no digit, percent or currency sign and no quotation mark, and the review marks it as written by AI.
+- `heading` is the only text a model writes for a scene. It may hold no digit, number word, percent or currency sign and no quotation mark, and the review marks it as written by AI.
 
 **Ranges.** A scene covers its words from first to last. Scenes are in order and share no word. In the output it starts with its first word and ends where the next visible word after its last begins, or at the end of the video. All frames come from `buildSchedule` and `placeWord`.
 
-**Reveals.** An element is on screen from the start of its scene. A part with a reveal appears when that word is spoken. In a comparison, parts 0 to n − 1 are the bars and part n is the result, and the result may not come before a bar. Other kinds have only part 0, and a takeaway follows the speech by itself. All reveals and standalone cues together play at most 12 sounds.
+**Reveals.** The words of a reveal, a takeaway and the framing point lie inside the scene. An element is on screen from the start of its scene. A part with a reveal appears when that word is spoken. In a comparison, parts 0 to n − 1 are the bars and part n is the result, and the result may not come before a bar. Other kinds have only part 0, and a takeaway follows the speech by itself. All reveals and standalone cues together play at most 12 sounds.
 
 **Layouts.** `speaker` allows only takeaways. The other three need at least one element. In `graphic` the picture of the speaker is hidden and the voice goes on.
 
 **A scene that no longer holds.** `sceneStatus` compares each scene with the current words. If a word it uses as an end, reveal, fact, takeaway or framing point is no longer visible, or a fact's words now give another value or unit, the scene is inactive. An inactive scene stays in the document, draws nothing, plays no sound and leaves the speaker and captions in place. The editor says why. Undoing the change brings it back. A claim is never moved to another word.
 
-**Choices of the user.** Manual and chat edits add the field they set to the word's `userSet`. A proposal may not change such a field.
+**Choices of the user.** Manual and chat edits add the field they set to the word's `userSet`. A proposal may not change such a field, nor cut a segment with a word that the user kept.
 
 ### Patch contract (`EdlPatchResponseSchema`)
 To guarantee non-destructive surgical edits, the LLM NEVER returns a rewritten full EDL. It returns a typed array of operations validated by Zod and applied deterministically by `applyPatch()`:

@@ -1,4 +1,4 @@
-import type { KeepSegment, WordToken } from "./schema.ts";
+import type { EdlV1, KeepSegment, WordToken } from "./schema.ts";
 
 /*
  * The one edit schedule (SPEC.md §7.3). Player, export, captions and cues all
@@ -144,4 +144,17 @@ export function placeWord(
     }
   }
   return null;
+}
+
+export interface PlacedWord extends WordPlacement {
+  word: WordToken;
+}
+
+/** The words that are still heard, in order, with their place in the output. */
+export function placeWords(edl: Pick<EdlV1, "keepSegments" | "words">): PlacedWord[] {
+  const schedule = buildSchedule(edl.keepSegments);
+  return edl.words.flatMap((word) => {
+    const placed = placeWord(schedule, word);
+    return placed ? [{ word, ...placed }] : [];
+  });
 }

@@ -11,11 +11,13 @@ import {
   getCaptionPages,
   pageAt,
 } from "./pages.ts";
+import { Signature } from "./Signature.tsx";
 
 const PRESETS: Record<CaptionPreset, ComponentType<CaptionWordProps>> = {
   "bold-pop": BoldPop,
   "highlight-box": HighlightBox,
   "minimal-clean": MinimalClean,
+  signature: Signature,
 };
 
 /** One page at one frame. Everything it shows follows from its props. */

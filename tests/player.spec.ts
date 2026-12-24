@@ -13,6 +13,7 @@ import {
   open,
   position,
 } from "./fixtures/editor.ts";
+import { words as invoiceWords } from "./fixtures/invoices.ts";
 import { seedProject, startSession } from "./fixtures/project.ts";
 
 test.describe.configure({ timeout: 90_000 });
@@ -132,7 +133,7 @@ test("shows the exact frame after every seek around a cut", async ({ page }) => 
 /**
  * Every caption state in the order it appears while playing: the words on
  * screen, with the lit ones in brackets. A word is lit by its color, its box
- * or, in minimal-clean, by being fully opaque.
+ * or, in minimal-clean and signature, by being fully opaque.
  */
 function recordCaptions(page: Page, preset: CaptionPreset, highlight: string, stopAt: number) {
   return page.evaluate(
@@ -168,23 +169,33 @@ function recordCaptions(page: Page, preset: CaptionPreset, highlight: string, st
   );
 }
 
-// Reported: only the first word gets highlighted. That is true of the emphasis,
-// which one word keeps for the whole video, but not of the spoken word.
-for (const preset of ["bold-pop", "highlight-box", "minimal-clean"] as const) {
+// Reported: only the first word gets highlighted. That was true of the emphasis,
+// which now marks what matters in every sentence, but never of the spoken word.
+for (const preset of ["bold-pop", "highlight-box", "minimal-clean", "signature"] as const) {
   test(`lights every spoken word in turn while playing, ${preset}`, async ({ page }) => {
+    // Bold Pop draws the focus in the color of the spoken word, so going from one
+    // word of a focus to the next could not be seen. There, nothing has a focus.
+    const wordIds = invoiceWords.map(({ id }) => id);
     const { edl, problems } = await open(page, {}, {
       clip: "invoices",
-      operations: [{ op: "update_caption_style", patch: { preset } }],
+      operations: [
+        { op: "update_caption_style", patch: { preset } },
+        ...(preset === "bold-pop" ? [{ op: "set_word_emphasis" as const, wordIds, emphasis: "none" as const }] : []),
+      ],
     });
     const { durationInFrames } = buildSchedule(edl.keepSegments);
     const emphasized = edl.words.filter(({ emphasis }) => emphasis !== "none");
-    expect(emphasized.map(({ text }) => text)).toEqual(["Invoices"]);
+    expect(emphasized.map(({ text }) => text)).toEqual(
+      preset === "bold-pop"
+        ? []
+        : ["evenings.", "single", "forty", "minutes", "ten", "minutes.", "thirty", "minutes", "evenings"],
+    );
     const wanted = getCaptionPages(edl).flatMap(({ words }) =>
       words.map(({ startFrame }, spoken) => ({
         frame: startFrame,
         caption: words
-          .map(({ text, emphasis }, i) => {
-            const lit = preset === "minimal-clean" ? i <= spoken : i === spoken || (preset === "bold-pop" && emphasis !== "none");
+          .map(({ text }, i) => {
+            const lit = preset === "minimal-clean" || preset === "signature" ? i <= spoken : i === spoken;
             return lit ? `[${text}]` : text;
           })
           .join(" "),

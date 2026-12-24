@@ -1,7 +1,9 @@
+import { chooseEmphasis } from "./emphasis.ts";
 import {
   type Analysis,
   AnalysisSchema,
   DEFAULT_PADDING_MS,
+  type CaptionStyle,
   type EdlV1,
   EdlV1Schema,
   type KeepSegment,
@@ -72,16 +74,24 @@ export interface CutInputs {
   silenceThresholdMs: number;
   paddingMs: number;
   manualCuts: readonly Interval[];
+  /** Silences that stay, however long they are. */
+  protectedGaps?: readonly Interval[] | undefined;
 }
 
 /** Cuts from silences and deleted words, before manual segment cuts. */
 function automaticCuts(inputs: Omit<CutInputs, "manualCuts">): Interval[] {
   const deleted = inputs.words.filter((word) => word.deleted);
   const retained = inputs.words.filter((word) => !word.deleted);
+  const isProtected = (silence: Interval) =>
+    inputs.protectedGaps?.some(
+      (gap) => gap.startMs === silence.startMs && gap.endMs === silence.endMs,
+    );
   const silences = subtract(
     union(
       inputs.silences.filter(
-        ({ startMs, endMs }) => endMs - startMs >= inputs.silenceThresholdMs,
+        (silence) =>
+          silence.endMs - silence.startMs >= inputs.silenceThresholdMs &&
+          !isProtected(silence),
       ),
     ),
     retained,
@@ -135,6 +145,17 @@ function toCaptionText(text: string): string {
     .trim();
 }
 
+/** The look of a new project. The schema's defaults belong to older ones. */
+const INITIAL_STYLE: CaptionStyle = {
+  preset: "signature",
+  positionY: 72,
+  fontSize: 62,
+  wordsPerLine: 4,
+  textColor: "#FFFFFF",
+  highlightColor: "#F5A742",
+  uppercase: false,
+};
+
 /**
  * Builds the first EDL from repaired words and detector output. Measured
  * fillers start deleted. Fillers with estimated times never do, because the
@@ -167,7 +188,7 @@ export function compileInitialEdl(
     ]);
   }
 
-  const firstVisible = words.findIndex((word) => !word.deleted);
+  const emphasis = chooseEmphasis(words);
   return EdlV1Schema.parse({
     version: 1,
     meta: {
@@ -178,9 +199,10 @@ export function compileInitialEdl(
     },
     ...settings,
     keepSegments,
-    words: words.map((word, index) =>
-      index === firstVisible ? { ...word, emphasis: "hook" } : word,
-    ),
-    captionStyle: {},
+    words: words.map((word) => ({
+      ...word,
+      emphasis: emphasis.get(word.id) ?? "none",
+    })),
+    captionStyle: INITIAL_STYLE,
   });
 }

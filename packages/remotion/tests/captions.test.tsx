@@ -1,6 +1,7 @@
 import {
   type CaptionPreset,
   CaptionPresetSchema,
+  CaptionStyleSchema,
   compileInitialEdl,
   type EdlV1,
   type WordToken,
@@ -18,7 +19,7 @@ const toEdl = (words: Word[], { keeps = [[0, 10_000]], ...style }: Options = {})
   const base = compileInitialEdl([], { sourceDurationMs: 60_000, silences: [] });
   return {
     ...base,
-    captionStyle: { ...base.captionStyle, ...style },
+    captionStyle: { ...CaptionStyleSchema.parse({}), ...style },
     keepSegments: keeps.map(([startMs, endMs]) => ({ id: `seg_${startMs}`, startMs, endMs })),
     words: words.map(([text, startMs, endMs, changes], i): WordToken => ({
       id: `w_${i}`,

@@ -108,7 +108,7 @@ export function describeHistory(env: WebEnv, db: Db) {
       expect(saved).toMatchObject({ status: 200, canUndo: true, canRedo: false });
 
       const analysis = success({ projectId: "", jobId: "", stt: { provider: "deepgram" } } as never).analysis;
-      const expected = applyPatch(before!.edlJson, patch, analysis, requestId);
+      const expected = applyPatch(before!.edlJson, patch, analysis, requestId, { requestedBy: "user" });
       expect(expected.ok && expected.edl).toEqual(saved.current.edl);
       // The restored word is really back in the video.
       const { keepSegments } = saved.current.edl;

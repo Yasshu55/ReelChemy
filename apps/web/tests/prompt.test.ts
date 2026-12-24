@@ -298,6 +298,27 @@ describe("answers that cannot be used", () => {
     ]);
   });
 
+  it("leaves scenes, pauses and the speaker's place to proposals and the user", async () => {
+    const project = await readyProject();
+    const reply = { summary: "Done", operations: [{ op: "set_speaker_focus", focus: { x: 50, y: 40 } }] };
+    const { llm, calls } = model(reply, { ...reply, operations: [{ op: "remove_scene", id: "scene_1" }] });
+    expect(await ask(project, llm)).toMatchObject({ status: 502, error: "llm_bad_answer" });
+    for (const op of ["set_gap_protected", "set_speaker_focus", "add_scene", "update_scene", "remove_scene"]) {
+      expect(calls[0]!.system).not.toContain(op);
+    }
+    await expectUntouched(project);
+  });
+
+  it("records what the user asked for, so a later proposal keeps it", async () => {
+    const project = await readyProject();
+    const operation: EdlOperation = { op: "set_word_lettering", wordIds: ["w_0002"], lettering: "script" };
+    const saved = await ask(project, model(patchOf(operation)).llm);
+    expect(saved.current.edl.words[1]).toMatchObject({ lettering: "script", userSet: ["lettering"] });
+    const { llm, calls } = model({ summary: "No.", operations: [] });
+    await ask(project, llm);
+    expect(calls[0]!.messages[0]!.content).toMatch(/\["w_0002","[^"]+"(,"[a-z]+")*,"script"/);
+  });
+
   it("passes on why the model cannot do it", async () => {
     const project = await readyProject();
     const { llm, calls } = model({ summary: "I cannot add music.", operations: [] });
