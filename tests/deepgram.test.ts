@@ -177,6 +177,14 @@ describe("words", () => {
     ]);
   });
 
+  it("trims the last word of a clip that ends in the middle of a sentence", async () => {
+    const { transcript } = await run(withWords([{ word: "until", start: 3, end: 3.5 }, { word: "it's", start: 3.5, end: 5.34 }]));
+    expect(transcript.words.map((w) => [w.startMs, w.endMs, w.timing])).toEqual([
+      [3000, 3500, "measured"],
+      [3500, 4000, "measured"],
+    ]);
+  });
+
   it("accepts a clip without speech", async () => {
     const { transcript } = await run(withWords([], ""));
     expect(transcript.words).toEqual([]);
@@ -207,7 +215,8 @@ describe("failures", () => {
     ["a time as text", withWords([{ word: "a", start: "0", end: 1 }])],
     ["a negative time", withWords([{ word: "a", start: -1, end: 1 }])],
     ["a confidence over 1", withWords([{ word: "a", start: 0, end: 1, confidence: 2 }])],
-    ["a time far past the end", withWords([{ word: "a", start: 3, end: 4.3 }])],
+    ["a word far past the end", withWords([{ word: "a", start: 4.3, end: 4.6 }])],
+    ["only an end, far past the end", withWords([{ word: "a", end: 4.3 }])],
     ["an answer that is too large", { pad: "x".repeat(4_000_001) }],
   ])("rejects %s", async (_name, body) => {
     expect(await codeOf(run(body))).toBe("invalid_response");

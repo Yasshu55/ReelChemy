@@ -247,7 +247,7 @@ describe("words", () => {
     ["a blank word", { transcript: "a", words: [{ text: " ", start: 0, end: 1 }] }],
     ["a time as text", { transcript: "a", words: [{ text: "a", start: "0", end: 1 }] }],
     ["a negative time", { transcript: "a", words: [{ text: "a", start: -1, end: 1 }] }],
-    ["a time far past the end", { transcript: "a", words: [{ text: "a", start: 3, end: 5 }] }],
+    ["a word far past the end", { transcript: "a", words: [{ text: "a", start: 5, end: 6 }] }],
   ])("rejects %s", async (_name, body) => {
     expect(await codeOf(run(request(), answer(body)))).toBe("invalid_response");
   });

@@ -12,6 +12,7 @@ const MESSAGES: Record<string, string> = {
   stt_not_configured: "This speech provider is not set up.",
   stt_unauthorized: "The speech provider did not accept its key.",
   stt_out_of_credit: "The speech provider is out of credit.",
+  stt_invalid_response: "The speech provider sent an answer that could not be used.",
   ingest_deadline: "Processing took too long.",
   ingest_worker_unreachable: "The processing service is not running.",
   process_not_found: "The processing service could not find FFmpeg.",

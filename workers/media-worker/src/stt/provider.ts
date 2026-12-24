@@ -136,8 +136,9 @@ export function isFiller(token: string) {
 }
 
 /**
- * Converts vendor seconds to integer ms, once. A word may end or begin a little
- * past the measured end. That time is trimmed, or left for repair.
+ * Converts vendor seconds to integer ms, once. A word that the end of the video
+ * cuts off can be given an end more than a second later, which is trimmed. A
+ * word that begins well after the end means that the times are wrong.
  */
 export function toTimes(
   start: number | null | undefined,
@@ -148,7 +149,7 @@ export function toTimes(
     value === null || value === undefined ? null : Math.round(value * 1000);
   const startMs = ms(start);
   let endMs = ms(end);
-  if (Math.max(startMs ?? 0, endMs ?? 0) > durationMs + END_TOLERANCE_MS) {
+  if ((startMs ?? endMs ?? 0) > durationMs + END_TOLERANCE_MS) {
     throw new SttError("invalid_response");
   }
   if (startMs !== null && startMs >= durationMs) {

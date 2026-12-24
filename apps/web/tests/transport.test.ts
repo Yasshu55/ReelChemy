@@ -10,6 +10,7 @@ import { respond } from "../src/lib/http.ts";
 import { readWorkerEvent, signedHeaders } from "../src/lib/webhook.ts";
 import { dispatchJob } from "../src/lib/worker.ts";
 import { parseWorkerEnv } from "../../../workers/media-worker/src/env.ts";
+import { SttError } from "../../../workers/media-worker/src/stt/index.ts";
 import { createWorkerServer } from "../../../workers/media-worker/src/local-server.ts";
 import type { JobHandler } from "../../../workers/media-worker/src/run.ts";
 import {
@@ -260,8 +261,18 @@ describe("worker", () => {
     const deadline = new Date(Date.now() + 300).toISOString();
     expect((await send(worker.origin, { body: { deadline } })).status).toBe(202);
     await vi.waitFor(() => expect(worker.logs).toHaveLength(1));
-    expect(worker.logs[0]).toContain("failed: Error");
+    expect(worker.logs[0]).toMatch(/ failed: ingest_deadline$/);
     expect(worker.logs[0]).not.toContain("secret");
+  });
+
+  it.each([
+    [new SttError("invalid_response"), "stt_invalid_response"],
+    [new Error("https://signed.example/secret"), "ingest_unexpected"],
+  ])("logs the stored code of a failure, and nothing else", async (error, code) => {
+    const worker = await startWorker(() => Promise.reject(error));
+    expect((await send(worker.origin)).status).toBe(202);
+    await vi.waitFor(() => expect(worker.logs).toHaveLength(1));
+    expect(worker.logs[0]).toMatch(new RegExp(`^ingest [0-9a-f-]{36} failed: ${code}$`));
   });
 });
 

@@ -2,6 +2,7 @@
 import { z } from "zod";
 import { createAssetHandler } from "./asset.ts";
 import { createIngestHandler } from "./ingest.ts";
+import { errorCode } from "./job.ts";
 import { createRenderHandler } from "./render.ts";
 import { sendCallback } from "./transport.ts";
 import type { WorkerEnv } from "./env.ts";
@@ -73,8 +74,8 @@ export async function runJob(
     });
     return `${job.kind} ${job.jobId} finished`;
   } catch (error) {
-    // Messages can hold signed URLs, so log only the kind of error.
-    return `${job.kind} ${job.jobId} failed: ${error instanceof Error ? error.name : "unknown"}`;
+    // Messages can hold signed URLs, so log only the code that is also stored.
+    return `${job.kind} ${job.jobId} failed: ${errorCode(job.kind, error, controller.signal)}`;
   } finally {
     clearTimeout(timer);
   }
