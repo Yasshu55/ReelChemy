@@ -19,6 +19,10 @@ export interface DrawJob {
   output: string;
 }
 
+// On a desktop the graphics card draws in little more than half the time. A
+// container has none, and there Remotion's own choice is right.
+const gl = process.platform === "win32" || process.platform === "darwin" ? ("angle" as const) : null;
+
 const { cancelSignal, cancel } = makeCancelSignal();
 
 async function draw({ bundle, browser, concurrency, props, output }: DrawJob) {
@@ -27,6 +31,7 @@ async function draw({ bundle, browser, concurrency, props, output }: DrawJob) {
     inputProps: props,
     browserExecutable: browser,
     chromeMode: "headless-shell" as const,
+    chromiumOptions: { gl },
     logLevel: "error" as const,
     // Its messages can hold the edit's text.
     onBrowserLog: () => {},

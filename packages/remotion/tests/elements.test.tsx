@@ -1,15 +1,15 @@
 // The elements of the default style: evidence, figures, lists, cards, clips.
-import { applyPatch, compileInitialEdl, type EdlV1, normalizeWords, sceneStatus } from "@reelchemy/edl";
+import { applyPatch, compileInitialEdl, type EdlV1, normalizeWords, placeWords, sceneStatus } from "@reelchemy/edl";
 import type { ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Img, OffthreadVideo, Sequence } from "remotion";
 import { describe, expect, it, vi } from "vitest";
 import { placeCaption } from "../src/captions/placement.ts";
-import type { AssetFiles } from "../src/index.ts";
+import { type AssetFiles, getCaptionPages, pageAt } from "../src/index.ts";
 import { Clip } from "../src/scenes/Clip.tsx";
 import { placeOf } from "../src/scenes/Evidence.tsx";
-import { Graphics } from "../src/scenes/SceneLayer.tsx";
-import { BAND_AREA, getShots, HEIGHT, LAYOUTS, WIDTH } from "../src/scenes/stage.ts";
+import { captionArea, Graphics } from "../src/scenes/SceneLayer.tsx";
+import { BAND_AREA, cameraAt, getShots, HEIGHT, LAYOUTS, WIDTH } from "../src/scenes/stage.ts";
 import { ACCENT, HIGHLIGHT } from "../src/theme.ts";
 
 // Outside a video these need the browser. Only what they are given matters.
@@ -184,5 +184,61 @@ describe("a clip", () => {
     const edl = show("A man", "dawn.", "band", { kind: "clip", assetId: film, treatment: "full" });
     const placement = placeCaption(getShots(edl), stateOf(edl).startFrame + 20, edl.captionStyle);
     expect(placement).toMatchObject({ center: 84, surface: "footage" });
+    // The phrase before it is low for as long as it shows, and earlier ones are not.
+    const { startFrame } = stateOf(edl);
+    const placeOfPage = (from: number) => placeCaption(getShots(edl), from, edl.captionStyle, startFrame - 1).center;
+    expect([startFrame - 30, startFrame - 8, startFrame - 1].map(placeOfPage)).toEqual([84, 84, 84]);
+    expect(placeCaption(getShots(edl), startFrame - 30, edl.captionStyle).center).toBe(edl.captionStyle.positionY);
+  });
+});
+
+describe("a takeaway beside the speaker", () => {
+  const edl = show("Sleep more,", "write daily.", "speaker", { kind: "takeaway", wordIds: id("scroll less,") });
+  const shots = getShots(edl);
+  const startOf = (says: string) => placeWords(edl).find(({ word }) => word.id === id(says)[0])!.startFrame;
+  const draw = (frame: number) => renderToStaticMarkup(<Graphics on="footage" shots={shots} edl={edl} frame={frame} />);
+
+  it("takes the place of the caption, so nothing is written twice", () => {
+    const pages = getCaptionPages(edl);
+    const said = pages.flatMap(({ words }) => words.map(({ id: one }) => one));
+    expect(said).toEqual(base.words.map((word) => word.id).filter((one) => !id("scroll less,").includes(one)));
+    const [from, until] = [startOf("scroll less,"), startOf("and write")];
+    for (let frame = from; frame < until; frame += 1) {
+      expect(pageAt(pages, frame)).toBeUndefined();
+      expect(draw(frame)).toContain("scroll");
+    }
+    const { height } = captionArea(edl.captionStyle);
+    expect(draw(from)).toContain(`top:${captionArea(edl.captionStyle).y + height / 2}px`);
+  });
+
+  it("is gone when the next caption comes", () => {
+    expect(draw(startOf("and write"))).not.toContain("scroll");
+    expect(pageAt(getCaptionPages(edl), startOf("and write"))?.words[0]?.text).toBe("and");
+  });
+});
+
+describe("the page behind the speaker", () => {
+  it("is never empty when the scene opens on footage", () => {
+    const edl = show("A man", "at dawn.", "band", { kind: "clip", assetId: after, treatment: "full" }, [[0, "A man"]]);
+    const shots = getShots(edl);
+    const { startFrame } = shots.find(({ scene }) => scene)!;
+    for (let frame = startFrame - 7; frame <= startFrame; frame += 1) {
+      const html = renderToStaticMarkup(<Graphics on="paper" shots={shots} edl={edl} assets={files} frame={frame} />);
+      expect(html).toContain("overflow:hidden");
+      expect(html).not.toContain("inset(0 ");
+    }
+    expect(renderToStaticMarkup(<Graphics on="paper" shots={shots} edl={edl} assets={files} frame={startFrame - 8} />)).toBe("");
+  });
+
+  it("is drawn wherever the speaker does not cover it, also after a very short shot", () => {
+    const [split, , rest] = getShots(show("Sleep more,", "write daily.", "split", { kind: "clip", assetId: film, treatment: "photo" }));
+    const first = { ...split!, startFrame: 0, endFrame: 60, layout: "split" as const };
+    const short = { ...rest!, scene: null, layout: "speaker" as const, startFrame: 60, endFrame: 62, framingFrame: 60 };
+    const shots = [first, short, { ...short, startFrame: 62, endFrame: 120, framingFrame: 62 }];
+    for (let frame = 0; frame < 120; frame += 1) {
+      const { window } = cameraAt(shots, frame);
+      const html = renderToStaticMarkup(<Graphics on="paper" shots={shots} edl={base} frame={frame} />);
+      if (window.width < WIDTH || window.height < HEIGHT) expect(html, String(frame)).not.toBe("");
+    }
   });
 });

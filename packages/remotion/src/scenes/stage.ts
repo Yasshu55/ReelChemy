@@ -146,6 +146,21 @@ function moveStart(shots: readonly Shot[], index: number): number {
 export const layoutMoves = (shots: readonly Shot[]) =>
   shots.flatMap(({ layout }, index) => (index > 0 && layout !== shots[index - 1]!.layout ? moveStart(shots, index) : []));
 
+/** When a shot begins to give way to the next one. */
+export const leaveFrame = (shots: readonly Shot[], { startFrame, endFrame }: Shot) =>
+  layoutMoves(shots).find((frame) => frame > startFrame && frame <= endFrame) ?? endFrame;
+
+/** Footage this soon after the start of its scene is there from the move on. */
+const OPENING_FRAMES = 15;
+
+/** Whether a scene opens on footage that fills its area. Otherwise the page would be empty. */
+export function opensOnFootage({ scene, layout, startFrame, revealFrames }: Shot): boolean {
+  const first = scene?.elements[0];
+  if ((layout !== "band" && layout !== "cover") || first?.kind !== "clip" || first.treatment !== "full") return false;
+  const at = scene!.reveals.findIndex(({ element }) => element === 0);
+  return (revealFrames[at] ?? startFrame) - startFrame <= OPENING_FRAMES;
+}
+
 /** The shot whose layout is in place or on its way, and the frame its move began. */
 export function movingInto(shots: readonly Shot[], frame: number) {
   const now = shotIndexAt(shots, frame);

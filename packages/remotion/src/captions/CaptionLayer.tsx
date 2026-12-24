@@ -90,6 +90,6 @@ export function CaptionLayer({ edl, shots }: { edl: EdlV1; shots: readonly Shot[
   const pages = useMemo(() => getCaptionPages(edl), [edl]);
   const page = pageAt(pages, frame);
   if (!page) return null;
-  const placement = placeCaption(shots, frame, edl.captionStyle);
+  const placement = placeCaption(shots, frame, edl.captionStyle, page.endFrame - 1);
   return <Caption page={page} frame={frame} style={edl.captionStyle} placement={placement} />;
 }

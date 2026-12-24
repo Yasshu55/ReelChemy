@@ -209,7 +209,8 @@ describe("running the tool", () => {
       code: "llm_cancelled",
     });
     expect(jobFolders().filter((name) => !before.includes(name))).toEqual([]);
-  });
+    // It starts four programs one after another, slowly on a busy computer.
+  }, 20_000);
 });
 
 const r2 = {

@@ -34,12 +34,20 @@ export function findTies(words: readonly PlacedWord[]): boolean[] {
   });
 }
 
-/** Splits where a phrase must end: cuts, sentences, scenes and long pauses. */
+/** The words that a takeaway shows in the place of the caption, in scenes that hold. */
+export function takeawayWords(edl: Pick<EdlV1, "keepSegments" | "words" | "scenes" | "facts">): Set<string> {
+  const status = sceneStatus(edl);
+  const shown = (edl.scenes ?? []).filter(({ id, layout }) => layout === "speaker" && status.get(id)?.active);
+  return new Set(shown.flatMap(({ elements }) => elements.flatMap((one) => (one.kind === "takeaway" ? one.wordIds : []))));
+}
+
+/** Splits where a phrase must end: cuts, sentences, scenes, takeaways and long pauses. */
 function findThoughts(edl: Pick<EdlV1, "keepSegments" | "words" | "scenes" | "facts">): PlacedWord[][] {
   const edges = new Set<number>();
   for (const status of sceneStatus(edl).values()) {
     if (status.active) edges.add(status.startFrame).add(status.endFrame);
   }
+  const large = takeawayWords(edl);
   const thoughts: PlacedWord[][] = [];
   let previous: PlacedWord | undefined;
   for (const placed of placeWords(edl)) {
@@ -48,6 +56,7 @@ function findThoughts(edl: Pick<EdlV1, "keepSegments" | "words" | "scenes" | "fa
       previous.rangeIndex === placed.rangeIndex &&
       !endsSentence(previous.word.text) &&
       !edges.has(placed.startFrame) &&
+      large.has(previous.word.id) === large.has(placed.word.id) &&
       placed.startFrame - previous.endFrame < PAUSE_FRAMES;
     if (continues) thoughts.at(-1)?.push(placed);
     else thoughts.push([placed]);

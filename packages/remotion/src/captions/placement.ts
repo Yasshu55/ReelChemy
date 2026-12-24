@@ -1,5 +1,5 @@
 import type { CaptionStyle } from "@reelchemy/edl";
-import { cameraAt, HEIGHT, LAYOUTS, type Shot, shotIndexAt, surfaceAt, WIDTH } from "../scenes/stage.ts";
+import { cameraAt, HEIGHT, LAYOUTS, movingInto, type Shot, shotIndexAt, surfaceAt, WIDTH } from "../scenes/stage.ts";
 import type { Surface } from "../theme.ts";
 import type { Space } from "../typeset.ts";
 
@@ -32,13 +32,17 @@ export const speakerPlacement = (style: CaptionStyle): Placement => ({
   surface: "footage",
 });
 
-/** Where the caption goes at a frame. The user decides while the speaker fills the picture. */
-export function placeCaption(shots: readonly Shot[], frame: number, style: CaptionStyle): Placement {
+/**
+ * Where the caption goes at a frame. The user decides while the speaker fills
+ * the picture. `lastFrame` is the last one of its page, because a word never
+ * moves while it is on screen.
+ */
+export function placeCaption(shots: readonly Shot[], frame: number, style: CaptionStyle, lastFrame = frame): Placement {
   const index = shotIndexAt(shots, frame);
   const layout = shots[index]?.layout ?? "speaker";
-  if (layout === "cover") return speakerPlacement(style);
-  // The face is lower here, so the caption has to be lower too.
-  if (layout === "band") return speakerPlacement({ ...style, positionY: Math.max(style.positionY, 84) });
+  // The face is lower here, so the caption has to be lower too, also if the face is about to move there.
+  if (shots[movingInto(shots, lastFrame).index]?.layout === "band") return speakerPlacement({ ...style, positionY: Math.max(style.positionY, 84) });
+  if (layout === "cover" || layout === "band") return speakerPlacement(style);
   const { center, height } = LAYOUTS[layout].caption ?? speakerPlacement(style);
   const surface = surfaceAt(cameraAt(shots, frame), WIDTH / 2, (center / 100) * HEIGHT);
   return { center, height, surface };

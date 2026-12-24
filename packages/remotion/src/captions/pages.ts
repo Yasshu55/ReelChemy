@@ -1,7 +1,7 @@
 import { buildSchedule, type PlacedWord, placeWords, type WordToken } from "@reelchemy/edl";
 import { getShots, layoutMoves } from "../scenes/stage.ts";
 import { speakerSpace } from "./placement.ts";
-import { findTies, groupPhrases, type PhraseEdl } from "./phrases.ts";
+import { findTies, groupPhrases, type PhraseEdl, takeawayWords } from "./phrases.ts";
 import type { Surface } from "../theme.ts";
 
 export interface CaptionWord extends Pick<WordToken, "id" | "text" | "emphasis" | "lettering"> {
@@ -23,9 +23,11 @@ const HOLD_FRAMES = 15;
 /** Words by count. A page never crosses a cut. */
 function groupByCount(edl: PhraseEdl): PlacedWord[][] {
   const groups: PlacedWord[][] = [];
+  const large = takeawayWords(edl);
   for (const placed of placeWords(edl)) {
     const group = groups.at(-1);
-    if (group?.[0]?.rangeIndex === placed.rangeIndex && group.length < edl.captionStyle.wordsPerLine) {
+    const isSame = group?.[0]?.rangeIndex === placed.rangeIndex && large.has(group[0].word.id) === large.has(placed.word.id);
+    if (isSame && group.length < edl.captionStyle.wordsPerLine) {
       group.push(placed);
     } else {
       groups.push([placed]);
@@ -34,14 +36,19 @@ function groupByCount(edl: PhraseEdl): PlacedWord[][] {
   return groups;
 }
 
-/** Groups the visible words. Signature groups by phrase, the others by count. */
+/**
+ * Groups the visible words. Signature groups by phrase, the others by count.
+ * Words that a takeaway already shows large are not shown a second time.
+ */
 export function getCaptionPages(edl: PhraseEdl): CaptionPage[] {
   const { ranges } = buildSchedule(edl.keepSegments);
   const isSignature = edl.captionStyle.preset === "signature";
   const groups = isSignature ? groupPhrases(edl, speakerSpace(edl.captionStyle)) : groupByCount(edl);
   // Gone before the picture moves over it.
   const moves = isSignature ? layoutMoves(getShots(edl)) : [];
-  return groups.map((group, index) => {
+  const large = takeawayWords(edl);
+  return groups.flatMap((group, index) => {
+    if (group.every(({ word }) => large.has(word.id))) return [];
     const [first, last] = [group[0]!, group.at(-1)!];
     const range = ranges[first.rangeIndex]!;
     const cutFrame = range.outputStartFrame + range.sourceEndFrame - range.sourceStartFrame;
