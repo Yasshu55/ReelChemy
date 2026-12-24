@@ -1,23 +1,63 @@
+import { DESIGN_FONT, SCRIPT_FONT } from "../fonts.ts";
+import { faceOf, SANS_SPACING } from "../measure.ts";
+import { Underline } from "../scenes/Drawn.tsx";
+import { arrive } from "../scenes/stage.ts";
+import { luminance, type Surface } from "../theme.ts";
+import { faceSize, isFocus, leadingOf, type TypeWord } from "../typeset.ts";
 import type { CaptionWordProps } from "./pages.ts";
 
-/**
- * A plain stand-in until ticket AE.3 draws the look of SPEC.md §7.6. Words
- * brighten once spoken. The focus and handwritten words use the color, which
- * is also how the final look treats a script without a handwriting font.
- */
-export function Signature({ word, age, textColor, highlightColor }: CaptionWordProps) {
-  const isMarked = word.emphasis !== "none" || word.lettering === "script";
+/** A soft edge that keeps text readable on any footage. None on paper. */
+export function backing(color: string, surface: Surface): string {
+  if (surface === "paper") return "none";
+  const shade = luminance(color) > 0.18 ? "0, 0, 0" : "255, 255, 255";
+  return [
+    `0 0.02em 0.05em rgba(${shade}, 0.45)`,
+    `0 0.04em 0.22em rgba(${shade}, 0.5)`,
+    `0 0.06em 0.7em rgba(${shade}, 0.45)`,
+  ].join(", ");
+}
+
+/** The lettering of one word, without its color. */
+export function lettering(word: TypeWord) {
+  const isScript = faceOf(word) === "script";
+  return {
+    display: "inline-block",
+    fontFamily: isScript ? SCRIPT_FONT : DESIGN_FONT,
+    fontWeight: isScript ? 700 : 800,
+    fontSize: `${faceSize(word)}em`,
+    lineHeight: leadingOf(word),
+    letterSpacing: isScript ? 0 : `${SANS_SPACING}em`,
+    fontVariantNumeric: "tabular-nums",
+    // Capitals would tear handwriting apart.
+    ...(isScript ? { textTransform: "none" as const } : {}),
+  };
+}
+
+/** Speech in heavy type, its focus in color, and handwriting where chosen. */
+export function Signature({
+  word,
+  age,
+  textColor,
+  highlightColor,
+  surface = "footage",
+  underline = null,
+}: CaptionWordProps) {
+  const color = isFocus(word) || faceOf(word) === "script" ? highlightColor : textColor;
+  // Scales from the middle of its own box, so no other word moves.
+  const grown = isFocus(word) && age >= 0 ? 0.94 + 0.06 * arrive(age, 0, 5) : 1;
   return (
     <span
       style={{
-        display: "inline-block",
-        fontWeight: 800,
-        color: isMarked ? highlightColor : textColor,
-        opacity: age >= 0 ? 1 : 0.6,
-        textShadow: "0 0.03em 0.14em rgba(0, 0, 0, 0.85)",
+        ...lettering(word),
+        position: "relative",
+        color,
+        opacity: age >= 0 ? 1 : surface === "paper" ? 0.35 : 0.55,
+        textShadow: backing(color, surface),
+        ...(grown === 1 ? {} : { transform: `scale(${grown})` }),
       }}
     >
       {word.text}
+      {underline !== null && <Underline width={underline} drawn={arrive(age, 0, 8)} color={color} />}
     </span>
   );
 }

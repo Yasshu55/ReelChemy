@@ -65,6 +65,11 @@ test("changes everything by hand, and history brings it back", async ({ page }) 
   await wordIn(page, "word6").click();
   edl = await step(() => tools(page).getByLabel("Emphasis").selectOption("hook"));
   expect(edl.words[5]?.emphasis).toBe("hook");
+  edl = await step(() => tools(page).getByRole("button", { name: "Handwriting" }).click());
+  expect(edl.words[5]).toMatchObject({ lettering: "script", userSet: ["emphasis", "lettering"] });
+  await expect(tools(page).getByRole("button", { name: "Handwriting" })).toHaveAttribute("aria-pressed", "true");
+  edl = await step(() => tools(page).getByRole("button", { name: "Clear" }).click());
+  expect(edl.words[5]).toMatchObject({ emphasis: "none", lettering: "sans" });
 
   // A whole part, and back
   const parts = transcript(page).getByRole("listitem");

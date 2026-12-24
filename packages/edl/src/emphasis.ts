@@ -24,7 +24,8 @@ const MIN_ENGLISH_SHARE = 0.25;
 const plain = (text: string) =>
   text.toLowerCase().replaceAll("’", "'").replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{M}\p{N}]+$/gu, "");
 const lengthOf = (text: string) => text.match(/\p{L}/gu)?.length ?? 0;
-const endsSentence = (text: string) => /[.!?…।॥。！？؟]["'”’)\]]*$/.test(text) && !/^rs\.$/i.test(text);
+/** Whether a word closes a sentence. The dot of "Rs." does not. */
+export const endsSentence = (text: string) => /[.!?…।॥。！？؟]["'”’)\]]*$/.test(text) && !/^rs\.$/i.test(text);
 
 export function chooseEmphasis(
   words: readonly Pick<WordToken, "id" | "text" | "deleted">[],

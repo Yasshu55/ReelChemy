@@ -6,6 +6,7 @@ export function MinimalClean({
   age,
   textColor,
   highlightColor,
+  surface,
 }: CaptionWordProps) {
   return (
     <span
@@ -14,7 +15,7 @@ export function MinimalClean({
         fontWeight: 600,
         color: word.emphasis === "none" ? textColor : highlightColor,
         opacity: age >= 0 ? 1 : 0.6,
-        textShadow: "0 0.03em 0.14em rgba(0, 0, 0, 0.85)",
+        textShadow: surface === "paper" ? "none" : "0 0.03em 0.14em rgba(0, 0, 0, 0.85)",
       }}
     >
       {word.text}

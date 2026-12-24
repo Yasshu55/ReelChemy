@@ -142,7 +142,9 @@ describe.each(CaptionPresetSchema.options)("%s", (preset: CaptionPreset) => {
     words[0]![3] = { emphasis: "hook" };
     words[2]![3] = { emphasis: "accent" };
     const edl = toEdl(words, { preset, wordsPerLine: 4, ...colors });
-    const [hook, plain, accent] = drawnAt(edl, 18)!.words;
+    // Signature shows one focus at a time, so there they are on two pages.
+    const drawn = (i: number) => drawnAt(edl, preset === "signature" ? i * 6 : 18)!.words.find(({ text }) => text === words[i]![0]);
+    const [hook, plain, accent] = [drawn(0), drawn(1), drawn(2)];
     expect([hook?.color, plain?.color, accent?.color]).toEqual([HIGHLIGHT, TEXT, HIGHLIGHT]);
     expect([hook?.size, plain?.size, accent?.size]).toEqual(["1.25em", "1em", "1em"]);
   });

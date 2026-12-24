@@ -108,6 +108,7 @@ export function Transcript({
         key={selected.map(({ id, text }) => `${id}:${text}`).join()}
         selected={selected}
         store={store}
+        isSignature={edl.captionStyle.preset === "signature"}
       />
       {edl.words.length === 0 && (
         <p className="text-sm text-neutral-300">No speech was found in this video.</p>
@@ -181,7 +182,7 @@ const Word = memo(function Word({
         aria-pressed={selected}
         title={word.timing === "interpolated" ? "The timing of this word is estimated" : undefined}
         onClick={(event) => onChoose(word, event.shiftKey)}
-        className={`rounded px-1 ${COLOR[word.emphasis]} ${
+        className={`rounded px-1 ${COLOR[word.emphasis]} ${word.lettering === "script" ? "font-script text-xl" : ""} ${
           selected ? "bg-blue-700" : spoken ? "bg-neutral-700" : "hover:bg-neutral-800"
         } ${removed ? "text-neutral-400 line-through" : ""} ${
           word.timing === "interpolated" ? "underline decoration-dotted underline-offset-4" : ""
@@ -238,7 +239,16 @@ function RemoveButton({
   );
 }
 
-function WordTools({ selected, store }: { selected: WordToken[]; store: EditStore }) {
+function WordTools({
+  selected,
+  store,
+  isSignature,
+}: {
+  selected: WordToken[];
+  store: EditStore;
+  /** Only this look draws handwriting. */
+  isSignature: boolean;
+}) {
   const [first] = selected;
   const [text, setText] = useState(first?.text ?? "");
   if (!first) {
@@ -251,6 +261,8 @@ function WordTools({ selected, store }: { selected: WordToken[]; store: EditStor
   const wordIds = selected.map(({ id }) => id);
   const remove = selected.some((word) => !word.deleted);
   const shared = selected.every((word) => word.emphasis === first.emphasis);
+  const isWritten = selected.every((word) => word.lettering === "script");
+  const isStyled = selected.some((word) => word.emphasis !== "none" || word.lettering === "script");
   const trimmed = text.trim();
   return (
     <div
@@ -306,6 +318,37 @@ function WordTools({ selected, store }: { selected: WordToken[]; store: EditStor
           store.edit("Change emphasis", { op: "set_word_emphasis", wordIds, emphasis })
         }
       />
+      {isSignature && (
+        <button
+          type="button"
+          className={button}
+          aria-pressed={isWritten}
+          onClick={() =>
+            void store.edit(isWritten ? "Stop using handwriting" : "Use handwriting", {
+              op: "set_word_lettering",
+              wordIds,
+              lettering: isWritten ? "sans" : "script",
+            })
+          }
+        >
+          Handwriting
+        </button>
+      )}
+      {isStyled && (
+        <button
+          type="button"
+          className={button}
+          onClick={() =>
+            void store.edit(
+              "Clear the look of words",
+              { op: "set_word_emphasis", wordIds, emphasis: "none" },
+              { op: "set_word_lettering", wordIds, lettering: "sans" },
+            )
+          }
+        >
+          Clear
+        </button>
+      )}
     </div>
   );
 }

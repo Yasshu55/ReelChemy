@@ -1,14 +1,18 @@
 /// <reference lib="dom" />
 // Exports a numbered clip from the editor and compares the download with the
 // preview: pictures, captions and sound around every cut.
+import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { promisify } from "node:util";
 import { expect, type Page, test } from "@playwright/test";
 import { buildSchedule, type EdlOperation, type EdlV1, mapOutputFrameToSourceFrame, placeWord } from "../../packages/edl/src/index.ts";
 import { buildAudioTrack, decodeWav } from "../../packages/remotion/src/audio-track.ts";
 import { getCaptionPages, pageAt } from "../../packages/remotion/src/captions/pages.ts";
-import { downloadExport, exportPanel, expectSeek } from "./editor.ts";
+import { getShots } from "../../packages/remotion/src/scenes/stage.ts";
+import { downloadExport, exportPanel, expectSeek, position } from "./editor.ts";
 import { compareSound, HIGHLIGHT, readMarks, readSound, sameBox } from "./markers.ts";
+import { mediaTools } from "./media.ts";
 import { makeNumberedMedia } from "./numbered.ts";
 import { words } from "./project.ts";
 
@@ -141,4 +145,65 @@ export async function exportAndCompare(page: Page, edl: EdlV1, folder: string, {
     expect(likeness).toBeGreaterThan(0.95);
     expect(Math.abs(gain - 1)).toBeLessThan(0.03);
   }
+}
+
+/** Small enough to forgive the video codec, large enough for every word. */
+const GRID = { width: 54, height: 96 };
+
+/** Before shrinking. FFmpeg rounds a shrunk YUV picture to darker colors. */
+const EXACT_RGB = "scale=flags=accurate_rnd+full_chroma_int+full_chroma_inp,format=gbrp";
+
+/** The picture as a grid of colors, averaged over each cell. */
+async function readGrid(input: string[], body?: Buffer): Promise<Buffer> {
+  const run = promisify(execFile)(
+    mediaTools.FFMPEG_PATH,
+    ["-v", "error", ...input, "-frames:v", "1", "-vf", `${EXACT_RGB},scale=${GRID.width}:${GRID.height}:flags=area,format=rgb24`, "-f", "rawvideo", "-"],
+    { encoding: "buffer", maxBuffer: 1e7 },
+  );
+  if (body) run.child.stdin?.end(body);
+  return (await run).stdout;
+}
+
+/** How far two pictures differ: on average, and in the worst twentieth of cells. */
+function difference(a: Buffer, b: Buffer) {
+  const cells = Array.from({ length: a.length / 3 }, (_, i) =>
+    Math.max(...[0, 1, 2].map((channel) => Math.abs(a[i * 3 + channel]! - b[i * 3 + channel]!))),
+  ).sort((x, y) => x - y);
+  return { mean: cells.reduce((sum, value) => sum + value, 0) / cells.length, worst: cells[Math.floor(cells.length * 0.95)]! };
+}
+
+/** Compares the pictures around every move, reveal and hold of the scenes. */
+export async function exportAndCompareScenes(page: Page, edl: EdlV1, folder: string) {
+  const shots = getShots(edl);
+  const { durationInFrames } = buildSchedule(edl.keepSegments);
+  expect(shots.filter(({ scene }) => scene)).toHaveLength(edl.scenes?.length ?? 0);
+  await exportPanel(page).getByRole("button", { name: "Export version 1" }).click();
+  await expect(exportPanel(page).getByRole("status")).toHaveText("Version 1 is ready.", { timeout: 200_000 });
+  const file = path.join(folder, "scenes.mp4");
+  await downloadExport(page, file);
+
+  const frames = new Set([0, durationInFrames - 1]);
+  for (const { startFrame, endFrame, revealFrames, framingFrame } of shots) {
+    for (const frame of [startFrame - 4, startFrame, startFrame + 5, Math.round((startFrame + endFrame) / 2), framingFrame + 3, ...revealFrames.flatMap((at) => [at, at + 6, at + 20])]) {
+      if (frame >= 0 && frame < durationInFrames) frames.add(frame);
+    }
+  }
+  const box = (await page.locator(".__remotion-player").boundingBox())!;
+  const clip = { x: Math.ceil(box.x), y: Math.ceil(box.y), width: Math.floor(box.width) - 1, height: Math.floor(box.height) - 1 };
+  const found: { frame: number; mean: number; worst: number }[] = [];
+  for (const frame of [...frames].sort((a, b) => a - b)) {
+    const exported = await readGrid(["-ss", String((frame + 0.5) / 30 - 1 / 60), "-i", file]);
+    await position(page).fill(String(frame));
+    let last = { mean: 255, worst: 255 };
+    // The video in the player needs a moment to reach its frame.
+    await expect
+      .poll(async () => (last = difference(exported, await readGrid(["-f", "image2pipe", "-c:v", "png", "-i", "-"], await page.screenshot({ clip })))).mean, {
+        message: `the pictures at frame ${frame}`, timeout: 10_000,
+      })
+      .toBeLessThan(6);
+    found.push({ frame, ...last });
+  }
+  const top = (key: "mean" | "worst") => Number(Math.max(...found.map((one) => one[key])).toFixed(1));
+  note("scenes", { compared: found.length, largestMeanOf255: top("mean"), largestWorstOf255: top("worst") });
+  expect(top("worst")).toBeLessThan(40);
 }

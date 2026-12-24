@@ -149,7 +149,7 @@ function toCaptionText(text: string): string {
 const INITIAL_STYLE: CaptionStyle = {
   preset: "signature",
   positionY: 72,
-  fontSize: 62,
+  fontSize: 84,
   wordsPerLine: 4,
   textColor: "#FFFFFF",
   highlightColor: "#F5A742",

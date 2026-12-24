@@ -4,10 +4,11 @@ import type { EdlV1 } from "@reelchemy/edl";
 import {
   buildAudioTrack,
   getVideoMetadata,
+  loadDesignFonts,
   TalkingHeadComp,
 } from "@reelchemy/remotion";
 import { Player, type PlayerRef } from "@remotion/player";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatFrame, movePlayhead } from "@/lib/playhead";
 import { button } from "./styles";
 import { usePlayerFrame, usePlayerState } from "./usePlayer";
@@ -71,8 +72,20 @@ function usePlayable(edl: EdlV1, source: Uint8Array | null) {
   return { edl: track.cuts === cuts ? edl : track.edl, soundUrl: track.url };
 }
 
+/** The player waits for the fonts by itself. This tells when it must do without. */
+function useFontProblem() {
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(() => {
+    setFailed(false);
+    loadDesignFonts().catch(() => setFailed(true));
+  }, []);
+  useEffect(load, [load]);
+  return { failed, retry: load };
+}
+
 export function Preview(props: PreviewProps) {
   const { edl, masterUrl, audioUrl, player, setPlayer, onMediaError } = props;
+  const fonts = useFontProblem();
   const source = useSourceAudio(audioUrl, onMediaError);
   const playable = usePlayable(edl, source);
   const shown = playable?.edl;
@@ -125,6 +138,14 @@ export function Preview(props: PreviewProps) {
         />
       </Frame>
       <Transport player={player} durationInFrames={metadata.durationInFrames} />
+      {fonts.failed && (
+        <p role="alert" className="flex items-center gap-3 text-sm text-yellow-200">
+          The caption fonts could not be loaded, so the text here looks different from the export.
+          <button type="button" className={button} onClick={fonts.retry}>
+            Try again
+          </button>
+        </p>
+      )}
     </div>
   );
 }

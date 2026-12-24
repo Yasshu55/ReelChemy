@@ -123,7 +123,7 @@ describe("a project without Auto Edit", () => {
 describe("a new project", () => {
   it("starts in Signature with the settings written out", () => {
     expect(initial.captionStyle).toEqual({
-      preset: "signature", positionY: 72, fontSize: 62, wordsPerLine: 4,
+      preset: "signature", positionY: 72, fontSize: 84, wordsPerLine: 4,
       textColor: "#FFFFFF", highlightColor: "#F5A742", uppercase: false,
     });
   });

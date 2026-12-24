@@ -187,6 +187,44 @@ describe("master", { timeout: 60_000 }, () => {
     expect(bottom).toBeGreaterThan(200);
   });
 
+  it("stores every kind of color the same way", async () => {
+    // A picture of one color, saved in each way that cameras and browsers do.
+    const make = (name: string, size: string, filter: string, output: string[]) =>
+      convert(name, [
+        ...["-f", "lavfi", "-i", `color=0xC08040:size=${size}:rate=30:duration=0.2,format=gbrp,${filter}`],
+        ...tones(0.2, [[0, 0.1]]),
+        ...["-c:v", "libx264", "-preset", "ultrafast", ...output],
+      ]);
+    const tags = (matrix: string, range: string) => ["-colorspace", matrix, "-color_range", range];
+    const clips = await Promise.all([
+      make("full.mp4", "720x1280", "scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p", tags("bt470bg", "pc")),
+      make("hd.mp4", "720x1280", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", tags("bt709", "tv")),
+      make("silent-hd.mp4", "720x1280", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,setparams=colorspace=unknown", []),
+      make("silent-sd.mp4", "360x640", "scale=out_color_matrix=bt601:out_range=tv,format=yuv420p,setparams=colorspace=unknown", []),
+      make("hlg.mp4", "720x1280", "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,zscale=matrixin=bt709:primariesin=bt709:transferin=bt709:rangein=limited:matrix=bt2020nc:primaries=bt2020:transfer=arib-std-b67:range=limited:npl=203,format=yuv420p10le", [
+        ...tags("bt2020nc", "tv"), "-color_trc", "arib-std-b67", "-color_primaries", "bt2020",
+      ]),
+    ]);
+    expect(clips.map(({ info }) => info.video.color)).toEqual(["stated", "stated", "hd", "sd", "hdr"]);
+    for (const [index, { masterFile }] of clips.entries()) {
+      const probed = await runProcess(
+        mediaTools.FFPROBE_PATH,
+        ["-v", "error", "-select_streams", "v", "-show_entries", "stream=pix_fmt,color_range,color_space,color_transfer,color_primaries", "-of", "json", masterFile],
+        { timeoutMs: 10_000 },
+      );
+      expect(JSON.parse(probed).streams).toEqual([
+        { pix_fmt: "yuv420p", color_range: "tv", color_space: "bt709", color_transfer: "bt709", color_primaries: "bt709" },
+      ]);
+      const pixel = path.join(folder, `color-${index}.rgb`);
+      await ffmpeg(["-i", masterFile, "-frames:v", "1", "-vf", "crop=2:2,scale=1:1,format=rgb24", "-f", "rawvideo", pixel]);
+      const [r = 0, g = 0, b = 0] = await readFile(pixel);
+      // Fitting HDR into a normal picture changes it a little.
+      const allowed = clips[index]!.info.video.color === "hdr" ? 24 : 4;
+      const far = Math.max(Math.abs(r - 0xc0), Math.abs(g - 0x80), Math.abs(b - 0x40));
+      expect(far, `clip ${index}: ${r}, ${g}, ${b}`).toBeLessThanOrEqual(allowed);
+    }
+  });
+
   it("gives a variable frame rate WebM constant timing", async () => {
     const times = [0.5, 1.5, 2.5];
     const result = await convert("vfr.webm", [

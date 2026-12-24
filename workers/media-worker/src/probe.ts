@@ -59,6 +59,8 @@ const ProbeSchema = z.object({
       width: z.int().optional(),
       height: z.int().optional(),
       duration: seconds,
+      color_space: z.string().optional(),
+      color_transfer: z.string().optional(),
       disposition: z.object({ attached_pic: z.int() }).partial().optional(),
       side_data_list: z
         .array(z.object({ rotation: z.number().optional() }))
@@ -67,11 +69,26 @@ const ProbeSchema = z.object({
   ),
 });
 
+/** How the numbers of a picture are meant. "hd" and "sd" are the usual guess
+ * for files that do not say it. */
+export type VideoColor = "stated" | "hd" | "sd" | "hdr";
+
+function colorOf({ color_space: space, color_transfer: transfer, width = 0, height = 0 }: {
+  color_space?: string | undefined;
+  color_transfer?: string | undefined;
+  width?: number | undefined;
+  height?: number | undefined;
+}): VideoColor {
+  if (transfer === "arib-std-b67" || transfer === "smpte2084") return "hdr";
+  if (space && !["unknown", "reserved"].includes(space)) return "stated";
+  return Math.min(width, height) >= 720 ? "hd" : "sd";
+}
+
 export interface MediaInfo {
   /** measured by decoding, 1 to 60000 */
   durationMs: number;
   /** size as stored. Rotation is in degrees and not yet applied. */
-  video: { index: number; width: number; height: number; rotation: number };
+  video: { index: number; width: number; height: number; rotation: number; color: VideoColor };
   audio: { index: number };
 }
 
@@ -174,7 +191,7 @@ export async function probeMedia(
   )?.rotation;
   return {
     durationMs,
-    video: { index: video.index, width, height, rotation: rotation ?? 0 },
+    video: { index: video.index, width, height, rotation: rotation ?? 0, color: colorOf(video) },
     audio: { index: audio.index },
   };
 }

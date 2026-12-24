@@ -21,6 +21,17 @@ Playback without seeking, cold and warm, is measured by `tests/player.spec.ts`.
 
 **Found and fixed:** sound effects were 3 dB quieter in the export than in the preview. Remotion turns a file with one channel down when it makes it stereo, and a browser does not. The four files now have two equal channels. Speech was never affected, because ingest always stores it in stereo.
 
+## Scenes, 2026-12-24
+
+The invoice clip with four scenes, a chart, a pile of paper and handwriting, compared at 33 frames around every move, reveal and hold. Each picture is reduced to 54 × 96 colors, which forgives the video codec.
+
+| What | Result |
+|---|---|
+| Average difference, of 255 | about 3, at most 5.2 |
+| Worst twentieth of a picture | at most 23 |
+
+**Found and fixed:** a source clip in full range or with standard-definition colors lost contrast in the export. Ingest now stores one kind of color. FFmpeg also darkens a picture that it shrinks before converting, so the test converts first.
+
 **Not covered:** captions were drawn by the same computer both times, so its fonts were the same. The cloud container has other fonts, see 4.6.
 
 ## Listening

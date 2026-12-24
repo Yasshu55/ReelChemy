@@ -48,7 +48,7 @@ describe("media checks", { timeout: 60_000 }, () => {
     const file = await makeClip(folder, "normal.mp4");
     expect(await probe(file)).toEqual({
       durationMs: 2_000,
-      video: { index: 0, width: 90, height: 160, rotation: 0 },
+      video: { index: 0, width: 90, height: 160, rotation: 0, color: "sd" },
       audio: { index: 1 },
     });
   });

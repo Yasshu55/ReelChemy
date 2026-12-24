@@ -1,9 +1,8 @@
-import {
-  buildSchedule,
-  type EdlV1,
-  placeWord,
-  type WordToken,
-} from "@reelchemy/edl";
+import { buildSchedule, type PlacedWord, placeWords, type WordToken } from "@reelchemy/edl";
+import { getShots, layoutMoves } from "../scenes/stage.ts";
+import { speakerSpace } from "./placement.ts";
+import { findTies, groupPhrases, type PhraseEdl } from "./phrases.ts";
+import type { Surface } from "../theme.ts";
 
 export interface CaptionWord extends Pick<WordToken, "id" | "text" | "emphasis" | "lettering"> {
   startFrame: number;
@@ -14,48 +13,51 @@ export interface CaptionPage {
   startFrame: number;
   endFrame: number;
   words: CaptionWord[];
+  /** Signature only: whether each word must stay with the one before it. */
+  tied?: boolean[];
 }
 
 /** How long a page stays after its last word if nothing replaces it. */
 const HOLD_FRAMES = 15;
 
-/** Groups the visible words. A page never crosses a cut. */
-export function getCaptionPages(
-  edl: Pick<EdlV1, "keepSegments" | "words" | "captionStyle">,
-): CaptionPage[] {
-  const schedule = buildSchedule(edl.keepSegments);
-  const pages: (CaptionPage & { rangeIndex: number })[] = [];
-  for (const word of edl.words) {
-    const placed = placeWord(schedule, word);
-    if (!placed) continue;
-    const { id, text, emphasis, lettering } = word;
-    const { rangeIndex, startFrame, endFrame } = placed;
-    const drawn = { id, text, emphasis, ...(lettering ? { lettering } : {}), startFrame };
-    const page = pages.at(-1);
-    if (
-      page?.rangeIndex === rangeIndex &&
-      page.words.length < edl.captionStyle.wordsPerLine
-    ) {
-      page.words.push(drawn);
-      page.endFrame = endFrame;
+/** Words by count. A page never crosses a cut. */
+function groupByCount(edl: PhraseEdl): PlacedWord[][] {
+  const groups: PlacedWord[][] = [];
+  for (const placed of placeWords(edl)) {
+    const group = groups.at(-1);
+    if (group?.[0]?.rangeIndex === placed.rangeIndex && group.length < edl.captionStyle.wordsPerLine) {
+      group.push(placed);
     } else {
-      pages.push({
-        rangeIndex,
-        startFrame,
-        endFrame,
-        words: [drawn],
-      });
+      groups.push([placed]);
     }
   }
-  return pages.map(({ rangeIndex, startFrame, endFrame, words }, index) => {
-    const range = schedule.ranges[rangeIndex]!;
-    const cutFrame =
-      range.outputStartFrame + range.sourceEndFrame - range.sourceStartFrame;
-    const nextFrame = pages[index + 1]?.startFrame ?? Infinity;
+  return groups;
+}
+
+/** Groups the visible words. Signature groups by phrase, the others by count. */
+export function getCaptionPages(edl: PhraseEdl): CaptionPage[] {
+  const { ranges } = buildSchedule(edl.keepSegments);
+  const isSignature = edl.captionStyle.preset === "signature";
+  const groups = isSignature ? groupPhrases(edl, speakerSpace(edl.captionStyle)) : groupByCount(edl);
+  // Gone before the picture moves over it.
+  const moves = isSignature ? layoutMoves(getShots(edl)) : [];
+  return groups.map((group, index) => {
+    const [first, last] = [group[0]!, group.at(-1)!];
+    const range = ranges[first.rangeIndex]!;
+    const cutFrame = range.outputStartFrame + range.sourceEndFrame - range.sourceStartFrame;
+    const nextFrame = groups[index + 1]?.[0]?.startFrame ?? Infinity;
+    const moveFrame = moves.find((frame) => frame >= last.endFrame) ?? Infinity;
     return {
-      startFrame,
-      endFrame: Math.min(endFrame + HOLD_FRAMES, nextFrame, cutFrame),
-      words,
+      startFrame: first.startFrame,
+      endFrame: Math.min(last.endFrame + HOLD_FRAMES, nextFrame, cutFrame, moveFrame),
+      words: group.map(({ word: { id, text, emphasis, lettering }, startFrame }) => ({
+        id,
+        text,
+        emphasis,
+        ...(lettering ? { lettering } : {}),
+        startFrame,
+      })),
+      ...(isSignature ? { tied: findTies(group) } : {}),
     };
   });
 }
@@ -74,4 +76,8 @@ export interface CaptionWordProps {
   age: number;
   textColor: string;
   highlightColor: string;
+  /** What is behind the text. Footage if not given. */
+  surface?: Surface;
+  /** Signature: the length of the line under a written run, on its last word. */
+  underline?: number | null;
 }

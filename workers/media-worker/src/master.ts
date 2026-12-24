@@ -2,7 +2,7 @@
 // 30 fps picture, its sound, and a copy of the sound for speech recognition.
 import path from "node:path";
 import { quantizeMs } from "@reelchemy/edl";
-import { MediaError, SAFE_INPUT, type MediaInfo } from "./probe.ts";
+import { MediaError, SAFE_INPUT, type MediaInfo, type VideoColor } from "./probe.ts";
 import { ProcessError, runProcess } from "./process.ts";
 import type { WorkerEnv } from "./env.ts";
 
@@ -13,14 +13,36 @@ const ENCODE_TIMEOUT_MS = 300_000;
 // Shrinks a large picture until it just covers the 1080x1920 export. Never
 // enlarges. Sides are even because yuv420p needs it, and pixels become square.
 const SCALE = "min(1,max(1080/(iw*sar),1920/ih))";
-const PICTURE = [
-  `scale=w='max(2,trunc(iw*sar*${SCALE}/2)*2)':h='max(2,trunc(ih*${SCALE}/2)*2)'`,
+const SIZE = `w='max(2,trunc(iw*sar*${SCALE}/2)*2)':h='max(2,trunc(ih*${SCALE}/2)*2)'`;
+
+/**
+ * Every master has the same standard colors. Browsers and the renderer read
+ * other kinds differently, and the export would not look like the preview.
+ */
+const COLORS: Record<VideoColor, string[]> = {
+  stated: [`scale=${SIZE}:out_color_matrix=bt709:out_range=tv`],
+  hd: [`scale=${SIZE}:in_color_matrix=bt709:out_color_matrix=bt709:out_range=tv`],
+  sd: [`scale=${SIZE}:in_color_matrix=bt601:out_color_matrix=bt709:out_range=tv`],
+  // Phones film brighter than a normal screen can show. Brings that into range.
+  hdr: [
+    `scale=${SIZE}`,
+    // Only the transfer is always stated, and these belong to it.
+    "zscale=matrixin=bt2020nc:primariesin=bt2020:transfer=linear:npl=203",
+    "format=gbrpf32le",
+    "zscale=primaries=bt709",
+    "tonemap=tonemap=mobius:desat=0",
+    "zscale=transfer=bt709:matrix=bt709:range=limited",
+  ],
+};
+const pictureOf = (color: VideoColor) => [
+  ...COLORS[color],
   "setsar=1",
   // Starting at zero repeats the first frame if the picture begins late.
   "fps=fps=30:start_time=0",
   // Repeats the last frame if the sound is longer. -frames:v sets the end.
   "tpad=stop=-1:stop_mode=clone",
   "format=yuv420p",
+  "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
 ].join(",");
 
 interface Master {
@@ -65,7 +87,7 @@ export async function createMaster(
     "asplit=2",
   ].join(",");
   const graph = [
-    `[0:${video.index}]${PICTURE}[picture]`,
+    `[0:${video.index}]${pictureOf(video.color)}[picture]`,
     `[0:${audio.index}]${sound}[sound][copy]`,
     `[copy]aresample=${SPEECH_RATE},aformat=sample_fmts=s16:channel_layouts=mono[speech]`,
   ].join(";");

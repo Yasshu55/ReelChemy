@@ -21,6 +21,7 @@ next-env.d.ts
 
 # Copied from packages/remotion by scripts/sync-assets.ts
 apps/web/public/sfx/
+apps/web/public/fonts/
 
 # Test output
 coverage/

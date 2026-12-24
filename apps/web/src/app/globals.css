@@ -1,1 +1,6 @@
 @import "tailwindcss";
+
+@theme {
+  /* Added to the page by loadDesignFonts, for the preview. */
+  --font-script: "ReelChemy Script", cursive;
+}

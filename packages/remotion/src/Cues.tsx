@@ -1,9 +1,11 @@
-import { buildSchedule, type EdlV1, FPS, placeWord } from "@reelchemy/edl";
+import { buildSchedule, type EdlV1, FPS, placeWord, sceneStatus } from "@reelchemy/edl";
 import { Html5Audio, Sequence, staticFile } from "remotion";
 import { TitleCard } from "./overlays/TitleCard.tsx";
 
 /** How long before it plays a sound starts loading in the Player. */
 const PREMOUNT_FRAMES = 30;
+/** Sounds of a scene mark a reveal and stay well under the voice. */
+const REVEAL_VOLUME = 0.35;
 
 /**
  * Titles and sound effects. Each starts with its word. While that word is
@@ -16,6 +18,18 @@ export function Cues({ edl }: { edl: EdlV1 }) {
     const word = edl.words.find(({ id }) => id === wordId);
     return word ? (placeWord(schedule, word)?.startFrame ?? null) : null;
   };
+  const status = sceneStatus(edl);
+  const reveals = (edl.scenes ?? []).flatMap((scene) => {
+    const state = status.get(scene.id);
+    if (!state?.active) return [];
+    return scene.reveals.flatMap(({ element, part, sound }, index) =>
+      sound ? { id: `${scene.id}.${element}.${part}`, type: sound, volume: REVEAL_VOLUME, from: state.revealFrames[index]! } : [],
+    );
+  });
+  const cues = edl.sfx.flatMap(({ id, type, volume, anchorWordId }) => {
+    const from = startOf(anchorWordId);
+    return from === null ? [] : { id, type, volume, from };
+  });
   return (
     <>
       {edl.overlays.map((overlay) => {
@@ -32,20 +46,16 @@ export function Cues({ edl }: { edl: EdlV1 }) {
           </Sequence>
         );
       })}
-      {edl.sfx.map((cue) => {
-        const from = startOf(cue.anchorWordId);
-        if (from === null) return null;
-        return (
-          <Sequence
-            key={cue.id}
-            from={from}
-            durationInFrames={schedule.durationInFrames - from}
-            premountFor={PREMOUNT_FRAMES}
-          >
-            <Html5Audio src={staticFile(`sfx/${cue.type}.wav`)} volume={cue.volume} />
-          </Sequence>
-        );
-      })}
+      {[...cues, ...reveals].map(({ id, type, volume, from }) => (
+        <Sequence
+          key={id}
+          from={from}
+          durationInFrames={schedule.durationInFrames - from}
+          premountFor={PREMOUNT_FRAMES}
+        >
+          <Html5Audio src={staticFile(`sfx/${type}.wav`)} volume={volume} />
+        </Sequence>
+      ))}
     </>
   );
 }

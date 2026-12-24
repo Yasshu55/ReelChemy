@@ -2,6 +2,9 @@ import type { CaptionPreset, CaptionStyle, EdlV1 } from "@reelchemy/edl";
 import { type ComponentType, Fragment, useMemo } from "react";
 import { useCurrentFrame } from "remotion";
 import { FONT_FAMILY } from "../fonts.ts";
+import type { Shot } from "../scenes/stage.ts";
+import { textColors } from "../theme.ts";
+import { planLines, underlineWidth } from "../typeset.ts";
 import { BoldPop } from "./BoldPop.tsx";
 import { HighlightBox } from "./HighlightBox.tsx";
 import { MinimalClean } from "./MinimalClean.tsx";
@@ -11,6 +14,7 @@ import {
   getCaptionPages,
   pageAt,
 } from "./pages.ts";
+import { MARGIN, placeCaption, type Placement, spaceFor, speakerPlacement } from "./placement.ts";
 import { Signature } from "./Signature.tsx";
 
 const PRESETS: Record<CaptionPreset, ComponentType<CaptionWordProps>> = {
@@ -25,41 +29,54 @@ export function Caption({
   page,
   frame,
   style,
+  placement = speakerPlacement(style),
 }: {
   page: CaptionPage;
   frame: number;
   style: CaptionStyle;
+  placement?: Placement;
 }) {
   const Word = PRESETS[style.preset];
+  const isSignature = style.preset === "signature";
+  const { surface } = placement;
   const activeIndex = page.words.findLastIndex((w) => w.startFrame <= frame);
+  // The outline of Bold Pop reads on paper as it is.
+  const colors = textColors(style, style.preset === "bold-pop" ? "footage" : surface);
+  const lines = isSignature
+    ? planLines(page.words, spaceFor(style, placement.height), (index) => page.tied?.[index] ?? false)
+    : null;
+  const underline = lines && underlineWidth(page.words, lines);
   return (
     <div
       dir="auto"
       style={{
         position: "absolute",
-        top: `${style.positionY}%`,
-        left: "6%",
-        right: "6%",
+        top: `${placement.center}%`,
+        left: `${MARGIN}%`,
+        right: `${MARGIN}%`,
         transform: "translateY(-50%)",
         textAlign: "center",
         fontFamily: FONT_FAMILY,
-        fontSize: style.fontSize,
+        fontSize: style.fontSize * (lines?.scale ?? 1),
         // Indian scripts reach further above and below the line than Latin.
-        lineHeight: 1.4,
+        lineHeight: lines ? 1 : 1.4,
         textTransform: style.uppercase ? "uppercase" : "none",
-        overflowWrap: "anywhere",
+        ...(lines ? { whiteSpace: "nowrap" } : { overflowWrap: "anywhere" }),
       }}
     >
       {page.words.map((word, index) => (
         <Fragment key={word.id}>
           {index > 0 && " "}
+          {index === lines?.secondLineAt && <br />}
           <span style={{ fontSize: word.emphasis === "hook" ? "1.25em" : "1em" }}>
             <Word
               word={word}
               active={index === activeIndex}
               age={frame - word.startFrame}
-              textColor={style.textColor}
-              highlightColor={style.highlightColor}
+              textColor={colors.text}
+              highlightColor={colors.focus}
+              surface={surface}
+              {...(index === page.words.length - 1 ? { underline } : {})}
             />
           </span>
         </Fragment>
@@ -68,11 +85,11 @@ export function Caption({
   );
 }
 
-export function CaptionLayer({ edl }: { edl: EdlV1 }) {
+export function CaptionLayer({ edl, shots }: { edl: EdlV1; shots: readonly Shot[] }) {
   const frame = useCurrentFrame();
   const pages = useMemo(() => getCaptionPages(edl), [edl]);
   const page = pageAt(pages, frame);
-  return page ? (
-    <Caption page={page} frame={frame} style={edl.captionStyle} />
-  ) : null;
+  if (!page) return null;
+  const placement = placeCaption(shots, frame, edl.captionStyle);
+  return <Caption page={page} frame={frame} style={edl.captionStyle} placement={placement} />;
 }

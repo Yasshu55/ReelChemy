@@ -57,8 +57,21 @@ const placed = (edl: EdlV1) => {
     }));
 };
 
-describe("the sound files", () => {
-  it("are the same bytes in the web app and the export", async () => {
+describe("the shared files", () => {
+  it("hold the same fonts, with their licenses, in the web app and the export", async () => {
+    await promisify(execFile)(process.execPath, [path.join(root, "scripts/sync-assets.ts")]);
+    const source = path.join(root, "packages/remotion/public/fonts");
+    const copy = path.join(root, "apps/web/public/fonts");
+    const names = ["Caveat-OFL.txt", "Caveat.ttf", "Manrope-OFL.txt", "Manrope.ttf"];
+    expect((await readdir(source)).sort()).toEqual(names);
+    expect((await readdir(copy)).sort()).toEqual(names);
+    for (const name of names) {
+      expect((await readFile(path.join(source, name))).equals(await readFile(path.join(copy, name)))).toBe(true);
+    }
+  });
+
+
+  it("are the same sounds in the web app and the export", async () => {
     await promisify(execFile)(process.execPath, [path.join(root, "scripts/sync-assets.ts")]);
     const source = path.join(root, "packages/remotion/public/sfx");
     const copy = path.join(root, "apps/web/public/sfx");

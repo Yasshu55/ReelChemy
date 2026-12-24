@@ -2,6 +2,12 @@ import { buildSchedule, type EdlV1 } from "@reelchemy/edl";
 import { AbsoluteFill, Html5Audio, OffthreadVideo, Sequence } from "remotion";
 import { CaptionLayer } from "./captions/CaptionLayer.tsx";
 import { Cues } from "./Cues.tsx";
+import { usesDesignFonts } from "./fonts.ts";
+import { LoadFonts } from "./LoadFonts.tsx";
+import type { AssetFiles } from "./scenes/Picture.tsx";
+import { SceneLayer } from "./scenes/SceneLayer.tsx";
+import { SpeakerLayer } from "./scenes/SpeakerLayer.tsx";
+import { getShots } from "./scenes/stage.ts";
 
 /** A type, not an interface: Remotion needs props assignable to a record. */
 export type TalkingHeadProps = {
@@ -12,6 +18,8 @@ export type TalkingHeadProps = {
   audioUrl: string;
   /** Player only. Without it, Remotion logs the signed URL on an error. */
   onVideoError?: () => void;
+  /** The project's pictures that the scenes use, by asset ID. */
+  assets?: AssetFiles;
 };
 
 /** How long before a cut its next part starts loading in the Player. */
@@ -47,35 +55,42 @@ export function TalkingHeadComp({
   videoUrl,
   audioUrl,
   onVideoError,
+  assets,
 }: TalkingHeadProps) {
+  const shots = getShots(edl);
   return (
     <AbsoluteFill style={{ backgroundColor: "black" }}>
-      {buildSchedule(edl.keepSegments).ranges.map((range) => {
-        const durationInFrames = range.sourceEndFrame - range.sourceStartFrame;
-        return (
-          <Sequence
-            // The source position, so an edit elsewhere keeps this one loaded.
-            key={range.sourceStartFrame}
-            from={range.outputStartFrame}
-            durationInFrames={durationInFrames}
-            premountFor={PREMOUNT_FRAMES}
-          >
-            <OffthreadVideo
-              src={videoUrl}
-              muted
-              trimBefore={range.sourceStartFrame + INSIDE_FRAME}
+      {usesDesignFonts(edl) && <LoadFonts />}
+      <SceneLayer on="paper" shots={shots} edl={edl} assets={assets} />
+      <SpeakerLayer shots={shots} focus={edl.speakerFocus}>
+        {buildSchedule(edl.keepSegments).ranges.map((range) => {
+          const durationInFrames = range.sourceEndFrame - range.sourceStartFrame;
+          return (
+            <Sequence
+              // The source position, so an edit elsewhere keeps this one loaded.
+              key={range.sourceStartFrame}
+              from={range.outputStartFrame}
               durationInFrames={durationInFrames}
-              pauseWhenBuffering
-              acceptableTimeShiftInSeconds={MAX_DRIFT_SECONDS}
-              {...(onVideoError ? { onError: onVideoError } : {})}
-              // Fills 9:16 and crops the rest evenly, so wide clips lose their
-              // sides instead of getting black bars.
-              style={{ width: "100%", height: "100%", objectFit: "cover" }}
-            />
-          </Sequence>
-        );
-      })}
-      <CaptionLayer edl={edl} />
+              premountFor={PREMOUNT_FRAMES}
+            >
+              <OffthreadVideo
+                src={videoUrl}
+                muted
+                trimBefore={range.sourceStartFrame + INSIDE_FRAME}
+                durationInFrames={durationInFrames}
+                pauseWhenBuffering
+                acceptableTimeShiftInSeconds={MAX_DRIFT_SECONDS}
+                {...(onVideoError ? { onError: onVideoError } : {})}
+                // Fills 9:16 and crops the rest evenly, so wide clips lose their
+                // sides instead of getting black bars.
+                style={{ width: "100%", height: "100%", objectFit: "cover" }}
+              />
+            </Sequence>
+          );
+        })}
+      </SpeakerLayer>
+      <SceneLayer on="footage" shots={shots} edl={edl} assets={assets} />
+      <CaptionLayer edl={edl} shots={shots} />
       <Cues edl={edl} />
       {/* Outside the cuts: it is already joined, so it must never restart. */}
       <Html5Audio

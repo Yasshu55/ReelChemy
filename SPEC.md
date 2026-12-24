@@ -312,7 +312,7 @@ Apply operations in order to a copy. Reject the entire patch for unknown referen
 
 Group visible captions by wordsPerLine, breaking at cuts. `signature` groups by phrase instead (§7.6). Suppress cues on removed words and restore them on undo. Clip titles and SFX to remaining output.
 
-The initial compile writes `captionStyle` out in full, with `preset: "signature"`, `uppercase: false`, `wordsPerLine: 4` and `highlightColor: "#F5A742"`. It chooses emphasis without a model, by what the words say and not by their position:
+The initial compile writes `captionStyle` out in full, with `preset: "signature"`, `uppercase: false`, `fontSize: 84`, `wordsPerLine: 4` and `highlightColor: "#F5A742"`. It chooses emphasis without a model, by what the words say and not by their position:
 
 - At most one focus per sentence: a figure with its unit, otherwise the longest word that is not a common function word, and the later one of two equally long. The first focus is `hook`, the others are `accent`.
 - Function words are known for English only. In other languages only figures get an accent, and the first visible word stays the hook, as before.
@@ -485,7 +485,7 @@ Before approval, show for each scene its words, purpose and reason, the treatmen
 
 In workers/media-worker/src/ingest.ts, use shell-free spawn or execFile with explicit argument arrays. Probe actual video and audio streams with ffprobe before any paid transcription. Enforce 1–104857600 bytes, up to 60 s inclusive. Reject above 65 s immediately as a hard safety guard. Reject (60,65] before STT as over product limit. Set meta.sourceDurationMs.max to 60000. Reject missing or inconsistent durations unless bounded decoding establishes the actual duration. Cap decoded dimensions, frames, execution time and scratch space. Check actual streams, rotation and decodability.
 
-Align video and audio to one zero-based presentation clock, preserving relative stream offsets with padding or trimming. From that clock create a private, immutable fast-start H.264 yuv420p 30 fps CFR playback master with rotation applied and a 48 kHz PCM audio sidecar. Use this master for both preview and export to avoid browser codec gaps, variable-frame-rate seek errors and raw PUT replacement. Derive 16 kHz mono PCM WAV for STT and silencedetect=noise=-32dB:d=0.15 from the same audio. Clamp, sort and union overlapping silences, close trailing silence at EOF and store even the 150–349 ms events. Keep millisecond source time throughout analysis.
+Align video and audio to one zero-based presentation clock, preserving relative stream offsets with padding or trimming. From that clock create a private, immutable fast-start H.264 yuv420p 30 fps CFR playback master with rotation applied and a 48 kHz PCM audio sidecar. Convert every kind of color, including HDR, to limited-range BT.709 and tag it, because browsers and the renderer read other kinds differently. Use this master for both preview and export to avoid browser codec gaps, variable-frame-rate seek errors and raw PUT replacement. Derive 16 kHz mono PCM WAV for STT and silencedetect=noise=-32dB:d=0.15 from the same audio. Clamp, sort and union overlapping silences, close trailing silence at EOF and store even the 150–349 ms events. Keep millisecond source time throughout analysis.
 
 [FFmpeg filter definitions](https://ffmpeg.org/ffmpeg-filters.html#silencedetect)
 
@@ -517,7 +517,7 @@ Use one shared PCM splice function. At 48 kHz allocate exactly 1600 samples per 
 
 [Remotion volume behavior](https://www.remotion.dev/docs/audio/volume) · [FFmpeg audio fades](https://ffmpeg.org/ffmpeg-filters.html#afade)
 
-**Fonts.** Text that belongs to `signature` or a scene uses font files bundled in `packages/remotion/public/fonts`, loaded before the first frame in both the Player and the export. No remote font and no system font may replace them silently. The three old presets keep their font list, so existing videos do not change.
+**Fonts.** Text that belongs to `signature` or a scene uses font files bundled in `packages/remotion/public/fonts`, loaded before the first frame in both the Player and the export. No remote font and no system font may replace them silently: an export without them fails, and the editor says so. The files are Manrope (heavy sans) and Caveat (handwriting), both under the OFL, for Latin and Cyrillic letters. **Until files for the Indian scripts are bundled, those scripts use the installed Noto fonts of the export container, like the older presets.** The three old presets keep their font list, so existing videos do not change.
 
 ### 7.5 Local and cloud execution
 
@@ -530,15 +530,15 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Spoken word and focus are two things.** The spoken state moves at every visible word onset. The focus is the word or short phrase marked `accent` or `hook` and keeps its color while its phrase is on screen. Show at most one focus per phrase.
 - **Phrases, not word counts.** Break at cuts and sentence ends, then prefer commas. A phrase has at most `wordsPerLine` words and two lines. Never separate a figure from its unit or split a run of focus or handwriting. Avoid leaving one word alone if the phrase before it can give one up.
 - **Lettering.** Heavy sans for speech and data, with upright tabular figures. `script` uses a real connected handwriting font. If that font lacks the word's writing system, draw the sans face in the focus color instead. Never slant a font to imitate handwriting.
-- **Stable layout.** Measure the whole phrase, including swashes, before it appears. No highlight, scale or underline may move another word or change a line break.
+- **Stable layout.** Measure the whole phrase before it appears, from the letter widths in `measure.ts`, so preview and export break lines alike. A phrase that is too wide is drawn smaller. No highlight, scale or underline may move another word or change a line break.
 - **Readable.** Warm apricot on footage, burnt orange `#D9480F` on paper. Add a soft backing where contrast with the footage is below 4.5:1. Captions stay visible in every layout, clear of the face, the graphic and the outer 6 % of the picture. `positionY` applies to the speaker layout. The other layouts place the caption themselves.
 
 ### 7.7 Scenes
 
 - **One composition.** Layouts and elements are components in `packages/remotion/src/scenes`. Every value they draw is a function of the frame and the props. No clock, no randomness, no state from the frame before, no network at draw time.
 - **The speaker never restarts.** A layout change moves, scales and clips the one muted video layer of §7.4. It does not mount a second video, and the sequence and seek rules stay the same.
-- **Movement.** Layout changes take 8–12 frames. `push_in` grows the picture by 5 % over the scene. `punch_in` grows it by 8 % within 6 frames of its word. Every element holds still for at least 12 frames before it leaves.
-- **Crop.** Center the speaker on `speakerFocus`, or on the picture's center without one. Keep the existing crop for documents without scenes.
+- **Movement.** Layout changes take 10 frames. They start 7 frames before the first word of the scene, so the caption finds its place clear, and a finished phrase leaves before the move. `push_in` grows the picture by 5 % over the scene. `punch_in` grows it by 8 % within 6 frames of its word. Every element holds still for at least 12 frames before it leaves.
+- **Crop.** Center the speaker on `speakerFocus`, in percent of the 9:16 picture. Without one, use 50 % across and 35 % down, where a face is in most selfie videos. Keep the existing crop for documents without scenes.
 - **Images.** The Player and the export load the same normalized files, named by asset ID. The editor waits for them before it plays a scene, and shows which image is missing.
 - **Asset worker.** Read the file with the byte cap and ETag, check its real type, refuse more than 40 megapixels, more than 8192 pixels on a side, or more than one frame. Write one still picture with rotation applied, metadata removed and the longer side at most 2160 pixels. Upload with `If-None-Match: *`.
 
