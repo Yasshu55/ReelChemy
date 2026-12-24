@@ -16,8 +16,8 @@ const MESSAGES: Record<UploadError, string> = {
   failed: "The upload did not finish. Check your connection and try again.",
   rate_limited: "Too many uploads. Please wait ten minutes and try again.",
   signed_out: "Your session ended. Please sign in again.",
-  too_large: "That file is over 100 MB.",
-  too_long: "That video is over 60 seconds.",
+  too_large: "That file is over 500 MB.",
+  too_long: "That video is over 5 minutes.",
   unsupported_type: "Please choose an MP4, MOV or WebM file.",
 };
 
@@ -231,7 +231,7 @@ export function StartBox() {
             <input type="file" multiple accept={IMAGE_TYPES.join(",")} className="sr-only" onChange={({ target }) => takeInput(target, take)} />
           </FileButton>
           <span className="text-sm text-neutral-400">
-            {video ? "Pictures can prove what you say, for example screenshots." : "Or drop files here. MP4, MOV or WebM, up to 60 seconds and 100 MB."}
+            {video ? "Pictures can prove what you say, for example screenshots." : "Or drop files here. MP4, MOV or WebM, up to 5 minutes and 500 MB."}
           </span>
         </div>
 

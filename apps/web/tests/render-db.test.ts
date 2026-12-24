@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { projects } from "../src/db/schema.ts";
 import { describeExportFailure, readExport, startExport } from "../src/lib/render-client.ts";
-import { attachmentHeader, exportKey } from "../src/lib/render.ts";
+import { attachmentHeader, exportKey, renderSeconds } from "../src/lib/render.ts";
 import { parseWorkerEnv } from "../../../workers/media-worker/src/env.ts";
 import type { Job } from "../../../workers/media-worker/src/run.ts";
 import {
@@ -148,4 +148,9 @@ describe("the file name of a download", () => {
   it("keeps whole characters when it is shortened", () => {
     expect(attachmentHeader("😀".repeat(150))).toContain(`${encodeURIComponent("😀").repeat(100)}.mp4`);
   });
+});
+
+it("gives a longer video more time, up to an hour", () => {
+  expect([900, 1_800, 5_400, 9_000, 20_000].map((frames) => renderSeconds(1_800, frames))).toEqual([1_800, 1_800, 2_700, 3_600, 3_600]);
+  expect(renderSeconds(3_600, 9_000)).toBe(3_600);
 });

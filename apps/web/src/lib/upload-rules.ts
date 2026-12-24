@@ -1,8 +1,8 @@
 // Shared by the browser and the API, so both apply the same limits.
 
-/** 100 MiB. A test keeps this equal to the limit in r2.ts. */
-export const MAX_FILE_BYTES = 104_857_600;
-export const MAX_DURATION_SECONDS = 60;
+/** 500 MiB. A test keeps this equal to the limit in r2.ts. */
+export const MAX_FILE_BYTES = 524_288_000;
+export const MAX_DURATION_SECONDS = 300;
 
 const CONTENT_TYPES = {
   mp4: "video/mp4",

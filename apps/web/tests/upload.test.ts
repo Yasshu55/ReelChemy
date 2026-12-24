@@ -80,8 +80,8 @@ describe("presign", () => {
     expect(JSON.stringify(project)).not.toContain("X-Amz");
   });
 
-  it("accepts exactly 1 to 104857600 bytes", async () => {
-    expect(MAX_FILE_BYTES).toBe(104_857_600);
+  it("accepts exactly 1 to 524288000 bytes", async () => {
+    expect(MAX_FILE_BYTES).toBe(524_288_000);
     expect(MAX_FILE_BYTES).toBe(MAX_UPLOAD_BYTES);
     for (const contentLength of [1, MAX_FILE_BYTES]) {
       expect((await presign({ ...file, contentLength })).status).toBe(200);
@@ -283,7 +283,7 @@ describe("browser upload", () => {
       [clip("clip.avi"), 30, "unsupported_type"],
       [clip("clip.mp4", 0), 30, "empty"],
       [huge, 30, "too_large"],
-      [clip(), 60.1, "too_long"],
+      [clip(), 300.1, "too_long"],
     ];
     const apiFetch = vi.fn(async () => new Response(null, { status: 401 }));
     for (const [video, duration, error] of cases) {
@@ -295,8 +295,8 @@ describe("browser upload", () => {
       expect(await run(live(), vi.fn())).toEqual({ ok: false, error });
     }
     expect(apiFetch).not.toHaveBeenCalled();
-    // Exactly 60 seconds and an unreadable duration both go to the server.
-    for (const duration of [60, null]) {
+    // Exactly five minutes and an unreadable duration both go to the server.
+    for (const duration of [300, null]) {
       const run = createUpload(clip(), {
         apiFetch,
         put: async () => 200,

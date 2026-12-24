@@ -5,18 +5,18 @@ import { z } from "zod";
 import { ProcessError, runProcess } from "./process.ts";
 import type { WorkerEnv } from "./env.ts";
 
-const MAX_DURATION_MS = 60_000;
+const MAX_DURATION_MS = 300_000;
 /** Refused from metadata alone, without spending time on decoding. */
-const HARD_LIMIT_SECONDS = 65;
+const HARD_LIMIT_SECONDS = 305;
 /** Allows 4K in either orientation. */
 const MAX_SIDE = 4096;
 const MAX_PIXELS = 4096 * 2304;
-/** 60 seconds at 240 frames per second. */
-const MAX_FRAMES = 14_400;
+/** Five minutes at 240 frames per second. */
+const MAX_FRAMES = 72_000;
 /** Audio codecs pad their last block, so audio can end just after the video. */
 const AUDIO_PADDING_MS = 100;
 const PROBE_TIMEOUT_MS = 15_000;
-const DECODE_TIMEOUT_MS = 180_000;
+const DECODE_TIMEOUT_MS = 900_000;
 
 type MediaErrorCode =
   | "unsupported_media"
@@ -85,7 +85,7 @@ function colorOf({ color_space: space, color_transfer: transfer, width = 0, heig
 }
 
 export interface MediaInfo {
-  /** measured by decoding, 1 to 60000 */
+  /** measured by decoding, 1 to 300000 */
   durationMs: number;
   /** size as stored. Rotation is in degrees and not yet applied. */
   video: { index: number; width: number; height: number; rotation: number; color: VideoColor };

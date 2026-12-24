@@ -135,7 +135,7 @@ export function RunCard({ projectId }: { projectId: string }) {
           </ol>
         )}
         {percent !== null && <progress aria-label="MP4 progress" max={100} value={percent} className="w-full max-w-sm accent-white" />}
-        {progress.isRunning && <p className="text-sm text-neutral-400">This takes a few minutes. You can close this page. The video will be here.</p>}
+        {progress.isRunning && <p className="text-sm text-neutral-400">{(project.durationMs ?? 0) > 90_000 ? "A long video can take half an hour or more." : "This takes a few minutes."} You can close this page. The video will be here.</p>}
         {note && <p className="text-sm text-yellow-200">{note}</p>}
         {(failure ?? problem) && (
           <p role="alert" className="text-sm text-red-300">{failure?.message ?? problem}</p>

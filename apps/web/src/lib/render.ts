@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { buildSchedule, FPS } from "@reelchemy/edl";
 import {
   advanceRender,
   createRender,
@@ -57,6 +58,11 @@ export async function startRender(
   });
 }
 
+const MAX_DEADLINE_SECONDS = 3_600;
+/** The setting is for a minute of video. A longer one gets more time. */
+export const renderSeconds = (base: number, frames: number) =>
+  Math.min(MAX_DEADLINE_SECONDS, base + Math.ceil(7.5 * Math.max(0, frames / FPS - 60)));
+
 /** The caller has checked who asks. A repeated request gives the same export. */
 export async function beginRender(
   { env, db, send = fetch }: IngestContext,
@@ -72,7 +78,8 @@ export async function beginRender(
   }
 
   // They outlast the deadline, so a job never needs new ones.
-  const expiresInSeconds = env.RENDER_DEADLINE_SECONDS + URL_MARGIN_SECONDS;
+  const seconds = renderSeconds(env.RENDER_DEADLINE_SECONDS, buildSchedule(source.edl.keepSegments).durationInFrames);
+  const expiresInSeconds = seconds + URL_MARGIN_SECONDS;
   const manifest = await assetManifest({ env, db }, { userId, projectId: id, edl: source.edl }, expiresInSeconds);
   if (!manifest.ok) {
     return { error: "asset_missing", sceneId: manifest.sceneId };
@@ -80,7 +87,7 @@ export async function beginRender(
 
   const jobId = crypto.randomUUID();
   const started = Date.now();
-  const deadline = new Date(started + env.RENDER_DEADLINE_SECONDS * 1000);
+  const deadline = new Date(started + seconds * 1000);
   const created = await createRender(db, { id: jobId, userId, projectId: id, versionId, requestId, deadline });
   if (!created) {
     // The same request arrived twice at once, and the other one won.

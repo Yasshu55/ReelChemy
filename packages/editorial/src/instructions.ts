@@ -1,13 +1,16 @@
-import { EdlOperationSchema, MAX_OPERATIONS, MAX_SCENES, type Scene, type SceneElement, SfxTypeSchema } from "@reelchemy/edl";
+import { EdlOperationSchema, type Scene, type SceneElement, SfxTypeSchema } from "@reelchemy/edl";
 import { z } from "zod";
 import {
   GROUP_OPERATIONS,
   type GroupKind,
   GroupKindSchema,
   MAX_FOOTAGE,
+  MAX_ANSWER_OPERATIONS,
+  MAX_ANSWER_SCENES,
   MAX_GROUPS,
   MAX_REASON_LENGTH,
 } from "./plan.ts";
+import type { PartPlace } from "./parts.ts";
 
 /*
  * The editing skill (SPEC.md §7.8). Every model gets the same text. Give it a
@@ -340,7 +343,7 @@ ${list(MOVES)}
 # Groups
 - "reason" tells the user in one plain sentence why this helps the video. Write it and "summary" in the language of the user's wish, or in English without one.
 - "needs" lists the positions of earlier groups, counted from 0, without which this one makes no sense. Usually empty.
-- All groups together have at most ${MAX_OPERATIONS} operations and ${MAX_SCENES} scenes. A video of 30 seconds needs about 5 to 8 scenes, one of a minute about 9 to 14.
+- All groups together have at most ${MAX_ANSWER_OPERATIONS} operations and ${MAX_ANSWER_SCENES} scenes. A video of 30 seconds needs about 5 to 8 scenes, one of a minute about 9 to 14.
 - If the video is good as it is, answer with an empty "groups" list and say so in "summary".
 
 # Mistakes to avoid
@@ -378,8 +381,12 @@ const limitsOf = ({ facts, images }: { facts: readonly unknown[]; images: readon
 
 type Video = Parameters<typeof limitsOf>[0];
 
-export const askForPlan = (video: Video, wish: string | null, canSearch = false) =>
-  `The video:\n${JSON.stringify(video)}\n\nSuggest the edit. Write the JSON on one line, without indentation.${limitsOf(video, canSearch)}${wishPart(wish)}`;
+/** Tells the model that it sees only a part, and what is said around it. */
+const placePart = ({ index, count, before, after, clips }: PartPlace) =>
+  `\n\nThis is part ${index + 1} of ${count} of one longer video. The other parts are planned separately, so use only the words of this part. The first and the last scene must also fit next to them.${index > 0 ? ' The video opened earlier, so use no "hook" here.' : ""}${index < count - 1 ? " The video goes on after this part, so do not end it like a video." : ""} At most ${clips} searches for clips and five sounds in this part. For understanding only, what is said around it:\n${JSON.stringify({ before, after })}`;
+
+export const askForPlan = (video: Video, wish: string | null, canSearch = false, place?: PartPlace) =>
+  `The video:\n${JSON.stringify(video)}\n\nSuggest the edit. Write the JSON on one line, without indentation.${limitsOf(video, canSearch)}${place ? placePart(place) : ""}${wishPart(wish)}`;
 
 /** Asks for one other scene in place of the group with this ID. */
 export const askForAnotherIdea = (video: Video, plan: object, groupId: string, wish: string | null) =>

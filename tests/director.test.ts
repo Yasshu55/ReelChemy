@@ -2,10 +2,10 @@
 // format. Nothing leaves this machine.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_PROVIDERS, createApiProvider } from "../apps/web/src/lib/llm/api-provider.ts";
-import { requestAnotherIdea, requestPlan } from "../apps/web/src/lib/llm/director.ts";
-import { LlmError } from "../apps/web/src/lib/llm/types.ts";
+import { planTime, requestAnotherIdea, requestPlan } from "../apps/web/src/lib/llm/director.ts";
+import { LlmError, type LlmProvider } from "../apps/web/src/lib/llm/types.ts";
 import { applyGroups, estimateTokens, type Plan, type PlanContext, sceneOf, SYSTEM } from "../packages/editorial/src/index.ts";
-import { compileInitialEdl, sceneStatus } from "../packages/edl/src/index.ts";
+import { compileInitialEdl, normalizeWords, sceneStatus } from "../packages/edl/src/index.ts";
 import { decisions, DURATION_MS, idsOf, words } from "./fixtures/invoices.ts";
 import { ANSWERS } from "./fixtures/llm.ts";
 import { goodAnswer, layoutOf, standInModel } from "./fixtures/plan.ts";
@@ -208,5 +208,72 @@ describe("another idea for one scene", () => {
     const plan = await planOf();
     const result = await requestAnotherIdea(standInModel(goodAnswer(), goodAnswer()).llm, context, plan, plan.groups[3]!, null);
     expect(result).toMatchObject({ ok: true, value: plan.groups[3]! });
+  });
+});
+
+describe("a video of several minutes", () => {
+  const spoken = "Every morning I write one page, and it takes ten minutes.".split(" ");
+  const heard = Array.from({ length: 44 * spoken.length }, (_, i) => ({ text: spoken[i % spoken.length]!, startMs: i * 400, endMs: (i + 1) * 400, confidence: 1, isFiller: false }));
+  const ready = normalizeWords(heard, heard.length * 400);
+  if (!ready.ok) throw new Error(ready.error.message);
+  const quiet = { sourceDurationMs: heard.length * 400, silences: [] };
+  const video: PlanContext = { edl: compileInitialEdl(ready.words, quiet), analysis: quiet, images: [], proposalId: "p" };
+  /** Answers every part with one scene of its own words. */
+  const model = (fails: (call: number) => LlmError | null = () => null) => {
+    let [running, most, call] = [0, 0, 0];
+    const asked: string[] = [];
+    const llm: LlmProvider = {
+      name: "stand-in", model: "m",
+      async generate({ messages }) {
+        const text = messages[0]!.content;
+        asked.push(text);
+        call += 1;
+        const error = fails(call);
+        most = Math.max(most, (running += 1));
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        running -= 1;
+        if (error) throw error;
+        const [first] = /w_\d+/.exec(text)!;
+        const id = (offset: number) => `w_${String(Number(first.slice(2)) + offset).padStart(4, "0")}`;
+        const scene = {
+          firstWordId: id(0), lastWordId: id(10), purpose: "x", layout: "speaker", heading: null, framing: { move: "push_in", wordId: null }, elements: [], reveals: [], returnsTo: null,
+        };
+        return { text: JSON.stringify({ summary: "Closer.", groups: [{ kind: "scene", reason: "x", uncertain: false, needs: [], operations: [{ op: "add_scene", scene }] }] }), usage: { inputTokens: 10, outputTokens: 1, thinkingTokens: null, costUsd: null }, latencyMs: 5 };
+      },
+    };
+    return { llm, asked, most: () => most };
+  };
+
+  it("is planned in parts, three at a time, as one plan", async () => {
+    const { llm, asked, most } = model();
+    const result = await requestPlan(llm, video, null);
+    if (!result.ok) throw new Error(result.code);
+    expect(asked).toHaveLength(4);
+    expect(most()).toBe(3);
+    expect(result.value.groups.map(({ id }) => id)).toEqual(["g1", "g2", "g3", "g4"]);
+    expect(result.run.usage.inputTokens).toBe(40);
+    expect(planTime(video)).toBeGreaterThan(planTime(context));
+  });
+
+  it("asks once more for a part that failed, and keeps the others without it", async () => {
+    const once = model((call) => (call === 2 ? new LlmError("llm_unavailable", 1) : null));
+    expect(await requestPlan(once.llm, video, null)).toMatchObject({ ok: true, value: { groups: { length: 4 } } });
+    expect(once.asked).toHaveLength(5);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const never = model((call) => (call === 2 || call > 4 ? new LlmError("llm_unavailable", 1) : null));
+    expect(await requestPlan(never.llm, video, null)).toMatchObject({ ok: true, value: { groups: { length: 3 } } });
+    expect(warn).toHaveBeenCalledWith("AI plan: 1 of 4 parts failed (llm_unavailable)");
+    expect(await requestPlan(model(() => new LlmError("llm_rejected", 1)).llm, video, null)).toMatchObject({ ok: false, code: "llm_rejected" });
+    warn.mockRestore();
+  });
+
+  it("sends only the part of the scene for another idea", async () => {
+    const { llm, asked } = model();
+    const result = await requestPlan(llm, video, null);
+    if (!result.ok) throw new Error(result.code);
+    await requestAnotherIdea(llm, video, result.value, result.value.groups[2]!, null);
+    expect(asked[4]).toContain('"id":"g3"');
+    expect(asked[4]).not.toContain('"id":"g1"');
+    expect(asked[4]!.length).toBeLessThan(asked[0]!.length * 2);
   });
 });

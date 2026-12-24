@@ -5,6 +5,7 @@ import {
   firstChoice,
   type Group,
   groupAt,
+  MAX_PLAN_GROUPS,
   type Plan,
   type PlanContext,
   withNeeds,
@@ -28,7 +29,7 @@ import { type IngestContext, parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH } from "./limits";
 import type { LlmProvider } from "./llm";
 import type { ModelRun } from "./llm/run";
-import { PLAN_TIME_MS, requestAnotherIdea, requestPlan } from "./llm/director";
+import { planTime, requestAnotherIdea, requestPlan } from "./llm/director";
 import type { Tracer } from "./llm/tracing";
 import { requireOrigin } from "./origin";
 import { lookAtPictures, planImagesOf } from "./pictures";
@@ -59,7 +60,7 @@ const ApproveSchema = z.strictObject({
   requestId: z.uuid(),
   expectedVersionId: z.uuid(),
   expectedRevision: z.int().positive(),
-  groupIds: z.array(z.string().max(10)).min(1).max(20),
+  groupIds: z.array(z.string().max(10)).min(1).max(MAX_PLAN_GROUPS),
   export: z.boolean(),
 });
 
@@ -155,7 +156,7 @@ export async function makePlan(
   const outcome = await openProposal(
     db,
     { ...owned, requestId, expectedVersionId: versionId },
-    { deadline: new Date(Date.now() + PLAN_TIME_MS + DEADLINE_MARGIN_MS), model: llm.model, promptVersion: EDITORIAL_VERSION },
+    { deadline: new Date(Date.now() + planTime(base) + DEADLINE_MARGIN_MS), model: llm.model, promptVersion: EDITORIAL_VERSION },
   );
   if (outcome === "missing") throw new HttpError(404, "not_found");
   if (outcome === "stale") throw new HttpError(409, "stale_version");

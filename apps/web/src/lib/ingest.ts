@@ -98,12 +98,13 @@ export async function failIfOverdue(
     status: string;
     ingestJobId: string | null;
     ingestDeadline: Date | null;
+    expectedBytes: number;
   },
 ): Promise<boolean> {
-  const { status, ingestJobId, ingestDeadline } = project;
+  const { status, ingestJobId, ingestDeadline, expectedBytes } = project;
   if (status !== "ingesting" || !ingestJobId || !ingestDeadline) return false;
   if (ingestDeadline.getTime() > Date.now()) return false;
-  const latencyMs = env.INGEST_DEADLINE_SECONDS * 1000;
+  const latencyMs = ingestSeconds(env, expectedBytes) * 1000;
   await failAttempt(db, ingestJobId, "ingest_deadline", latencyMs);
   return true;
 }
@@ -113,6 +114,12 @@ const accepted = () =>
     { status: "ingesting" },
     { status: 202, headers: { "cache-control": "no-store" } },
   );
+
+const MAX_DEADLINE_SECONDS = 3_600;
+const MIB = 1_048_576;
+/** The setting is for files up to 100 MiB. Larger ones get more time. */
+const ingestSeconds = ({ INGEST_DEADLINE_SECONDS: base }: AuthContext["env"], bytes: number) =>
+  Math.min(MAX_DEADLINE_SECONDS, base + Math.ceil(4 * Math.max(0, bytes / MIB - 100)));
 
 /** Starts processing an upload, or a new attempt after a failure. */
 export async function startIngest(
@@ -142,7 +149,8 @@ export async function startIngest(
   );
   const jobId = crypto.randomUUID();
   const started = Date.now();
-  const deadline = new Date(started + env.INGEST_DEADLINE_SECONDS * 1000);
+  const seconds = ingestSeconds(env, expectedBytes);
+  const deadline = new Date(started + seconds * 1000);
   const { sttProvider, sttMode } = { ...project, ...choice };
   const attempt = await startAttempt(db, userId, id, {
     jobId,
@@ -155,7 +163,7 @@ export async function startIngest(
   });
   if (!attempt) return accepted();
 
-  const expiresInSeconds = env.INGEST_DEADLINE_SECONDS + URL_MARGIN_SECONDS;
+  const expiresInSeconds = seconds + URL_MARGIN_SECONDS;
   const { playbackKey, audioKey } = mediaKeys(id, jobId);
   // The size is not known yet. The condition makes each object write-once.
   const signOutput = (key: string, contentType: string) =>

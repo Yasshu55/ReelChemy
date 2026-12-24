@@ -19,6 +19,7 @@ interface Owner {
   projectId: string;
 }
 
+const CLIPS_PER_QUESTION = 6;
 const POLL_MS = 1_500;
 const CACHE_MS = 60 * 60 * 1_000;
 const MAX_CACHED = 200;
@@ -72,17 +73,27 @@ async function choose(
   );
   const clips = found.filter(({ options }) => options.length > 0);
   if (clips.length === 0) return [];
-  const stills: LlmImage[] = clips.flatMap(({ options }) => options.map(({ still }) => still));
-  const picks = await pickClips(
-    llm,
-    run,
-    clips.map(({ wanted, options }) => ({ says: says(wanted.assetId), search: wanted.search, options: options.map(({ file }) => file.title) })),
-    stills,
+  // One question holds the stills of a few clips only.
+  const rounds = Array.from({ length: Math.ceil(clips.length / CLIPS_PER_QUESTION) }, (_, round) =>
+    clips.slice(round * CLIPS_PER_QUESTION, (round + 1) * CLIPS_PER_QUESTION),
   );
+  const answers = await Promise.all(
+    rounds.map(async (some) => {
+      const stills: LlmImage[] = some.flatMap(({ options }) => options.map(({ still }) => still));
+      const picks = await pickClips(
+        llm,
+        run,
+        some.map(({ wanted, options }) => ({ says: says(wanted.assetId), search: wanted.search, options: options.map(({ file }) => file.title) })),
+        stills,
+      );
+      // Without an answer the library's own order counts.
+      return some.map((_, index) => (picks ? picks[index] : 0));
+    }),
+  );
+  const picks = answers.flat();
   const used = new Set<string>();
   return clips.flatMap(({ wanted, options }, index) => {
-    // Without an answer the library's own order counts.
-    const pick = picks ? picks[index] : 0;
+    const pick = picks[index];
     const file = pick === null || pick === undefined ? undefined : options[pick]?.file;
     // The same clip twice looks like a mistake.
     if (!file || used.has(file.fileUrl)) return [];

@@ -7,8 +7,11 @@ import {
   askForPlan,
   askForRepair,
   describeVideo,
+  divideVideo,
   estimateTokens,
   type Group,
+  joinParts,
+  partWith,
   type Plan,
   type PlanContext,
   type PlanReading,
@@ -18,13 +21,19 @@ import {
   SYSTEM,
   withNames,
 } from "@reelchemy/editorial";
-import { askModel, type ModelRun, newRun } from "./run";
+import { askModel, joinRuns, type ModelRun, newRun } from "./run";
 import type { LlmErrorCode, LlmMessage, LlmProvider } from "./types";
 
 const MAX_INPUT_TOKENS = 24_000;
 const MAX_OUTPUT_TOKENS = 8_000;
 /** For the first answer and its repair together. */
-export const PLAN_TIME_MS = 180_000;
+const PLAN_TIME_MS = 180_000;
+/** For all parts of a long video. */
+const PARTS_TIME_MS = 330_000;
+/** The local AI tool answers four at most, and other people may be waiting. */
+const PARTS_AT_ONCE = 3;
+/** Failures that may be gone a moment later. */
+const PASSING: readonly PlanFailureCode[] = ["llm_timeout", "llm_limited", "llm_unavailable", "llm_bad_answer", "llm_truncated"];
 /** A repair needs about as long as the answer it repairs. */
 const MIN_REPAIR_MS = 20_000;
 
@@ -48,9 +57,9 @@ async function converse(
   question: string,
   read: (text: string) => PlanReading,
   correct?: (text: string, first: PlanReading) => PlanReading,
+  endsAt = Date.now() + PLAN_TIME_MS,
 ): Promise<{ run: ModelRun } & ({ ok: true; reading: PlanReading } | { ok: false; code: PlanFailureCode })> {
   const run = newRun();
-  const endsAt = Date.now() + PLAN_TIME_MS;
   const messages: LlmMessage[] = [{ role: "user", content: question }];
   const size = () => estimateTokens(SYSTEM + messages.map(({ content }) => content).join(""));
   if (size() > MAX_INPUT_TOKENS) return { ok: false, code: "plan_too_long", run };
@@ -97,15 +106,58 @@ async function converse(
   return { ok: false, code: best.problems.length > 0 ? "llm_bad_answer" : "no_ideas", run };
 }
 
+/** The longest that requestPlan may take for this video. */
+export const planTime = (context: PlanContext) => (divideVideo(context).length > 1 ? PARTS_TIME_MS : PLAN_TIME_MS);
+
+/** Plans the video, or one part of it. */
+function planPart(llm: LlmProvider, context: PlanContext, wish: string | null, endsAt?: number) {
+  const { edl, analysis, images, place } = context;
+  const question = askForPlan(describeVideo(edl, analysis, images), wish, context.newClipId !== undefined, place);
+  return converse(llm, question, (text) => readPlan(text, context), (text, first) => readCorrections(text, context, first), endsAt);
+}
+
+/**
+ * Plans every part of a long video, a few at a time. A part that fails is tried
+ * once more. If that fails too, its minute keeps its captions and the rest of
+ * the plan is still used.
+ */
+async function planParts(llm: LlmProvider, context: PlanContext, parts: readonly PlanContext[], wish: string | null): ReturnType<typeof converse> {
+  const endsAt = Date.now() + PARTS_TIME_MS;
+  const results: Awaited<ReturnType<typeof planPart>>[] = [];
+  const runs: ModelRun[] = [];
+  const queue = parts.map((part, index) => ({ part, index, isRetry: false }));
+  const work = async () => {
+    for (let next = queue.shift(); next; next = queue.shift()) {
+      const { part, index, isRetry } = next;
+      if (endsAt - Date.now() < MIN_REPAIR_MS) break;
+      const result = await planPart(llm, part, wish, Math.min(endsAt, Date.now() + PLAN_TIME_MS));
+      results[index] = result;
+      runs.push(result.run);
+      if (!result.ok && !isRetry && PASSING.includes(result.code)) queue.push({ part, index, isRetry: true });
+    }
+  };
+  await Promise.all(Array.from({ length: PARTS_AT_ONCE }, work));
+  const run = joinRuns(runs);
+  const readings = results.flatMap((result) => (result?.ok ? [result.reading] : []));
+  const failures = parts.flatMap((_, index) => {
+    const result = results[index];
+    if (result === undefined) return ["llm_timeout" as const];
+    return result.ok || result.code === "no_ideas" ? [] : [result.code];
+  });
+  if (failures.length > 0) console.warn(`AI plan: ${failures.length} of ${parts.length} parts failed (${failures.join(", ")})`);
+  if (readings.length === 0) return { ok: false, code: failures[0] ?? "no_ideas", run };
+  const reading = joinParts(context, readings);
+  return reading.groups.length > 0 ? { ok: true, reading, run } : { ok: false, code: "no_ideas", run };
+}
+
 /** Suggests the whole edit. Saves nothing. */
 export async function requestPlan(
   llm: LlmProvider,
   context: PlanContext,
   wish: string | null,
 ): Promise<PlanResult<Plan>> {
-  const { edl, analysis, images } = context;
-  const question = askForPlan(describeVideo(edl, analysis, images), wish, context.newClipId !== undefined);
-  const result = await converse(llm, question, (text) => readPlan(text, context), (text, first) => readCorrections(text, context, first));
+  const parts = divideVideo(context);
+  const result = await (parts.length > 1 ? planParts(llm, context, parts, wish) : planPart(llm, context, wish));
   if (!result.ok) return result;
   const { summary, groups, footage, dropped } = result.reading;
   return { ok: true, run: result.run, value: { summary: summary ?? "", groups, dropped, ...(footage.length > 0 ? { footage } : {}) } };
@@ -114,15 +166,23 @@ export async function requestPlan(
 /** Suggests another scene in place of one. The other ideas do not change. */
 export async function requestAnotherIdea(
   llm: LlmProvider,
-  context: PlanContext,
+  whole: PlanContext,
   plan: Plan,
   group: Group,
   wish: string | null,
 ): Promise<PlanResult<Group>> {
+  // The rest of a long video would not fit, and does not matter here.
+  const context = partWith(divideVideo(whole), sceneOf(group)?.firstWordId);
   const { edl, analysis, images } = context;
-  const shown = plan.groups.map(({ id, kind, reason, operations }) => ({ id, kind, reason, operations }));
+  const isNear = (one: Group) => {
+    const scene = sceneOf(one);
+    const ids = scene ? [scene.firstWordId] : one.operations.flatMap((operation) => ("wordIds" in operation ? operation.wordIds : []));
+    return ids.length === 0 || ids.every((id) => edl.words.some((word) => word.id === id));
+  };
+  const near = plan.groups.filter(isNear);
+  const shown = near.map(({ id, kind, reason, operations }) => ({ id, kind, reason, operations }));
   const question = askForAnotherIdea(describeVideo(edl, analysis, images), withNames(shown, images), group.id, wish);
-  const others = plan.groups.filter(({ id }) => id !== group.id);
+  const others = near.filter(({ id }) => id !== group.id);
   const result = await converse(llm, question, (text) => {
     const reading = readPlan(text, context, others);
     const isOneScene = reading.groups.length === 1 && sceneOf(reading.groups[0]!) !== undefined;

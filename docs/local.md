@@ -58,8 +58,8 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `WORKER_CALLBACK_ORIGIN` | web | 4.5 | Only for a worker on Modal and a web app on this computer. See [modal.md](modal.md) |
 | `RENDER_CONCURRENCY` | worker | 4.5 | Optional. Pages that draw an export at once |
 | `WORKER_DISPATCH_KEY`, `WORKER_CALLBACK_KEY` | web, worker | 1.7 | Required, and must differ. Created by the same script |
-| `INGEST_DEADLINE_SECONDS` | web | 1.7 | Optional, default 900 |
-| `RENDER_DEADLINE_SECONDS` | web | 4.2 | Optional, default 1800. Includes the wait for earlier exports |
+| `INGEST_DEADLINE_SECONDS` | web | 1.7 | Optional, default 900. Files over 100 MiB get more, up to an hour |
+| `RENDER_DEADLINE_SECONDS` | web | 4.2 | Optional, default 1800. Exports over a minute get more, up to an hour. Includes the wait for earlier exports |
 | `WORKER_PORT` | worker | 1.7 | Optional, default 4100. Must match `WORKER_ORIGIN` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | Required. OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | Needed only for projects that use Deepgram, the default |

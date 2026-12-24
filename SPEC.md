@@ -1,14 +1,14 @@
 # SPEC.md — Talking-Head AI Short Video Editor (v1)
 
 ## 1. Product Overview & Core Architecture Philosophy
-A production-grade, browser-based AI video editor for 9:16 vertical talking-head shorts (max 60 seconds). Users upload a raw clip; the system deterministically analyzes audio, strips dead silence and filler pauses, generates frame-accurate word-level captions, and opens an interactive studio where both **direct click-to-edit** and **natural-language AI prompts** mutate a single **Edit Decision List (EDL)** JSON document. Previews render live in the browser at $0 compute cost; 1080p MP4 exports run asynchronously on a serverless container worker.
+A production-grade, browser-based AI video editor for 9:16 vertical talking-head videos (max 5 minutes). Users upload a raw clip; the system deterministically analyzes audio, strips dead silence and filler pauses, generates frame-accurate word-level captions, and opens an interactive studio where both **direct click-to-edit** and **natural-language AI prompts** mutate a single **Edit Decision List (EDL)** JSON document. Previews render live in the browser at $0 compute cost; 1080p MP4 exports run asynchronously on a serverless container worker.
 
 **Auto Edit** (approved 2026-12-24, reasons in [docs/auto-edit.md](docs/auto-edit.md)) adds an editor's judgment on top. A model reads the whole transcript and proposes cuts, emphasis and scenes. The user reviews them once. Approved proposals become one new revision through the same reducer as every other edit. An unapproved proposal never changes the project.
 
 ### Strict v1 Scope
 **In Scope (Core Engine First):**
 - Custom `jose` sessions with Google OIDC and S256 PKCE. On Workers Free use Google only. Enable email/password registration and login only on Paid after measuring the hashing budget.
-- Direct-to-R2 upload of MP4, MOV or WebM files, 1–104857600 bytes and up to 60 seconds inclusive, subject to §6.2.
+- Direct-to-R2 upload of MP4, MOV or WebM files, 1–524288000 bytes and up to 5 minutes inclusive, subject to §6.2.
 - Worker-side media validation, normalization, silence detection and word-level transcription through `SttProvider`.
 - Deterministic initial EDL generation (silence cuts + word-grouped captions + automatic emphasis). It needs no model and is always a usable video.
 - Interactive Studio UI using `@remotion/player`:
@@ -196,7 +196,7 @@ export const EdlV1Schema = z.strictObject({
     fps: z.literal(30),
     width: z.literal(1080),
     height: z.literal(1920),
-    sourceDurationMs: z.number().int().positive().max(60000),
+    sourceDurationMs: z.number().int().positive().max(300000),
   }),
   silenceThresholdMs: z.number().int().min(150).max(1500).default(150),
   paddingMs: z.number().int().min(0).max(200).default(60),
@@ -205,11 +205,11 @@ export const EdlV1Schema = z.strictObject({
   words: z.array(WordTokenSchema),
   captionStyle: CaptionStyleSchema,
   overlays: z.array(TitleOverlaySchema).max(8).default([]),
-  sfx: z.array(SfxCueSchema).max(12).default([]),
-  protectedGaps: z.array(KeepSegmentSchema).max(40).optional(),
+  sfx: z.array(SfxCueSchema).max(60).default([]),
+  protectedGaps: z.array(KeepSegmentSchema).max(200).optional(),
   speakerFocus: z.strictObject({ x: Percent, y: Percent }).optional(), // integers 0–100
-  facts: z.array(FactSchema).max(20).optional(),
-  scenes: z.array(SceneSchema).max(16).optional(),
+  facts: z.array(FactSchema).max(100).optional(),
+  scenes: z.array(SceneSchema).max(80).optional(),
 });
 ```
 
@@ -279,7 +279,7 @@ export const SceneSchema = z.strictObject({
 
 **Ranges.** A scene covers its words from first to last. Scenes are in order and share no word. In the output it starts with its first word and ends where the next visible word after its last begins, or at the end of the video. All frames come from `buildSchedule` and `placeWord`.
 
-**Reveals.** The words of a reveal, a takeaway and the framing point lie inside the scene. An element is on screen from the start of its scene. A part with a reveal appears when that word is spoken. In a comparison, parts 0 to n − 1 are the bars and part n is the result, and the result may not come before a bar. In evidence, parts 0 to n − 1 are the pictures and n to 2n − 1 their marks. In a list the parts are the rows, and a row without a reveal fills when its first word is spoken. Other kinds have only part 0, and a takeaway follows the speech by itself. It is drawn without a comma at its end. All reveals and standalone cues together play at most 12 sounds.
+**Reveals.** The words of a reveal, a takeaway and the framing point lie inside the scene. An element is on screen from the start of its scene. A part with a reveal appears when that word is spoken. In a comparison, parts 0 to n − 1 are the bars and part n is the result, and the result may not come before a bar. In evidence, parts 0 to n − 1 are the pictures and n to 2n − 1 their marks. In a list the parts are the rows, and a row without a reveal fills when its first word is spoken. Other kinds have only part 0, and a takeaway follows the speech by itself. It is drawn without a comma at its end. All reveals and standalone cues together play at most 12 sounds for every minute that the source has begun.
 
 **Layouts.** `speaker` allows only takeaways and cards. The others need at least one element, and no card. In `graphic` and `cover` the picture of the speaker is hidden and the voice goes on. `band` puts the speaker as wide as the picture below a graphic. A `full` clip stands alone, in `band` or `cover`, and `cover` shows nothing else.
 
@@ -290,7 +290,7 @@ export const SceneSchema = z.strictObject({
 ### Patch contract (`EdlPatchResponseSchema`)
 To guarantee non-destructive surgical edits, the LLM NEVER returns a rewritten full EDL. It returns a typed array of operations validated by Zod and applied deterministically by `applyPatch()`:
 
-The following table defines the allowed fields after the literal `op` discriminator. Use strict Zod objects at every level. The response requires a nonblank `summary` of at most 200 characters and 1–40 operations. Chat edits keep a limit of 25. Each ID is nonblank. Each wordIds list is unique, nonempty and bounded by the number of project words.
+The following table defines the allowed fields after the literal `op` discriminator. Use strict Zod objects at every level. The response requires a nonblank `summary` of at most 200 characters and 1–200 operations. Chat edits keep a limit of 25. Each ID is nonblank. Each wordIds list is unique, nonempty and bounded by the number of project words.
 
 | Operation | Required input |
 |---|---|
@@ -438,7 +438,7 @@ Sign the exact allowed Content-Length and Content-Type for a File PUT. Browser s
 
 [Cloudflare CORS](https://developers.cloudflare.com/r2/buckets/cors/) · [Presigned URL constraints](https://developers.cloudflare.com/r2/api/s3/presigned-urls/)
 
-- `POST /api/uploads/presign` — Validates filename extension (`mp4|mov|webm`) & `1 <= contentLength <= 104857600`. Creates `projects` row with UUID R2 key `raw/{userId}/{projectId}.{ext}`. Returns presigned R2 PUT URL (expires 10 min).
+- `POST /api/uploads/presign` — Validates filename extension (`mp4|mov|webm`) & `1 <= contentLength <= 524288000`. Creates `projects` row with UUID R2 key `raw/{userId}/{projectId}.{ext}`. Returns presigned R2 PUT URL (expires 10 min).
 
 ### 6.3 Jobs and project reads
 
@@ -493,6 +493,8 @@ All mutations need the exact Origin, `requestId` and UUID ownership. A repeated 
 
 A model answers with one JSON object: `summary` and 1–24 `groups`. A group has a `kind` (`cut | captions | scene`), a `reason` of up to 200 characters, `uncertain` as a boolean, `needs` with the positions of earlier groups it depends on, and `operations` from §4. All groups together hold 1–40 operations and at most 16 scenes. A group uses only the operations of its kind: `cut` removes or restores words and protects gaps, `captions` sets emphasis and lettering, `scene` adds at most one scene and may remove others. Titles, colors, wording and segments stay with the user.
 
+**Long videos.** A video of more than 80 s after its pauses are cut is planned in parts of about a minute, which begin where a sentence does and never divide a scene. Each part gets its own question, answer, repair and limits, and is told what is said around it. At most 3 are asked at once. A part that fails is tried once more, and then keeps only its captions. `joinParts` renumbers the ideas, puts cuts first, and leaves out what does not hold in the whole video. One video has at most 15 clips from a library and 150 groups. All parts together may take 330 s.
+
 The server assigns group IDs (`g1`) and stores a scene that returns to another one as `group:g2`, so skipping or changing one idea does not break the rest. It applies the ideas one by one, cuts first, then captions, then scenes, each with `applyPatch` on top of those before it that are not doubtful. A doubtful cut may contradict a scene, and the user then chooses between them. Allow one repair for a malformed answer or for ideas that fail. If some ideas work, ask only for the ones that fail and keep the others as they are. Leave out what still fails, and count it in `dropped`, so the review can say so. The ideas that are selected at first always work together. Without any usable idea the plan fails with `no_ideas` or `llm_bad_answer`. Never use a truncated answer. Its one repair asks again for a shorter one with at most 6 groups, and if that is truncated too, the plan fails with `llm_truncated`.
 
 Wherever an answer names words by ID to cut, emphasize, letter or show them, it may also copy them as `says`. Models copy text well but miscount IDs, so the text decides which words are meant, and the IDs only which of several places. `says` is never stored.
@@ -520,7 +522,7 @@ From the upload to the finished MP4 without a click. There is no approval, becau
 - `POST /api/projects/[id]/run/retry` — Goes on after a failure under a new ID. A plan that was applied is not made again, only the export.
 - `GET /api/projects/[id]` returns the run with its step, its note, its export and the doubtful cuts that were left out.
 
-The ingest webhook starts it after its answer. Each step is noted before it begins, under a lease of 330 s. If the process ends, the next read of the project after the lease goes on. A process that lost its lease stops at its next step. The steps: wait up to 90 s for the user's pictures and look at them, ask for the plan, find and fetch the clips, apply every idea that is not doubtful in one `ai_director` version, export. Ideas that fail together are left out one by one. If there is no plan, for whatever reason, the video is still exported with captions, and `note` says why. `captions` skips everything between ingest and export.
+The ingest webhook starts it after its answer. Each step is noted before it begins, under a lease of 480 s. If the process ends, the next read of the project after the lease goes on. A process that lost its lease stops at its next step. The steps: wait up to 90 s for the user's pictures and look at them, ask for the plan, find and fetch the clips, apply every idea that is not doubtful in one `ai_director` version, export. Ideas that fail together are left out one by one. If there is no plan, for whatever reason, the video is still exported with captions, and `note` says why. `captions` skips everything between ingest and export.
 
 The dashboard has one box for the video, up to 8 pictures with a note each, a wish of up to 500 characters, and the choices above. It stores the choices, then sends the files, and starts the ingest when all has arrived. A picture that fails is named and left out. Below it, the page follows the run and then shows the video, its download, and the credits of the library files that it shows.
 
@@ -530,7 +532,7 @@ The dashboard has one box for the video, up to 8 pictures with a note each, a wi
 
 ### 7.1 Ingest and source clock
 
-In workers/media-worker/src/ingest.ts, use shell-free spawn or execFile with explicit argument arrays. Probe actual video and audio streams with ffprobe before any paid transcription. Enforce 1–104857600 bytes, up to 60 s inclusive. Reject above 65 s immediately as a hard safety guard. Reject (60,65] before STT as over product limit. Set meta.sourceDurationMs.max to 60000. Reject missing or inconsistent durations unless bounded decoding establishes the actual duration. Cap decoded dimensions, frames, execution time and scratch space. Check actual streams, rotation and decodability.
+In workers/media-worker/src/ingest.ts, use shell-free spawn or execFile with explicit argument arrays. Probe actual video and audio streams with ffprobe before any paid transcription. Enforce 1–524288000 bytes, up to 300 s inclusive. Reject above 305 s immediately as a hard safety guard. Reject (300,305] before STT as over product limit. Set meta.sourceDurationMs.max to 300000. Deadlines grow with the file (4 s for each MiB over 100) and with the export (7.5 s for each second over a minute), up to one hour. Reject missing or inconsistent durations unless bounded decoding establishes the actual duration. Cap decoded dimensions, frames, execution time and scratch space. Check actual streams, rotation and decodability.
 
 Align video and audio to one zero-based presentation clock, preserving relative stream offsets with padding or trimming. From that clock create a private, immutable fast-start H.264 yuv420p 30 fps CFR playback master with rotation applied and a 48 kHz PCM audio sidecar. Convert every kind of color, including HDR, to limited-range BT.709 and tag it, because browsers and the renderer read other kinds differently. Use this master for both preview and export to avoid browser codec gaps, variable-frame-rate seek errors and raw PUT replacement. Derive 16 kHz mono PCM WAV for STT and silencedetect=noise=-32dB:d=0.15 from the same audio. Clamp, sort and union overlapping silences, close trailing silence at EOF and store even the 150–349 ms events. Keep millisecond source time throughout analysis.
 
@@ -618,7 +620,7 @@ Reveal sounds use the bundled effects at a fixed quiet level, 0.35, and standalo
   - Implement `packages/edl` schemas, deterministic `timeline.ts` frame math, `compiler.ts`, and `applyPatch()` with full Vitest unit test coverage.
 - **Layer 1 — Auth, Direct Upload & Media Ingest Engine:**
   - Wire Drizzle and Neon HTTP with custom jose sessions, Google OIDC with PKCE and a protected dashboard. Enforce §6.1.
-  - Implement R2 presigned upload dropzone (60s/100MB client + server validation).
+  - Implement R2 presigned upload dropzone (5 min/500 MB client + server validation).
   - Build `workers/media-worker/src/ingest.ts` + `local-server.ts` running locally on your machine.
   - Verify a 45 s MP4 through each provider, from upload through saved v1.
 - **Layer 2 — Shared Remotion Video Engine & Interactive Studio UI:**

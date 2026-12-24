@@ -145,8 +145,8 @@ describe("EDL", () => {
     const meta = (sourceDurationMs: number) => ({
       meta: { ...base.meta, sourceDurationMs },
     });
-    expect(edl(meta(60_000)).success).toBe(true);
-    expect(edl(meta(60_001)).success).toBe(false);
+    expect(edl(meta(300_000)).success).toBe(true);
+    expect(edl(meta(300_001)).success).toBe(false);
     expect(edl({ silenceThresholdMs: 149 }).success).toBe(false);
     expect(edl({ silenceThresholdMs: 1_501 }).success).toBe(false);
     expect(edl({ paddingMs: 201 }).success).toBe(false);
@@ -160,6 +160,9 @@ describe("EDL", () => {
       Array.from({ length: count }, (_, i) => ({ ...cue, id: `s${i}` }));
     expect(edl({ sfx: cues(12) }).success).toBe(true);
     expect(edl({ sfx: cues(13) }).success).toBe(false);
+    // Twelve for every minute that has begun.
+    expect(edl({ ...meta(60_001), sfx: cues(24) }).success).toBe(true);
+    expect(edl({ ...meta(60_001), sfx: cues(25) }).success).toBe(false);
   });
 
   it("requires timing provenance and an explicit unknown confidence", () => {
@@ -338,10 +341,10 @@ describe("patch operations", () => {
         summary,
         operations: Array.from({ length: count }, () => valid[10]),
       }).success;
-    expect(response("x".repeat(200), 40)).toBe(true);
+    expect(response("x".repeat(200), 200)).toBe(true);
     expect(response("x".repeat(201), 1)).toBe(false);
     expect(response("  ", 1)).toBe(false);
     expect(response("ok", 0)).toBe(false);
-    expect(response("ok", 41)).toBe(false);
+    expect(response("ok", 201)).toBe(false);
   });
 });

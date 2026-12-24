@@ -20,9 +20,9 @@ import type { Job, JobContext, JobHandler } from "./run.ts";
 
 /** Made by scripts/bundle.ts. */
 export const BUNDLE_DIRECTORY = path.resolve(import.meta.dirname, "../build/composition");
-const MAX_VIDEO_BYTES = 500_000_000;
+const MAX_VIDEO_BYTES = 2_000_000_000;
 /** A minute of 48 kHz stereo is 11.5 MB. */
-const MAX_AUDIO_BYTES = 30_000_000;
+const MAX_AUDIO_BYTES = 80_000_000;
 /** A normalized picture. Far more than one needs. */
 const MAX_PICTURE_BYTES = 40_000_000;
 const PROBE_TIMEOUT_MS = 30_000;
@@ -53,7 +53,7 @@ const InputSchema = z.object({
         durationMs: z.int().positive().nullable().default(null),
       }),
     )
-    .max(24)
+    .max(80)
     .default([]),
   /** Signed for the key that exportKey returns. */
   outputUrl: z.url(),

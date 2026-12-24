@@ -100,6 +100,13 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
   - On Windows and macOS the export now draws with the graphics card: 181 frames took 33 s instead of 55 s on this computer. The whole export was not timed again.
   - Open: a phrase that is still being said when a scene closes can cross the face for a few frames, because words never move while they show.
 
+- [x] **CF.9 Up to five minutes.** Files up to 5 minutes and 500 MiB, planned in parts of about a minute. Check with `pnpm exec vitest run packages/editorial/tests/parts.test.ts tests/director.test.ts tests/probe.test.ts`.
+  - Status: on 2026-12-24 a 295 s video (the podcast clip five times in a row) went through the start box with real Sonnet and Coverr, and local stand-ins for the database, storage and speech. The trial's sign-in could not be renewed, so its export was made again outside the app from the same edit.
+  - Times on this computer: preparing 97 s, plan 85 s for 5 parts, clips 38 s, export of 282.8 s 19.6 minutes (7.2 frames a second). The renderer used up to about 3 GB of memory. The plan has 49 scenes, about 10 in every minute.
+  - Sound and picture do not drift: the sound is within 0.1 ms of the source at 9 places up to 277 s, and the picture is the exact frame at 8 places up to 259 s.
+  - Schema and env changes: none. The Modal worker must be deployed again, if one is used.
+  - Open: a scene that follows another in the next part is planned without knowing its layout. The editor loads the whole soundtrack first, 58 MB for five minutes.
+
 ### Complete the reference workflows
 
 - [ ] **AE.7 Footage and B-roll.** Extend M analysis and the verified asset flow to muted clips, shot and face bounds, safe crops and optional bounded vision through the provider. Run `pnpm exec playwright test tests/broll.spec.ts` for missing assets, corner placement, text-only fallback, URL renewal and frozen downloads.

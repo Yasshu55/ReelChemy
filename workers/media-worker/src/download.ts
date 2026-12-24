@@ -5,7 +5,7 @@ import { pipeline } from "node:stream/promises";
 import type { WorkerEnv } from "./env.ts";
 import type { ReadableStream } from "node:stream/web";
 
-export const MAX_SOURCE_BYTES = 104_857_600;
+export const MAX_SOURCE_BYTES = 524_288_000;
 
 type DownloadErrorCode =
   | "url_not_allowed"

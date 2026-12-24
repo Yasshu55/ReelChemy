@@ -8,7 +8,7 @@ import type { WorkerEnv } from "./env.ts";
 
 const SAMPLE_RATE = 48_000;
 const SPEECH_RATE = 16_000;
-const ENCODE_TIMEOUT_MS = 300_000;
+const ENCODE_TIMEOUT_MS = 1_800_000;
 
 // Shrinks a large picture until it just covers the 1080x1920 export. Never
 // enlarges. Sides are even because yuv420p needs it, and pixels become square.

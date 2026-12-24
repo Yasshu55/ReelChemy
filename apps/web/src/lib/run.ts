@@ -25,7 +25,7 @@ import { beginRender } from "./render";
 
 /** How long the pictures of the user, and later the clips, may take. */
 const PICTURES_WAIT_MS = 90_000;
-const CLIPS_WAIT_MS = 150_000;
+const CLIPS_WAIT_MS = 200_000;
 
 export type RunContext = IngestContext & {
   /** The model that a run asks for. Null if none is set up. */

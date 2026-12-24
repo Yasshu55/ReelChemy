@@ -1,7 +1,7 @@
 import { AwsV4Signer } from "aws4fetch";
 import type { WebEnv } from "./env";
 
-export const MAX_UPLOAD_BYTES = 104_857_600;
+export const MAX_UPLOAD_BYTES = 524_288_000;
 export const UPLOAD_URL_TTL_SECONDS = 10 * 60;
 export const PLAYBACK_URL_TTL_SECONDS = 2 * 60 * 60;
 const MAX_URL_TTL_SECONDS = 7 * 24 * 60 * 60;

@@ -98,7 +98,7 @@ describe("worker events", () => {
       { playbackKey: mediaKeys(randomUUID(), job.jobId).playbackKey },
       { audioKey: `raw/${project.id}` },
       { durationMs: 2_999 },
-      { analysis: { sourceDurationMs: 60_001, silences: [] }, durationMs: 60_001 },
+      { analysis: { sourceDurationMs: 300_001, silences: [] }, durationMs: 300_001 },
       { transcript: { ...good.transcript, provider: "sarvam" } },
       { transcript: { ...good.transcript, words: [{ id: "w" }] } },
     ]) {
@@ -193,7 +193,7 @@ describe("in the browser", () => {
 
   it("offers another try only when it can help", () => {
     expect(describeFailure("media_too_long")).toEqual({
-      message: "This video is over 60 seconds.",
+      message: "This video is over 5 minutes.",
       canRetry: false,
     });
     expect(describeFailure("media_new_code").canRetry).toBe(false);

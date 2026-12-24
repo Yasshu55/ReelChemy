@@ -49,6 +49,22 @@ function add(total: LlmUsage, more: LlmUsage): LlmUsage {
   };
 }
 
+/** What several conversations about one plan used together. */
+export const joinRuns = (runs: readonly ModelRun[]): ModelRun =>
+  runs.reduce<ModelRun>(
+    (all, run) => ({
+      calls: [...all.calls, ...run.calls],
+      latencyMs: all.latencyMs + run.latencyMs,
+      usage: add(all.usage, run.usage),
+      schemaValidFirstPass:
+        all.schemaValidFirstPass === null || run.schemaValidFirstPass === null
+          ? (all.schemaValidFirstPass ?? run.schemaValidFirstPass)
+          : all.schemaValidFirstPass && run.schemaValidFirstPass,
+      repairs: all.repairs + run.repairs,
+    }),
+    newRun(),
+  );
+
 export type RunAnswer<T> = { ok: true; reading: T } | { ok: false; code: LlmErrorCode };
 
 /**

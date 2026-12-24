@@ -2,7 +2,7 @@
 type ApiFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 const MESSAGES: Record<string, string> = {
-  media_too_long: "This video is over 60 seconds.",
+  media_too_long: "This video is over 5 minutes.",
   media_no_audio: "This video has no sound.",
   media_no_video: "This file has no picture.",
   media_too_large_picture: "This video is larger than 4K.",

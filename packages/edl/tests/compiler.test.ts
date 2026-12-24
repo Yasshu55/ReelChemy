@@ -273,7 +273,7 @@ describe("contract", () => {
   it("rejects invalid evidence", () => {
     expect(() => compile([], [[0, 2_001]])).toThrow();
     expect(() => compile([word(1_900, 2_001)], [])).toThrow();
-    expect(() => compile([], [], 60_001)).toThrow();
+    expect(() => compile([], [], 300_001)).toThrow();
   });
 
   it("gives the same result for the same input", () => {

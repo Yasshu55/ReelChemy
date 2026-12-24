@@ -59,7 +59,7 @@ beforeAll(async () => {
   [short, long, tooLong] = await Promise.all([
     make("short.mp4", 4),
     make("long.mp4", 31),
-    make("too-long.mp4", 61),
+    make("too-long.mp4", 301),
   ]);
 }, 60_000);
 afterAll(() => rm(clips, { recursive: true, force: true }));
@@ -342,7 +342,7 @@ describe("a finished job", { timeout: 60_000 }, () => {
 
 describe("a failed job", { timeout: 60_000 }, () => {
   it.each([
-    ["a file over 60 s", () => tooLong, "media_too_long"],
+    ["a file over 5 minutes", () => tooLong, "media_too_long"],
     ["a file that is not video", () => Buffer.from("not a video"), "media_unsupported_media"],
   ])("refuses %s before storing or billing", async (_name, file, code) => {
     source = file();

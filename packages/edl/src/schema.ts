@@ -6,12 +6,12 @@ import { mentionsNumber } from "./facts.ts";
  * source clock. Intervals are half-open: [startMs, endMs).
  */
 
-export const MAX_SOURCE_DURATION_MS = 60_000;
+export const MAX_SOURCE_DURATION_MS = 300_000;
 export const MIN_SILENCE_THRESHOLD_MS = 150;
 export const MAX_SILENCE_THRESHOLD_MS = 1_500;
 export const DEFAULT_PADDING_MS = 60;
 export const MAX_WORD_LENGTH = 64;
-/** Bounds the ID lists in one operation. 60 s of speech is about 200 words. */
+/** Bounds the ID lists in one operation. Five minutes of speech are about 1,000 words. */
 export const MAX_WORD_IDS = 2_000;
 
 export const CaptionPresetSchema = z.enum([
@@ -368,9 +368,11 @@ const FocusPointSchema = z.strictObject({
   x: z.number().int().min(0).max(100),
   y: z.number().int().min(0).max(100),
 });
-const MAX_SOUNDS = 12;
-export const MAX_SCENES = 16;
-export const MAX_OPERATIONS = 40;
+// Enough for five minutes.
+const MAX_SOUNDS = 60;
+const SOUNDS_PER_MINUTE = 12;
+export const MAX_SCENES = 80;
+export const MAX_OPERATIONS = 200;
 
 /** The words that a scene uses itself, without those of its facts. */
 export function sceneWordIds(scene: Omit<Scene, "id">): string[] {
@@ -393,7 +395,7 @@ export function sceneFactIds(scene: Omit<Scene, "id">): string[] {
 
 /** The rules that need the words, facts and other scenes. */
 function checkScenes(
-  edl: { words: WordToken[]; sfx: unknown[]; facts?: Fact[] | undefined; scenes?: Scene[] | undefined },
+  edl: { meta: { sourceDurationMs: number }; words: WordToken[]; sfx: unknown[]; facts?: Fact[] | undefined; scenes?: Scene[] | undefined },
   ctx: z.RefinementCtx,
 ): void {
   const { words, facts = [], scenes = [] } = edl;
@@ -441,8 +443,9 @@ function checkScenes(
   });
 
   const sounds = scenes.flatMap(({ reveals }) => reveals.filter(({ sound }) => sound !== null));
-  if (sounds.length > 0 && sounds.length + edl.sfx.length > MAX_SOUNDS) {
-    refuse(["scenes"], `more than ${MAX_SOUNDS} sounds`);
+  const most = SOUNDS_PER_MINUTE * Math.ceil(edl.meta.sourceDurationMs / 60_000);
+  if (sounds.length + edl.sfx.length > most) {
+    refuse([sounds.length > 0 ? "scenes" : "sfx"], `more than ${most} sounds`);
   }
 }
 
@@ -464,9 +467,9 @@ export const EdlV1Schema = z
     overlays: z.array(TitleOverlaySchema).max(8).default([]),
     sfx: z.array(SfxCueSchema).max(MAX_SOUNDS).default([]),
     // Auto Edit. Without defaults, so an older document stays exactly itself.
-    protectedGaps: z.array(KeepSegmentSchema).max(40).optional(),
+    protectedGaps: z.array(KeepSegmentSchema).max(200).optional(),
     speakerFocus: FocusPointSchema.optional(),
-    facts: z.array(FactSchema).max(20).optional(),
+    facts: z.array(FactSchema).max(100).optional(),
     scenes: z.array(SceneSchema).max(MAX_SCENES).optional(),
   })
   .superRefine((edl, ctx) => {

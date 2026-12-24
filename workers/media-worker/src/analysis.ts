@@ -5,7 +5,7 @@ import { runProcess } from "./process.ts";
 import type { WorkerEnv } from "./env.ts";
 
 const DETECTOR = "silencedetect=noise=-32dB:d=0.15";
-const TIMEOUT_MS = 60_000;
+const TIMEOUT_MS = 180_000;
 
 /** Keeps intervals inside the source, in order, and joins any that touch. */
 export function mergeSilences(intervals: Silence[], durationMs: number): Silence[] {

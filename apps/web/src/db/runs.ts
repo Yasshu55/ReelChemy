@@ -10,7 +10,7 @@ export type RunChoice = Pick<EditRun, "mode" | "model" | "pace" | "footage" | "w
 /** The steps in which the server has something to do. */
 const ACTIVE = ["waiting", "pictures", "planning", "clips", "saving", "export"] as const;
 /** Longer than any step may take. After it, another process may go on. */
-const LEASE_MS = 330_000;
+const LEASE_MS = 480_000;
 
 /**
  * Notes what the user asked for. It can be changed until the video has been

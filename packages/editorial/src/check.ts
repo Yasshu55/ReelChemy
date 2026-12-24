@@ -6,8 +6,6 @@ import {
   type EdlV1,
   extractFacts,
   FPS,
-  MAX_OPERATIONS,
-  MAX_SCENES,
   mentionsNumber,
   type PatchErrorCode,
   partsOf,
@@ -26,6 +24,8 @@ import {
   type Group,
   GroupAnswerSchema,
   type GroupKind,
+  MAX_ANSWER_OPERATIONS,
+  MAX_ANSWER_SCENES,
   MAX_FOOTAGE,
   MAX_REASON_LENGTH,
   type Plan,
@@ -35,6 +35,7 @@ import {
   withNeeds,
 } from "./plan.ts";
 import { parseJson } from "./json.ts";
+import type { PartPlace } from "./parts.ts";
 import { imageName, markName, type PlanImage } from "./video.ts";
 
 /*
@@ -53,6 +54,8 @@ export interface PlanContext {
   newClipId?: () => string;
   /** Clips that were asked for already. */
   footage?: readonly Footage[];
+  /** Set if this is only a part of a longer video. */
+  place?: PartPlace;
 }
 
 /** Applies some groups of a plan the way an approval does. */
@@ -438,7 +441,7 @@ export interface PlanReading {
   refused: number[];
 }
 
-const ORDER: Record<GroupKind, number> = { cut: 0, captions: 1, scene: 2 };
+export const ORDER: Record<GroupKind, number> = { cut: 0, captions: 1, scene: 2 };
 
 /**
  * `others` are ideas that stay. The new ones must work together with them.
@@ -494,16 +497,16 @@ export function readPlan(
     );
     const group = { ...given, needs };
     const next = [...groups, group];
-    if (next.flatMap(({ operations }) => operations).length > MAX_OPERATIONS || countScenes(next) > MAX_SCENES) {
-      refuse(position, `all groups together have at most ${MAX_OPERATIONS} operations and ${MAX_SCENES} scenes`);
+    if (next.flatMap(({ operations }) => operations).length > MAX_ANSWER_OPERATIONS || countScenes(next) > MAX_ANSWER_SCENES) {
+      refuse(position, `all groups together have at most ${MAX_ANSWER_OPERATIONS} operations and ${MAX_ANSWER_SCENES} scenes`);
       continue;
     }
     // A doubtful cut may contradict a scene. The user chooses between them.
     const sure = firstChoice(groups);
     const isDoubtful = group.needs.some((id) => !sure.has(id));
     const together = withNeeds(next, isDoubtful ? new Set() : sure, group.id);
-    if (footageOf(next, footage).length + (context.footage?.length ?? 0) > MAX_FOOTAGE) {
-      refuse(position, `a video has at most ${MAX_FOOTAGE} clips from the library`);
+    if (footageOf(next, footage).length + (context.footage?.length ?? 0) > (context.place?.clips ?? MAX_FOOTAGE)) {
+      refuse(position, `there are at most ${context.place?.clips ?? MAX_FOOTAGE} clips from the library`);
       continue;
     }
     const { result } = applyGroups(context, { summary, groups: next, footage }, together);

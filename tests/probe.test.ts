@@ -53,17 +53,17 @@ describe("media checks", { timeout: 60_000 }, () => {
     });
   });
 
-  it.each(["mp4", "mov", "webm"])("accepts 60 s of %s", async (type) => {
-    const file = await makeClip(folder, `sixty.${type}`, { seconds: 60 });
-    expect((await probe(file)).durationMs).toBe(60_000);
+  it.each(["mp4", "mov", "webm"])("accepts 5 minutes of %s", async (type) => {
+    const file = await makeClip(folder, `five-minutes.${type}`, { seconds: 300, fps: 5 });
+    expect((await probe(file)).durationMs).toBe(300_000);
   });
 
   it.each([
-    [61, true],
-    [65, true],
-    [66, false],
+    [301, true],
+    [305, true],
+    [306, false],
   ])("rejects %i s, decoding it: %s", async (seconds, decodes) => {
-    const file = await makeClip(folder, `long-${seconds}.mp4`, { seconds });
+    const file = await makeClip(folder, `long-${seconds}.mp4`, { seconds, fps: 5 });
     const run = vi.fn(runProcess);
     await expect(
       probeMedia(mediaTools, file, { signal: live(), run }),
@@ -73,7 +73,7 @@ describe("media checks", { timeout: 60_000 }, () => {
   });
 
   it("trusts decoded frames over a false or missing duration", async () => {
-    const long = await makeClip(folder, "claims-5.webm", { seconds: 61 });
+    const long = await makeClip(folder, "claims-5.webm", { seconds: 301, fps: 5 });
     await declareWebmDuration(long, 5);
     await expect(probe(long)).rejects.toMatchObject({ code: "too_long" });
 
@@ -92,7 +92,7 @@ describe("media checks", { timeout: 60_000 }, () => {
       makeClip(folder, `sound-${audioSeconds}.webm`, { seconds, audioSeconds });
     const three = await probe(await clip(1, 3));
     expect(Math.abs(three.durationMs - 3_000)).toBeLessThan(25);
-    const hidden = await clip(1, 61);
+    const hidden = await clip(1, 301);
     await declareWebmDuration(hidden, 1);
     await expect(probe(hidden)).rejects.toMatchObject({ code: "too_long" });
   });
@@ -122,7 +122,7 @@ describe("media checks", { timeout: 60_000 }, () => {
       code: "too_large_picture",
     });
     const fast = await makeClip(folder, "fast.mp4", {
-      seconds: 15,
+      seconds: 73,
       fps: 1_000,
       size: "16x16",
     });

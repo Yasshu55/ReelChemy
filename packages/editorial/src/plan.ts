@@ -1,4 +1,4 @@
-import { type EdlOperation, EdlOperationSchema, type EdlPatchResponse, MAX_OPERATIONS, type Scene, type SceneElement } from "@reelchemy/edl";
+import { type EdlOperation, EdlOperationSchema, type EdlPatchResponse, type Scene, type SceneElement } from "@reelchemy/edl";
 import { z } from "zod";
 
 /*
@@ -7,9 +7,15 @@ import { z } from "zod";
  * skipping a group never breaks the others.
  */
 
+/** For one answer, which plans about a minute. A long video has several. */
 export const MAX_GROUPS = 24;
-/** Clips from a library in one video. */
+export const MAX_ANSWER_OPERATIONS = 40;
+export const MAX_ANSWER_SCENES = 16;
+/** Clips from a library that one answer may ask for. */
 export const MAX_FOOTAGE = 6;
+/** And one whole video. The library allows 50 searches an hour. */
+export const MAX_VIDEO_FOOTAGE = 15;
+export const MAX_PLAN_GROUPS = 150;
 export const MAX_REASON_LENGTH = 200;
 
 export const GroupKindSchema = z.enum(["cut", "captions", "scene"]);
@@ -32,7 +38,7 @@ const groupFields = {
   reason: z.string().trim().min(1).max(MAX_REASON_LENGTH),
   /** Not selected in the review until the user says so. */
   uncertain: z.boolean(),
-  operations: z.array(EdlOperationSchema).min(1).max(MAX_OPERATIONS),
+  operations: z.array(EdlOperationSchema).min(1).max(MAX_ANSWER_OPERATIONS),
 };
 
 function checkGroup(group: { kind: GroupKind; operations: EdlOperation[] }, ctx: z.RefinementCtx): void {
@@ -69,8 +75,8 @@ export type Footage = z.infer<typeof FootageSchema>;
 
 export const PlanSchema = z.strictObject({
   summary: SummarySchema,
-  groups: z.array(GroupSchema).min(1).max(MAX_GROUPS),
-  footage: z.array(FootageSchema).max(MAX_FOOTAGE).optional(),
+  groups: z.array(GroupSchema).min(1).max(MAX_PLAN_GROUPS),
+  footage: z.array(FootageSchema).max(MAX_VIDEO_FOOTAGE).optional(),
   /** Ideas of the model that could not be shown and were left out. */
   dropped: z.int().min(0),
 });

@@ -4,7 +4,8 @@ import { openAsBlob } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { WorkerEnv } from "./env.ts";
 
-const ATTEMPT_TIMEOUT_MS = 180_000;
+/** Five minutes of video on a slow line. */
+const ATTEMPT_TIMEOUT_MS = 900_000;
 const RETRY_DELAYS_MS = [500, 2_000];
 
 type UploadErrorCode = "url_not_allowed" | "output_exists" | "url_expired" | "failed" | "aborted";
