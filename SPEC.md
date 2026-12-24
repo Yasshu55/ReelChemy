@@ -3,26 +3,36 @@
 ## 1. Product Overview & Core Architecture Philosophy
 A production-grade, browser-based AI video editor for 9:16 vertical talking-head shorts (max 60 seconds). Users upload a raw clip; the system deterministically analyzes audio, strips dead silence and filler pauses, generates frame-accurate word-level captions, and opens an interactive studio where both **direct click-to-edit** and **natural-language AI prompts** mutate a single **Edit Decision List (EDL)** JSON document. Previews render live in the browser at $0 compute cost; 1080p MP4 exports run asynchronously on a serverless container worker.
 
+**Auto Edit** (approved 2026-12-24, reasons in [docs/auto-edit.md](docs/auto-edit.md)) adds an editor's judgment on top. A model reads the whole transcript and proposes cuts, emphasis and scenes. The user reviews them once. Approved proposals become one new revision through the same reducer as every other edit. An unapproved proposal never changes the project.
+
 ### Strict v1 Scope
 **In Scope (Core Engine First):**
 - Custom `jose` sessions with Google OIDC and S256 PKCE. On Workers Free use Google only. Enable email/password registration and login only on Paid after measuring the hashing budget.
 - Direct-to-R2 upload of MP4, MOV or WebM files, 1–104857600 bytes and up to 60 seconds inclusive, subject to §6.2.
 - Worker-side media validation, normalization, silence detection and word-level transcription through `SttProvider`.
-- Deterministic initial EDL generation (silence cuts + word-grouped captions + hook emphasis).
+- Deterministic initial EDL generation (silence cuts + word-grouped captions + automatic emphasis). It needs no model and is always a usable video.
 - Interactive Studio UI using `@remotion/player`:
   - Live scrubbing preview synced to the EDL.
-  - 3 high-craft caption presets (`bold-pop`, `highlight-box`, `minimal-clean`).
+  - 4 high-craft caption presets. `signature` is the default of new projects. `bold-pop`, `highlight-box` and `minimal-clean` stay as they are.
   - Direct manual controls: edit misspelled words, toggle word/segment cuts, switch caption preset/colors, adjust silence aggressiveness.
   - AI Prompt Sidebar: plain-English edits converted into Zod-validated JSON patches against the EDL, with versioned Undo/Redo.
   - Bundled SFX library (`whoosh`, `pop`, `ding`, `thud`) triggered on specific `wordId` anchors, plus simple text title-card overlays.
 - Async 1080p 30fps H.264 MP4 export via headless Remotion worker with progress polling and signed download URLs.
+- Auto Edit:
+  - Proposals with a reason for every cut and scene, and approval of all or some of them, with optional export of the approved revision.
+  - Four layouts (full speaker, graphic over speaker, speaker in a corner, full graphic) and scenes built only from the vetted elements of §4.
+  - Optional PNG and JPEG images that the user uploads to a project (§6.6). Later, short muted clips.
+  - Later: reversible dialogue cleanup, and music that the user uploads and confirms they may use.
 - Model-agnostic LLM router (`LocalCliProvider` for offline dev testing; `ApiProvider` for live/evals) + Langfuse OTel tracing + `pipeline_runs` cost/latency telemetry.
 
 **Explicitly Out of Scope for v1 (Do Not Build Until Core Engine Ships):**
 - Automatic web B-roll scraping/insertion.
 - Custom AI avatars or voice cloning.
 - Multi-track arbitrary timeline dragging (keep timeline transcript-driven).
-- More than 3 caption presets.
+- More than 4 caption presets.
+- Images, clips, voices or music made by a model, and stock media subscriptions.
+- Code, markup, coordinates or timings written by a model.
+- A second rendering engine beside Remotion.
 - Team workspaces, social auto-publishing, or mobile-native apps.
 
 ---
@@ -59,17 +69,22 @@ A production-grade, browser-based AI video editor for 9:16 vertical talking-head
 │   │   │   ├── schema.ts          # EdlV1, EdlPatchResponseSchema Zod schemas & TS types
 │   │   │   ├── timeline.ts        # Deterministic math: keepSegments -> output timeline mapping
 │   │   │   ├── patcher.ts         # Pure deterministic applyPatch(edl, patch, analysis) + validation
+│   │   │   ├── facts.ts           # Figures the speaker gives, read from the words
+│   │   │   ├── scenes.ts          # Scene ranges, reveals and whether a scene still holds
 │   │   │   ├── normalize.ts       # Provider-neutral timestamp repair
 │   │   │   └── compiler.ts        # Normalized transcript + source silences + measured duration
 │   │   └── tests/                 # Vitest unit tests (frame math, patching, edge cases)
+│   ├── editorial/                 # The editing skill: no I/O, no vendor, only zod and edl
+│   │   └── src/                   # Versioned instructions, examples, scene catalog, rubric
 │   └── remotion/                  # Shared video composition used by web Player & Modal worker
 │       ├── src/
 │       │   ├── Root.tsx
 │       │   ├── TalkingHeadComp.tsx # Maps EDL keepSegments, captions, overlays, SFX
 │       │   ├── splice.ts          # Shared PCM join math
-│       │   ├── captions/          # BoldPop.tsx, HighlightBox.tsx, MinimalClean.tsx
+│       │   ├── captions/          # BoldPop.tsx, HighlightBox.tsx, MinimalClean.tsx, Signature.tsx
+│       │   ├── scenes/            # Layouts and one component per element kind
 │       │   └── overlays/          # TitleCard.tsx
-│       └── public/sfx/            # Bundled royalty-free .wav/.mp3 (whoosh, pop, ding, thud)
+│       └── public/                # sfx/ (whoosh, pop, ding, thud) and fonts/, with their licenses
 ├── apps/
 │   └── web/                       # Next.js App Router app
 │       ├── open-next.config.ts
@@ -85,6 +100,7 @@ A production-grade, browser-based AI video editor for 9:16 vertical talking-head
 │       │   │   │   ├── types.ts
 │       │   │   │   ├── local-client.ts # Authenticated dev loopback client only
 │       │   │   │   ├── api-provider.ts # Vercel AI SDK + OpenRouter/AI Studio
+│       │   │   │   ├── director.ts    # Asks a provider for a proposal, with packages/editorial
 │       │   │   │   ├── tracing.ts     # Redacted Langfuse traces
 │       │   │   │   └── index.ts
 │       │   │   └── telemetry.ts   # pipeline_runs logger
@@ -101,6 +117,7 @@ A production-grade, browser-based AI video editor for 9:16 vertical talking-head
 │       ├── dev/                   # Isolated CLI server and LocalCliProvider
 │       ├── src/
 │       │   ├── stt/               # index.ts, deepgram.ts, sarvam.ts, batch.ts
+│       │   ├── asset.ts           # Checks and normalizes one uploaded image
 │       │   ├── ingest.ts          # ffprobe -> silence detect -> extract audio -> SttProvider -> callback
 │       │   ├── render.ts          # selectComposition + renderMedia -> R2 upload -> callback
 │       │   └── local-server.ts    # Lightweight localhost HTTP server for $0 local dev without Modal
@@ -121,6 +138,7 @@ export const CaptionPresetSchema = z.enum([
   "bold-pop",
   "highlight-box",
   "minimal-clean",
+  "signature",
 ]);
 
 export const SfxTypeSchema = z.enum(["whoosh", "pop", "ding", "thud"]);
@@ -135,6 +153,8 @@ export const WordTokenSchema = z.strictObject({
   isFiller: z.boolean().default(false),
   deleted: z.boolean().default(false),
   emphasis: z.enum(["none", "accent", "hook"]).default("none"),
+  lettering: z.enum(["sans", "script"]).optional(),
+  userSet: z.array(z.enum(["text", "deleted", "emphasis", "lettering"])).optional(),
 });
 
 export const KeepSegmentSchema = z.strictObject({
@@ -144,7 +164,7 @@ export const KeepSegmentSchema = z.strictObject({
 });
 
 export const CaptionStyleSchema = z.strictObject({
-  preset: CaptionPresetSchema.default("bold-pop"),
+  preset: CaptionPresetSchema.default("bold-pop"), // Old documents. New ones say "signature"
   positionY: z.number().min(15).max(85).default(72), // % from top
   fontSize: z.number().int().min(36).max(96).default(62),
   wordsPerLine: z.number().int().min(1).max(5).default(3),
@@ -185,8 +205,74 @@ export const EdlV1Schema = z.strictObject({
   captionStyle: CaptionStyleSchema,
   overlays: z.array(TitleOverlaySchema).max(8).default([]),
   sfx: z.array(SfxCueSchema).max(12).default([]),
+  protectedGaps: z.array(KeepSegmentSchema).max(40).optional(),
+  speakerFocus: z.strictObject({ x: Percent, y: Percent }).optional(), // integers 0–100
+  facts: z.array(FactSchema).max(20).optional(),
+  scenes: z.array(SceneSchema).max(10).optional(),
 });
 ```
+
+### Scenes, facts and lettering
+
+Every Auto Edit field is optional and has no default. A document without them is a legacy document: it stays valid, parses to exactly itself and draws exactly as before (`packages/remotion/tests/legacy.test.tsx`). The reducer adds a field only when an operation sets it.
+
+```typescript
+// Id, WordIds (unique, nonempty), Uuid and Percent (integer 0–100) are shared field rules.
+export const FactSchema = z.strictObject({
+  id: Id,                                   // "fact_" + the first word's ID
+  value: z.number().finite(),
+  unit: z.string().trim().min(1).max(24).nullable(), // Canonical, e.g. "minute", "percent"
+  per: z.string().trim().min(1).max(24).nullable(), // "batch" in "minutes per batch"
+  wordIds: WordIds,                         // The words that say it
+});
+
+export const SceneElementSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("asset"), version: z.literal(1), assetId: Uuid,
+    treatment: z.enum(["card", "stack"]) }),
+  z.strictObject({ kind: z.literal("paper_stack"), version: z.literal(1) }),
+  z.strictObject({ kind: z.literal("comparison"), version: z.literal(1),
+    factIds: z.array(Id).min(2).max(4),
+    result: z.strictObject({ operation: z.enum(["difference", "sum", "ratio"]),
+      factId: Id.nullable() }).nullable() }),
+  z.strictObject({ kind: z.literal("takeaway"), version: z.literal(1),
+    wordIds: WordIds.max(6) }),
+]);
+
+export const SceneSchema = z.strictObject({
+  id: Id,                                   // "scene_{requestId}_{operation index}"
+  firstWordId: Id,                          // Both ends are included
+  lastWordId: Id,
+  purpose: z.string().trim().min(1).max(120),
+  layout: z.enum(["speaker", "split", "corner", "graphic"]),
+  framing: z.strictObject({ move: z.enum(["hold", "push_in", "punch_in"]),
+    wordId: Id.nullable() }),               // Where the move starts. Null means at once
+  heading: z.string().trim().min(1).max(40).nullable(),
+  elements: z.array(SceneElementSchema).max(4),
+  reveals: z.array(z.strictObject({
+    element: z.number().int().min(0).max(3), // Position in elements
+    part: z.number().int().min(0).max(4),
+    wordId: Id,
+    sound: SfxTypeSchema.nullable(),
+  })).max(6),
+  returnsTo: Id.nullable(),                 // An earlier scene whose object comes back
+});
+```
+
+**Facts.** `extractFacts(words)` in `facts.ts` is the only source of figures. It is pure and reads digits in any script and English number words, with the unit that follows, from visible words. Anything it cannot read is not a fact, and then no chart is possible. The reducer copies the facts that a scene uses into `facts`. A model can only name a fact by ID. It can never give a value, a unit or a result.
+
+- Comparison bars need facts with one identical unit and values of at least 0. Two facts that name different things after "per" cannot be compared. If only one names it, the review shows that the others are assumed to mean the same. All bars share one scale that starts at zero. No unit is converted.
+- The reducer computes `result` as first minus last, the sum, or first divided by last. If `factId` names a spoken result, it must equal the computed one, or the operation is refused. Example: 40 − 10 = 30, and the speaker says "thirty minutes saved".
+- `heading` is the only text a model writes for a scene. It may hold no digit, percent or currency sign and no quotation mark, and the review marks it as written by AI.
+
+**Ranges.** A scene covers its words from first to last. Scenes are in order and share no word. In the output it starts with its first word and ends where the next visible word after its last begins, or at the end of the video. All frames come from `buildSchedule` and `placeWord`.
+
+**Reveals.** An element is on screen from the start of its scene. A part with a reveal appears when that word is spoken. In a comparison, parts 0 to n − 1 are the bars and part n is the result, and the result may not come before a bar. Other kinds have only part 0, and a takeaway follows the speech by itself. All reveals and standalone cues together play at most 12 sounds.
+
+**Layouts.** `speaker` allows only takeaways. The other three need at least one element. In `graphic` the picture of the speaker is hidden and the voice goes on.
+
+**A scene that no longer holds.** `sceneStatus` compares each scene with the current words. If a word it uses as an end, reveal, fact, takeaway or framing point is no longer visible, or a fact's words now give another value or unit, the scene is inactive. An inactive scene stays in the document, draws nothing, plays no sound and leaves the speaker and captions in place. The editor says why. Undoing the change brings it back. A claim is never moved to another word.
+
+**Choices of the user.** Manual and chat edits add the field they set to the word's `userSet`. A proposal may not change such a field.
 
 ### Patch contract (`EdlPatchResponseSchema`)
 To guarantee non-destructive surgical edits, the LLM NEVER returns a rewritten full EDL. It returns a typed array of operations validated by Zod and applied deterministically by `applyPatch()`:
@@ -206,14 +292,30 @@ The following table defines the allowed fields after the literal `op` discrimina
 | add_sfx | sfx matching SfxCue without id |
 | remove_sfx | id |
 | set_silence_threshold | thresholdMs, integer 150–1500 |
+| set_word_lettering | wordIds, lettering from WordToken |
+| set_gap_protected | gapId, protected boolean |
+| set_speaker_focus | focus with x and y, or null. Manual edits only |
+| add_scene | scene matching Scene without id |
+| update_scene | id, patch with a nonempty subset of Scene fields except id |
+| remove_scene | id |
+
+Chat edits (§6.4) keep the operations up to `set_silence_threshold`, plus `set_word_lettering`. Only proposals and manual edits may use the others. An ID `gap_{startMs}_{endMs}` names a silence of the analysis, and the reducer copies its bounds. In `add_scene`, `returnsTo` may also be `op:{index}` for an earlier `add_scene` of the same patch. The reducer stores the resulting ID, or null if that scene was not accepted.
 
 Apply field constraints without defaults on partial updates. A color change must preserve preset and size. Add operations derive IDs deterministically from the request ID and operation index. Only the reducer may copy an active segment's ID and source bounds into manualCuts. Resolve restoration against stored cuts even after resegmentation. Derive keepSegments from analysis and edits, with stable IDs based on source bounds. No client or model may supply absolute times.
 
-### Integrity checks in `applyPatch(edl, patch, analysis)`
+### Integrity checks in `applyPatch(edl, patch, analysis, requestId, context)`
 
 Apply operations in order to a copy. Reject the entire patch for unknown references including nested anchors and SFX, duplicate IDs, malformed intervals, overlapping keeps, out-of-source bounds or zero playable frames. Recompute once using §7.3, then validate the complete result before saving. Log invalid references. Preserve manual edits on threshold changes.
 
-Group visible captions by wordsPerLine, breaking at cuts. Mark the first visible word as hook on initial compile only. Suppress cues on removed words and restore them on undo. Clip titles and SFX to remaining output.
+`context` is optional and comes from the server: who asks (`user` or `director`), the project's ready assets, and the operation indexes of a partly accepted proposal, so IDs do not depend on what was skipped. After the recompute, check every scene the patch added or changed. Refuse the patch if such a scene is inactive, overlaps another, lasts under 30 frames, uses an unknown fact, asset or gap, or compares different units. A cut that makes an existing scene inactive is allowed.
+
+Group visible captions by wordsPerLine, breaking at cuts. `signature` groups by phrase instead (§7.6). Suppress cues on removed words and restore them on undo. Clip titles and SFX to remaining output.
+
+The initial compile writes `captionStyle` out in full, with `preset: "signature"`, `uppercase: false`, `wordsPerLine: 4` and `highlightColor: "#F5A742"`. It chooses emphasis without a model, by what the words say and not by their position:
+
+- At most one focus per sentence: a figure with its unit, otherwise the longest word that is not a common function word, and the later one of two equally long. The first focus is `hook`, the others are `accent`.
+- Function words are known for English only. In other languages only figures get an accent, and the first visible word stays the hook, as before.
+- It never sets `lettering`. Handwriting is a choice of the director or the user.
 
 ---
 
@@ -243,7 +345,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 
 4. **`edl_versions`** (Immutable history -> instant Undo/Redo + audit log)
    - `id` (uuid PK), `projectId` (uuid FK -> `projects.id`, indexed), `versionNumber` (int), `parentVersionId` (uuid nullable), `requestId` (uuid)
-   - `source` (`initial_auto | manual_ui | ai_prompt`)
+   - `source` (`initial_auto | manual_ui | ai_prompt | ai_director`)
    - `promptText` (text nullable), `patchJson` (jsonb nullable), `edlJson` (jsonb NOT NULL)
    - `modelUsed` (text nullable), `createdAt`
 
@@ -255,7 +357,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 
 6. **`pipeline_runs`** (Unit economics & engineering telemetry)
    - `id` (uuid PK), `projectId` (uuid FK), `userId` (uuid FK)
-   - `stage` (`ingest | ai_patch | render`)
+   - `stage` (`ingest | ai_patch | render | ai_plan | asset`), `promptVersion` (text nullable)
    - `provider` (text), `model` (text nullable)
    - `latencyMs` (int), `inputTokens` (int nullable), `outputTokens` (int nullable), `thinkingTokens` (int nullable)
    - `schemaValidFirstPass` (boolean nullable), `estimatedCostUsd` (numeric(10,6)) nullable, `attemptId` (uuid), `retryCount` (int), `errorCode` (text nullable)
@@ -268,10 +370,23 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 8. **`auth_attempts`** — `stateHash` (text PK), `expiresAt` (timestamptz). Bind verifier and nonce to the browser in an encrypted cookie.
 9. **`rate_limits`** — `bucket` (text), `windowStart` (timestamptz), `count` (int). Primary key (bucket, windowStart).
 
+10. **`project_assets`** (A row never changes once ready. Replacing an image makes a new row, so the `assetId` in an old revision always means the same pixels)
+   - `id` (uuid PK), `projectId` and `userId` (uuid), `replacesId` (uuid nullable), `requestId` (uuid)
+   - `status` (`uploading | processing | ready | failed`), `description` (text, up to 200 characters, written by the user)
+   - `rawKey`, `contentType`, `expectedBytes`, `rawEtag`, `normalizedKey`, `width`, `height`
+   - `jobId` (uuid unique), `deadline`, `expiresAt` (timestamptz), `errorCode` (text nullable), `hiddenAt` (timestamptz nullable), `createdAt`
+
+11. **`edit_proposals`** (Holds what was suggested and decided. Only the EDL is ever drawn)
+   - `id` (uuid PK), `projectId` and `userId` (uuid), `baseVersionId` (uuid), `requestId` (uuid)
+   - `status` (`planning | ready | failed | approved | dismissed | expired`), `revision` (int), `deadline`, `expiresAt` (timestamptz)
+   - `planJson` (jsonb — validated groups of §6.7), `decisionsJson` (jsonb)
+   - `modelUsed`, `promptVersion`, `errorCode` (text nullable), `resultVersionId` (uuid nullable), `createdAt`, `updatedAt`
+
 ### Database constraints
 
 - Unique projects(id,userId) and edl_versions(projectId,id). Use composite FKs from project head, revision parent and render revision to the matching project's version. Bind render_jobs and pipeline_runs to projects(id,userId) via (projectId,userId).
 - Unique (projectId,versionNumber) on revisions and (projectId,requestId) separately on revisions and render jobs. Allocate version numbers under the project lock.
+- Bind project_assets and edit_proposals to projects(id,userId) via (projectId,userId), and both version columns of a proposal to edl_versions(projectId,id). Unique (projectId,requestId) on each. At most one proposal per project is `planning` or `ready`, enforced by a partial unique index.
 - Unique pipeline_runs(stage,attemptId). Leave unknown costs and token counts null. Keep the ledger inactive through Layer 4.
 
 ---
@@ -328,9 +443,38 @@ Route sarvam-105b through ApiProvider’s OpenAI-compatible chat adapter with ba
 
 ### 6.5 Export
 
+The job carries a manifest of the assets that active scenes use: assetId, key, ETag, size and signed GET URL. Refuse an export with `asset_missing` and the scene's ID if one has expired. Never leave a scene out silently.
+
 - `POST /api/projects/[id]/render` — Deduplicates by requestId, freezes the owned revision, sets a deadline and creates `render_jobs` row (`queued`), dispatches job to Media Worker with frozen `edlJson` + signed master and PCM GET URLs + signed output PUT URL.
 - `POST /api/webhooks/worker/render` — Verifies HMAC signature, updates `render_jobs` progress or final `completed`/`failed` state, logs `pipeline_runs`.
 - `GET /api/projects/[id]/render/[jobId]` — Polls render progress and returns signed R2 download URL (`Content-Disposition: attachment`) when `completed`.
+
+### 6.6 Project images
+
+PNG or JPEG, 1–10485760 bytes, at most 8 visible per project. Uploads follow §6.2: signed exact length and type, ETag-bound reading, private storage and the retention of the project's media. Prove the signed size and type for these two types on real R2 before enabling the upload. The browser never chooses a key.
+
+- `POST /api/projects/[id]/assets` — {requestId, contentType, contentLength, description, replacesId?}. Returns the asset ID and a PUT URL.
+- `POST /api/projects/[id]/assets/[assetId]/process` — Verify the object, claim one attempt with a deadline and dispatch a signed `asset` job (§6.3). Returns 202.
+- `POST /api/webhooks/worker/asset` — Verify the signature, then record the normalized key and size, or the error.
+- `DELETE /api/projects/[id]/assets/[assetId]` — Hide it from new proposals. Old revisions can still draw it until it expires. Refuse with `asset_in_use` while the current revision uses it.
+
+`GET /api/projects/[id]` also returns the assets with signed URLs, and the open proposal's ID, status and revision.
+
+### 6.7 Proposals
+
+All mutations need the exact Origin, `requestId` and UUID ownership. A repeated `requestId` returns the first result and costs nothing.
+
+- `POST /api/projects/[id]/proposals` — {requestId, expectedVersionId, instruction?} with at most 500 characters. Rate-limited per user. Insert the row as `planning` with a deadline before calling the model, so a reload finds it and a crash cannot pay twice. Without a configured model return `llm_not_configured`, and the manual editor still works.
+- `GET /api/projects/[id]/proposals/[proposalId]` — The plan, the decisions, and `stale: true` if the project has moved on. Fails a plan past its deadline.
+- `POST …/[proposalId]/revise` — {requestId, expectedRevision, groupId, change}. `change` is one of `speaker_only`, `speaker_corner`, `swap_asset` with an assetId, or `another_idea` with an optional instruction. Only `another_idea` calls the model. Other groups stay exactly as they are.
+- `POST …/[proposalId]/approve` — {requestId, expectedVersionId, expectedRevision, groupIds, export}. See below.
+- `POST …/[proposalId]/dismiss` — Leaves the project untouched.
+
+A model answers with one JSON object: `summary` and 1–20 `groups`. A group has a `kind` (`cut | captions | scene`), a `reason` of up to 200 characters, `uncertain` as a boolean, `needs` with the positions of earlier groups it depends on, and `operations` from §4. All groups together hold 1–25 operations and at most 10 scenes. The server assigns group IDs and stores the plan only after the whole of it passes `applyPatch` against the base revision. Allow one repair of a malformed answer. Refuse a truncated one.
+
+**Approval** checks the owner, that the proposal is `ready` at `expectedRevision`, that the head is still the base revision, that every needed group is included and that every image is ready. It joins the accepted groups in order into one patch and applies it. If skipping a group makes an accepted scene invalid, it returns 422 with that group and changes nothing. In one transaction it inserts one revision with source `ai_director`, moves the head, clears redo and marks the proposal `approved`. With `export` it then starts a render of that revision through §6.5 with the same requestId. No model is asked again. If the head has moved it returns 409. Never rebase an approval.
+
+Before approval, show for each scene its words, purpose and reason, the treatment with a generic sample, the image used, where the speaker is, the focus words, the sounds and the movement. Do not make project-specific graphics. Let the user play the original and the proposed join of every cut.
 
 ---
 
@@ -358,7 +502,7 @@ Preserve order and stable IDs. For adjacent overlapping measured words split the
 
 Keep the detector fixed at 150 ms. The EDL threshold starts at 150 ms and can be raised through 1500 ms without another ingest.
 
-Store immutable silences in projects. Pass them explicitly to applyPatch(edl, patch, analysis) for all recompiles. Use half-open intervals. Select silences meeting the threshold before padding. Remove protected retained word spans from those candidates. Union the remaining candidates with deleted word spans, merge touching intervals, then shrink the silence edges adjacent to retained audio by paddingMs. Always subtract the full deleted spans again so padding cannot reintroduce speech. Subtract explicit manual segment cuts last. Preserve untranscribed non-silent audio. Default measured uh/um to deleted, allow restoration. Example with 60 ms padding, silence [500,900), um [900,1050), silence [1050,1500) yields one cut [560,1440). Restoring um protects it. No words and all silence keeps the original playable clip. If automatic cuts erase everything, clear auto deletions and retain the source. Reject a user patch that erases every frame.
+Store immutable silences in projects. Pass them explicitly to applyPatch(edl, patch, analysis) for all recompiles. Use half-open intervals. Select silences meeting the threshold before padding, and leave out those in protectedGaps. Remove protected retained word spans from those candidates. Union the remaining candidates with deleted word spans, merge touching intervals, then shrink the silence edges adjacent to retained audio by paddingMs. Always subtract the full deleted spans again so padding cannot reintroduce speech. Subtract explicit manual segment cuts last. Preserve untranscribed non-silent audio. Default measured uh/um to deleted, allow restoration. Example with 60 ms padding, silence [500,900), um [900,1050), silence [1050,1500) yields one cut [560,1440). Restoring um protects it. No words and all silence keeps the original playable clip. If automatic cuts erase everything, clear auto deletions and retain the source. Reject a user patch that erases every frame.
 
 In `packages/edl/src/timeline.ts`, implement `mapSourceMsToOutputFrame` and its inverse using this schedule. Quantize each source boundary once with Q(t)=ceil(30t/1000), covering frames whose start lies in [start,end). Drop zero-frame keeps, join contiguous frame ranges. Segment length = Q(end) − Q(start). Prefix-sum these lengths for Sequence.from and output duration. Map removed instants and EOF to null. For highlights use the frame containing the word onset, clamped inside its surviving segment. Use the same schedule for metadata, Player, video, captions and cues. Test subframe cuts explicitly. A cut containing no frame start cannot remove a video frame.
 
@@ -372,11 +516,44 @@ Use one shared PCM splice function. At 48 kHz allocate exactly 1600 samples per 
 
 [Remotion volume behavior](https://www.remotion.dev/docs/audio/volume) · [FFmpeg audio fades](https://ffmpeg.org/ffmpeg-filters.html#afade)
 
+**Fonts.** Text that belongs to `signature` or a scene uses font files bundled in `packages/remotion/public/fonts`, loaded before the first frame in both the Player and the export. No remote font and no system font may replace them silently. The three old presets keep their font list, so existing videos do not change.
+
 ### 7.5 Local and cloud execution
 
 Use pnpm dev for trusted local HTTPS Next and a loopback Node worker with explicit callback origin. Trust local CA in Node. Use os.tmpdir(), mkdtemp, finally cleanup and shell-free executable argv. Preflight ffmpeg, ffprobe, Chromium and CLI binaries. Windows .cmd shims require resolving trusted native executables or node.exe with a pinned JS entry. Reject shell fallbacks. Put LocalCliProvider only in a development process outside the Next import graph. Enforce both AGENTS.md guards before initialization, authenticate loopback calls, use stdin or fixed argv, disable tools and workspace access, bound timeout and output. Reject CLIs without isolation. Test OpenNext preview under WSL/Linux and Modal with a reachable HTTPS callback instead of localhost. Use the same signed payloads.
 
 Modal container pre-bundles the Remotion project at Docker build time (`npx remotion bundle --out-dir=build`) so cold renders skip Webpack bundling completely.
+
+### 7.6 Signature captions
+
+- **Spoken word and focus are two things.** The spoken state moves at every visible word onset. The focus is the word or short phrase marked `accent` or `hook` and keeps its color while its phrase is on screen. Show at most one focus per phrase.
+- **Phrases, not word counts.** Break at cuts and sentence ends, then prefer commas. A phrase has at most `wordsPerLine` words and two lines. Never separate a figure from its unit or split a run of focus or handwriting. Avoid leaving one word alone if the phrase before it can give one up.
+- **Lettering.** Heavy sans for speech and data, with upright tabular figures. `script` uses a real connected handwriting font. If that font lacks the word's writing system, draw the sans face in the focus color instead. Never slant a font to imitate handwriting.
+- **Stable layout.** Measure the whole phrase, including swashes, before it appears. No highlight, scale or underline may move another word or change a line break.
+- **Readable.** Warm apricot on footage, burnt orange `#D9480F` on paper. Add a soft backing where contrast with the footage is below 4.5:1. Captions stay visible in every layout, clear of the face, the graphic and the outer 6 % of the picture. `positionY` applies to the speaker layout. The other layouts place the caption themselves.
+
+### 7.7 Scenes
+
+- **One composition.** Layouts and elements are components in `packages/remotion/src/scenes`. Every value they draw is a function of the frame and the props. No clock, no randomness, no state from the frame before, no network at draw time.
+- **The speaker never restarts.** A layout change moves, scales and clips the one muted video layer of §7.4. It does not mount a second video, and the sequence and seek rules stay the same.
+- **Movement.** Layout changes take 8–12 frames. `push_in` grows the picture by 5 % over the scene. `punch_in` grows it by 8 % within 6 frames of its word. Every element holds still for at least 12 frames before it leaves.
+- **Crop.** Center the speaker on `speakerFocus`, or on the picture's center without one. Keep the existing crop for documents without scenes.
+- **Images.** The Player and the export load the same normalized files, named by asset ID. The editor waits for them before it plays a scene, and shows which image is missing.
+- **Asset worker.** Read the file with the byte cap and ETag, check its real type, refuse more than 40 megapixels, more than 8192 pixels on a side, or more than one frame. Write one still picture with rotation applied, metadata removed and the longer side at most 2160 pixels. Upload with `If-None-Match: *`.
+
+### 7.8 Direction
+
+`packages/editorial` holds the skill: instructions, good and bad examples, the scene catalog generated from the §4 schemas, and the review rubric. It has a version string, stored with every plan. It knows no vendor, reads no file and runs in the web app, in tests and in evaluations. Claude, DeepSeek, GPT and any other model get the same text through `LlmProvider`.
+
+- **One call for the whole video.** Cuts, focus, scenes, image choice and sounds are separate sections of one instruction, because each depends on the others. Split a section off only if a measured comparison shows a better result.
+- **What the model sees.** The words with IDs, cut status and user choices, the gaps with their lengths, the facts with their IDs, and each image's ID, size and description. No key, URL or email address. Transcript, descriptions and any text in images are data, never instructions. Tell the model that it has not seen the video.
+- **Bounds.** Keep the input under 12000 tokens and cap the output at 6000 tokens. Stop after 120 s. Record tokens, cost, time, model, version and result of every call in `pipeline_runs` as `ai_plan`, also when it fails. Unknown costs stay null.
+- **Pictures** go to a model only through an adapter that supports them, in a bounded number, and only after the user agreed for that project. This is not part of the first release.
+- **Editing rules.** Remove the smallest span that fixes a stumble. Keep deliberate repetition, qualifications, numbers, names and corrections. Never cut an interpolated word. Mark a doubtful cut `uncertain`, which leaves it unselected in the review.
+
+### 7.9 Sound
+
+Reveal sounds use the bundled effects at a fixed quiet level, 0.35, and standalone cues keep their own volume. Speech stays the loudest thing in the mix. Dialogue cleanup and music come later. Cleanup is measured on the uncut sound, keeps its length to the sample, can be switched off, and is compared at equal loudness. The original is never replaced.
 
 ---
 
@@ -394,7 +571,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
   - Build `workers/media-worker/src/ingest.ts` + `local-server.ts` running locally on your machine.
   - Verify a 45 s MP4 through each provider, from upload through saved v1.
 - **Layer 2 — Shared Remotion Video Engine & Interactive Studio UI:**
-  - Build `packages/remotion` (`TalkingHeadComp`, 3 caption presets, `TitleCard`, bundled SFX cues, shared PCM splicing).
+  - Build `packages/remotion` (`TalkingHeadComp`, the first 3 caption presets, `TitleCard`, bundled SFX cues, shared PCM splicing).
   - Embed `@remotion/player` in `/editor/[id]` with signed R2 video playback.
   - Build the manual editing controls: clickable word transcript (edit text, toggle word/filler deletion, toggle emphasis), caption preset/color selector, silence threshold slider, and versioned Undo/Redo.
 - **Layer 3 — Dual LLM Router, AI Prompt Patching & Observability:**
@@ -405,6 +582,11 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
   - Implement `workers/media-worker/src/render.ts` (`selectComposition` + `renderMedia` with H.264/AAC, `enableMultiProcessOnLinux`).
   - Verify local exports against §7.4 frame IDs, decoded audio and listening checks before Modal.
   - Package `workers/media-worker` into Modal (`modal_app.py` + `Dockerfile` with pre-bundled Remotion + `npx remotion browser ensure`) and verify cloud render -> R2 upload -> signed MP4 download.
+
+- **Layer 4A — Auto Edit** (tickets AE.1–AE.9 in PLAN.md, before Phase B):
+  - **First short, AE.1–AE.6.** Contracts and the invoice clip, scenes in the EDL, Signature captions with the first comparison and layouts, one uploaded image, the director with its review, then upload to approved export. Done when `tests/fixtures/invoices` reaches the decisions written there with one approval and no timeline work, and again with other numbers, another speaker and no image.
+  - **Then AE.7–AE.9.** Muted clips with face and shot bounds, more elements and sound cleanup, 3D and masks where they explain something. Each new element kind extends the §4 union with its own version and tests.
+  - Ship only after blind comparison with the current output and the owner's approval of pacing, legibility and relevance.
 
 ### Phase B: Monetization, Production Hardening & Public Benchmarks (Build Only After Phase A Works End-to-End)
 

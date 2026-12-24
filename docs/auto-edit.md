@@ -1,6 +1,6 @@
 # ReelChemy Auto Edit
 
-**Proposal for review · 24 December 2026**
+**Approved on 24 December 2026.** [SPEC.md](../SPEC.md) now holds the contracts. Where this document and SPEC.md differ, SPEC.md wins. Section 5 is the proposal as it was reviewed.
 
 Upload a talking-head clip and optional assets. Get a suggested cut and a scene-by-scene pitch. Approve the ideas once, then ReelChemy builds the graphics, mixes the sound and assembles the edit. Review it in Studio or choose **Approve & export** to get the finished MP4 automatically.
 
@@ -30,7 +30,7 @@ The local Simcraft examples informed four choices. Its `rough-cut` reviews alter
 
 ### Why today’s output looks sparse
 
-[SPEC §1](../SPEC.md) limits v1 to three presets, simple titles and sound cues, and excludes automatic web B-roll. Section 4 explicitly assigns the opening hook. [The compiler](../packages/edl/src/compiler.ts) marks the first surviving word and leaves every other word unaccented. [CaptionLayer](../packages/remotion/src/captions/CaptionLayer.tsx) already follows the spoken word. Bold Pop and Highlight Box show movement, while Minimal Clean brightens spoken words and reserves color for emphasis. A timing defect on the reported clip is still possible. Check it separately from the missing editorial accents.
+[SPEC §1](../SPEC.md) limits v1 to three presets, simple titles and sound cues, and excludes automatic web B-roll. Section 4 explicitly assigns the opening hook. [The compiler](../packages/edl/src/compiler.ts) marks the first surviving word and leaves every other word unaccented. [CaptionLayer](../packages/remotion/src/captions/CaptionLayer.tsx) already follows the spoken word. Bold Pop and Highlight Box show movement, while Minimal Clean brightens spoken words and reserves color for emphasis. Ticket AE.1 checked the timing separately. In playback and in an export every spoken word lights up on its frame, in all three presets. What is missing is a choice of words that matter ([frames](caption-baseline.jpg)).
 
 [The prompt service](../apps/web/src/lib/llm/patch.ts) acts on a user request. It has no automatic directing pass. [The composition](../packages/remotion/src/TalkingHeadComp.tsx) fills the canvas with a centered crop. No current operation describes a scene, changes framing, places a second asset or animates a claim. A more elaborate chat prompt alone cannot add those capabilities.
 

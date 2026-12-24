@@ -21,6 +21,7 @@ import {
   compileInitialEdl,
   type EdlOperation,
 } from "../../packages/edl/src/index.ts";
+import { ingestInvoices, words as invoiceWords } from "./invoices.ts";
 import { makeNumberedMedia, readFrameNumber } from "./numbered.ts";
 
 const SECONDS = 12;
@@ -44,7 +45,16 @@ export const words = Array.from({ length: SECONDS * 2 }, (_, i) => i * 500)
     timing: "measured" as const,
   }));
 
-let media: ReturnType<typeof makeNumberedMedia> | undefined;
+let numbered: ReturnType<typeof makeNumberedMedia> | undefined;
+
+async function numberedClip() {
+  numbered ??= makeNumberedMedia(SECONDS);
+  const { durationMs, master, audio } = await numbered;
+  return { title: "Numbered clip", master, audio, words, analysis: { sourceDurationMs: durationMs, silences } };
+}
+async function invoiceClip() {
+  return { title: "Invoice clip", words: invoiceWords, ...(await ingestInvoices()) };
+}
 
 export async function seedProject(
   { env, db }: { env: WebEnv; db: Db },
@@ -53,10 +63,13 @@ export async function seedProject(
     expiresInMs = RETENTION_MS,
     /** A word whose time the speech provider did not give. */
     estimatedWordId = "",
+    /** The invoice clip has a speaker and real speech, but no frame numbers. */
+    clip = "numbered" as "numbered" | "invoices",
   } = {},
 ) {
-  media ??= makeNumberedMedia(SECONDS);
-  const { durationMs, master, audio } = await media;
+  const source = await (clip === "invoices" ? invoiceClip() : numberedClip());
+  const { title, master, audio, analysis } = source;
+  const { sourceDurationMs: durationMs } = analysis;
   const [userId, id, jobId, versionId] = [1, 2, 3, 4].map(() => randomUUID()) as [
     string, string, string, string,
   ];
@@ -68,8 +81,7 @@ export async function seedProject(
     const url = await presign(env, { method: "PUT", key, expiresInSeconds: 60 });
     await fetch(url, { method: "PUT", headers: { "content-type": type }, body });
   }
-  const analysis = { sourceDurationMs: durationMs, silences };
-  const spoken = words.map((word) =>
+  const spoken = source.words.map((word) =>
     word.id === estimatedWordId ? { ...word, timing: "interpolated" as const } : word,
   );
   let edl = compileInitialEdl(spoken, analysis);
@@ -82,7 +94,7 @@ export async function seedProject(
   await db.insert(projects).values({
     id,
     userId,
-    title: "Numbered clip",
+    title,
     status: "ready",
     rawVideoKey: `raw/${userId}/${id}.mp4`,
     expectedBytes: 1,
@@ -90,7 +102,7 @@ export async function seedProject(
     ...keys,
     mediaExpiresAt: new Date(Date.now() + expiresInMs),
     ingestJobId: jobId,
-    silencesJson: silences,
+    silencesJson: analysis.silences,
   });
   await db.insert(edlVersions).values({
     id: versionId,

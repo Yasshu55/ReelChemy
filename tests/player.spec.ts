@@ -1,7 +1,8 @@
 /// <reference lib="dom" />
 // Plays a numbered clip in the real editor. Runs offline and for free.
 import { expect, type Page, test } from "@playwright/test";
-import { buildSchedule, type EdlV1 } from "../packages/edl/src/index.ts";
+import { buildSchedule, type CaptionPreset, type EdlV1 } from "../packages/edl/src/index.ts";
+import { getCaptionPages } from "../packages/remotion/src/captions/pages.ts";
 import {
   db,
   env,
@@ -127,6 +128,81 @@ test("shows the exact frame after every seek around a cut", async ({ page }) => 
   await expectPicture(page, edl, 31);
   expect(problems).toEqual([]);
 });
+
+/**
+ * Every caption state in the order it appears while playing: the words on
+ * screen, with the lit ones in brackets. A word is lit by its color, its box
+ * or, in minimal-clean, by being fully opaque.
+ */
+function recordCaptions(page: Page, preset: CaptionPreset, highlight: string, stopAt: number) {
+  return page.evaluate(
+    async ({ preset, highlight, stopAt }) => {
+      const probe = document.createElement("i");
+      probe.style.color = highlight;
+      document.body.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      const slider = document.querySelector<HTMLInputElement>('input[type="range"]')!;
+      const seen: { frame: number; caption: string }[] = [];
+      const deadline = performance.now() + 40_000;
+      while (slider.valueAsNumber < stopAt && performance.now() < deadline) {
+        await new Promise(requestAnimationFrame);
+        const drawn = [...document.querySelectorAll('.__remotion-player [dir="auto"] > span > span')];
+        const caption = drawn
+          .map((word) => {
+            const style = getComputedStyle(word);
+            const lit =
+              preset === "bold-pop"
+                ? style.color === color
+                : preset === "highlight-box"
+                  ? style.backgroundColor === color
+                  : style.opacity === "1";
+            return lit ? `[${word.textContent}]` : word.textContent;
+          })
+          .join(" ");
+        if (caption !== (seen.at(-1)?.caption ?? "")) seen.push({ frame: slider.valueAsNumber, caption });
+      }
+      return seen.filter(({ caption }) => caption !== "");
+    },
+    { preset, highlight, stopAt },
+  );
+}
+
+// Reported: only the first word gets highlighted. That is true of the emphasis,
+// which one word keeps for the whole video, but not of the spoken word.
+for (const preset of ["bold-pop", "highlight-box", "minimal-clean"] as const) {
+  test(`lights every spoken word in turn while playing, ${preset}`, async ({ page }) => {
+    const { edl, problems } = await open(page, {}, {
+      clip: "invoices",
+      operations: [{ op: "update_caption_style", patch: { preset } }],
+    });
+    const { durationInFrames } = buildSchedule(edl.keepSegments);
+    const emphasized = edl.words.filter(({ emphasis }) => emphasis !== "none");
+    expect(emphasized.map(({ text }) => text)).toEqual(["Invoices"]);
+    const wanted = getCaptionPages(edl).flatMap(({ words }) =>
+      words.map(({ startFrame }, spoken) => ({
+        frame: startFrame,
+        caption: words
+          .map(({ text, emphasis }, i) => {
+            const lit = preset === "minimal-clean" ? i <= spoken : i === spoken || (preset === "bold-pop" && emphasis !== "none");
+            return lit ? `[${text}]` : text;
+          })
+          .join(" "),
+      })),
+    );
+    expect(wanted).toHaveLength(32);
+
+    await expect(position(page)).toBeVisible();
+    await page.getByRole("button", { name: "Play" }).click();
+    const seen = await recordCaptions(page, preset, edl.captionStyle.highlightColor, durationInFrames - 2);
+    expect(seen.map(({ caption }) => caption)).toEqual(wanted.map(({ caption }) => caption));
+    const late = seen.map(({ frame }, i) => frame - wanted[i]!.frame);
+    test.info().annotations.push({ type: "captions", description: JSON.stringify({ most: Math.max(...late), least: Math.min(...late) }) });
+    console.log(`captions ${preset}: ${Math.min(...late)} to ${Math.max(...late)} frames late`);
+    expect(Math.max(...late.map(Math.abs))).toBeLessThanOrEqual(3);
+    expect(problems).toEqual([]);
+  });
+}
 
 test("renews the session and the links without moving", async ({ page }) => {
   const reads: string[] = [];

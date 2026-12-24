@@ -1,0 +1,157 @@
+{
+ "version": 1,
+ "meta": {
+  "fps": 30,
+  "width": 1080,
+  "height": 1920,
+  "sourceDurationMs": 14900
+ },
+ "silenceThresholdMs": 150,
+ "paddingMs": 60,
+ "manualCuts": [
+  {
+   "id": "seg_2615_3830", "startMs": 2615, "endMs": 3830
+  }
+ ],
+ "keepSegments": [
+  {
+   "id": "seg_240_2135", "startMs": 240, "endMs": 2135
+  },
+  {
+   "id": "seg_5540_7815", "startMs": 5540, "endMs": 7815
+  },
+  {
+   "id": "seg_8295_9970", "startMs": 8295, "endMs": 9970
+  },
+  {
+   "id": "seg_10300_12125", "startMs": 10300, "endMs": 12125
+  },
+  {
+   "id": "seg_12655_14390", "startMs": 12655, "endMs": 14390
+  }
+ ],
+ "words": [
+  {
+   "id": "w_0001", "text": "Invoices", "startMs": 300, "endMs": 1080, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "hook"
+  },
+  {
+   "id": "w_0002", "text": "ate", "startMs": 1080, "endMs": 1270, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0003", "text": "my", "startMs": 1270, "endMs": 1560, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0004", "text": "evenings.", "startMs": 1560, "endMs": 2075, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0005", "text": "Every", "startMs": 2675, "endMs": 2980, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0006", "text": "single", "startMs": 2980, "endMs": 3460, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0007", "text": "week.", "startMs": 3460, "endMs": 3770, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0008", "text": "It", "startMs": 4270, "endMs": 4480, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": true, "emphasis": "none"
+  },
+  {
+   "id": "w_0009", "text": "took", "startMs": 4480, "endMs": 4735, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": true, "emphasis": "none"
+  },
+  {
+   "id": "w_0010", "text": "me", "startMs": 4735, "endMs": 4910, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": true, "emphasis": "none"
+  },
+  {
+   "id": "w_0011", "text": "forty,", "startMs": 4910, "endMs": 5350, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": true, "emphasis": "none"
+  },
+  {
+   "id": "w_0012", "text": "It", "startMs": 5600, "endMs": 5805, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0013", "text": "took", "startMs": 5805, "endMs": 6075, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0014", "text": "me", "startMs": 6075, "endMs": 6250, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0015", "text": "forty", "startMs": 6250, "endMs": 6685, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "accent"
+  },
+  {
+   "id": "w_0016", "text": "minutes", "startMs": 6685, "endMs": 7185, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "accent"
+  },
+  {
+   "id": "w_0017", "text": "per", "startMs": 7185, "endMs": 7305, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0018", "text": "batch.", "startMs": 7305, "endMs": 7755, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0019", "text": "Now", "startMs": 8355, "endMs": 8720, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0020", "text": "it", "startMs": 8720, "endMs": 8870, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0021", "text": "takes", "startMs": 8870, "endMs": 9280, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0022", "text": "ten", "startMs": 9280, "endMs": 9490, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0023", "text": "minutes.", "startMs": 9490, "endMs": 9910, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0024", "text": "That's", "startMs": 10360, "endMs": 10740, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0025", "text": "thirty", "startMs": 10740, "endMs": 11130, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0026", "text": "minutes", "startMs": 11130, "endMs": 11515, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0027", "text": "saved.", "startMs": 11515, "endMs": 12065, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0028", "text": "I", "startMs": 12715, "endMs": 12895, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0029", "text": "got", "startMs": 12895, "endMs": 13135, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0030", "text": "my", "startMs": 13135, "endMs": 13475, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0031", "text": "evenings", "startMs": 13475, "endMs": 13950, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "none"
+  },
+  {
+   "id": "w_0032", "text": "back.", "startMs": 13950, "endMs": 14330, "confidence": 0.95, "timing": "measured", "isFiller": false, "deleted": false, "emphasis": "accent"
+  }
+ ],
+ "captionStyle": {
+  "preset": "bold-pop",
+  "positionY": 72,
+  "fontSize": 62,
+  "wordsPerLine": 3,
+  "textColor": "#FFFFFF",
+  "highlightColor": "#FACC15",
+  "uppercase": true
+ },
+ "overlays": [
+  {
+   "id": "overlay_11111111-1111-4111-8111-111111111111_5", "text": "Forty to ten",
+   "anchorWordId": "w_0019",
+   "durationMs": 1500,
+   "position": "top",
+   "scale": 1.1
+  }
+ ],
+ "sfx": [
+  {
+   "id": "sfx_11111111-1111-4111-8111-111111111111_6",
+   "type": "ding",
+   "anchorWordId": "w_0025",
+   "volume": 0.5
+  }
+ ]
+}
