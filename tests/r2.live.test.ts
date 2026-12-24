@@ -21,6 +21,8 @@ const keys = {
   raw: `raw/live-test/${run}.mp4`,
   derived: `derived/live-test/${run}.mp4`,
   rejected: `raw/live-test/${run}-rejected.mp4`,
+  png: `raw/live-test/${run}.png`,
+  jpeg: `raw/live-test/${run}.jpg`,
 };
 
 const uploadUrl = (key: string) =>
@@ -132,6 +134,24 @@ describe("uploads", { timeout: 30_000 }, () => {
       );
     },
   );
+});
+
+describe("pictures", { timeout: 30_000 }, () => {
+  it.each([
+    [keys.png, "image/png", "image/jpeg"],
+    [keys.jpeg, "image/jpeg", "image/svg+xml"],
+  ])("accepts %s only as %s with its exact size", async (key, type, otherType) => {
+    const url = await presignUpload(env, { key, contentType: type, contentLength: body.byteLength });
+    const send = (bytes: Uint8Array<ArrayBuffer>, contentType: string) =>
+      fetch(url, { method: "PUT", headers: { "content-type": contentType, origin }, body: bytes });
+    expect((await send(body, otherType)).status).toBe(403);
+    expect((await send(new Uint8Array(body.byteLength + 1), type)).status).toBe(403);
+    expect((await head(key)).status).toBe(404);
+    expect((await send(body, type)).status).toBe(200);
+    const stored = await head(key);
+    expect(stored.headers.get("content-type")).toBe(type);
+    expect(stored.headers.get("content-length")).toBe(String(body.byteLength));
+  });
 });
 
 describe("reads", { timeout: 30_000 }, () => {

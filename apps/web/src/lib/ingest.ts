@@ -56,7 +56,7 @@ export function parseProjectId(id: string): string {
 }
 
 /** Asks storage whether the upload arrived, and which version it is. */
-async function readUpload(
+export async function readUpload(
   env: WebEnv,
   key: string,
   expectedBytes: number,

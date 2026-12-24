@@ -372,10 +372,10 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 9. **`rate_limits`** — `bucket` (text), `windowStart` (timestamptz), `count` (int). Primary key (bucket, windowStart).
 
 10. **`project_assets`** (A row never changes once ready. Replacing an image makes a new row, so the `assetId` in an old revision always means the same pixels)
-   - `id` (uuid PK), `projectId` and `userId` (uuid), `replacesId` (uuid nullable), `requestId` (uuid)
+   - `id` (uuid PK), `projectId` and `userId` (uuid), `requestId` (uuid)
    - `status` (`uploading | processing | ready | failed`), `description` (text, up to 200 characters, written by the user)
-   - `rawKey`, `contentType`, `expectedBytes`, `rawEtag`, `normalizedKey`, `width`, `height`
-   - `jobId` (uuid unique), `deadline`, `expiresAt` (timestamptz), `errorCode` (text nullable), `hiddenAt` (timestamptz nullable), `createdAt`
+   - `rawKey`, `contentType`, `expectedBytes`, `rawEtag`, `normalizedKey`, `normalizedBytes`, `width`, `height`
+   - `jobId` (uuid unique), `deadline` (timestamptz), `attempts` (int), `errorCode` (text nullable), `hiddenAt` (timestamptz nullable), `createdAt`
 
 11. **`edit_proposals`** (Holds what was suggested and decided. Only the EDL is ever drawn)
    - `id` (uuid PK), `projectId` and `userId` (uuid), `baseVersionId` (uuid), `requestId` (uuid)
@@ -444,7 +444,7 @@ Route sarvam-105b through ApiProvider’s OpenAI-compatible chat adapter with ba
 
 ### 6.5 Export
 
-The job carries a manifest of the assets that active scenes use: assetId, key, ETag, size and signed GET URL. Refuse an export with `asset_missing` and the scene's ID if one has expired. Never leave a scene out silently.
+The job carries a manifest of the assets that active scenes use: assetId, content type, size in bytes and pixels, and a signed GET URL. The files are write-once, so they need no ETag. Refuse an export with `asset_missing` and the scene's ID if one is not ready. Never leave a scene out silently.
 
 - `POST /api/projects/[id]/render` — Deduplicates by requestId, freezes the owned revision, sets a deadline and creates `render_jobs` row (`queued`), dispatches job to Media Worker with frozen `edlJson` + signed master and PCM GET URLs + signed output PUT URL.
 - `POST /api/webhooks/worker/render` — Verifies HMAC signature, updates `render_jobs` progress or final `completed`/`failed` state, logs `pipeline_runs`.
@@ -454,7 +454,7 @@ The job carries a manifest of the assets that active scenes use: assetId, key, E
 
 PNG or JPEG, 1–10485760 bytes, at most 8 visible per project. Uploads follow §6.2: signed exact length and type, ETag-bound reading, private storage and the retention of the project's media. Prove the signed size and type for these two types on real R2 before enabling the upload. The browser never chooses a key.
 
-- `POST /api/projects/[id]/assets` — {requestId, contentType, contentLength, description, replacesId?}. Returns the asset ID and a PUT URL.
+- `POST /api/projects/[id]/assets` — {requestId, contentType, contentLength, description}. Returns the asset ID and a PUT URL. Images expire with the project's media.
 - `POST /api/projects/[id]/assets/[assetId]/process` — Verify the object, claim one attempt with a deadline and dispatch a signed `asset` job (§6.3). Returns 202.
 - `POST /api/webhooks/worker/asset` — Verify the signature, then record the normalized key and size, or the error.
 - `DELETE /api/projects/[id]/assets/[assetId]` — Hide it from new proposals. Old revisions can still draw it until it expires. Refuse with `asset_in_use` while the current revision uses it.

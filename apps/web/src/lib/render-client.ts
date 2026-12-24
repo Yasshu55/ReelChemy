@@ -16,6 +16,8 @@ const MESSAGES: Record<string, string> = {
   download_source_missing: "This video was deleted after 7 days. Please upload it again.",
   media_expired: "This video was deleted after 7 days. Please upload it again.",
   export_expired: "This export was deleted after 7 days. Please export it again.",
+  asset_missing: "A picture in this video is no longer available. Remove its scene or add the picture again.",
+  render_asset_missing: "A picture in this video is no longer available. Remove its scene or add the picture again.",
   rate_limited: "Too many exports. Please wait ten minutes.",
   signed_out: "Your session ended. Please sign in again.",
 };

@@ -7,6 +7,7 @@ import {
   findRenderSource,
   finishRender,
 } from "../db/renders";
+import { assetManifest } from "./assets";
 import { requireAuth } from "./auth";
 import { HttpError, readJson } from "./http";
 import {
@@ -38,30 +39,43 @@ export function exportKey(projectId: string, jobId: string): string {
   return `derived/${projectId}/${jobId}/export.mp4`;
 }
 
-const accepted = (id: string) =>
-  Response.json(
-    { id },
-    { status: 202, headers: { "cache-control": "no-store" } },
-  );
-
 /** Starts one export of one saved version. Later edits do not reach it. */
 export async function startRender(
   request: Request,
   projectId: string,
-  { env, db, send = fetch }: IngestContext,
+  context: IngestContext,
 ): Promise<Response> {
+  const { env } = context;
   requireOrigin(request, env);
   const { userId } = await requireAuth(request, env);
   const id = parseProjectId(projectId);
-  const { requestId, versionId } = await readJson(request, StartSchema);
+  const version = await readJson(request, StartSchema);
+  const started = await beginRender(context, { userId, projectId: id, ...version });
+  return Response.json(started, {
+    status: "error" in started ? 409 : 202,
+    headers: { "cache-control": "no-store" },
+  });
+}
 
+/** The caller has checked who asks. A repeated request gives the same export. */
+export async function beginRender(
+  { env, db, send = fetch }: IngestContext,
+  { userId, projectId: id, requestId, versionId }: { userId: string; projectId: string; requestId: string; versionId: string },
+): Promise<{ id: string } | { error: "asset_missing"; sceneId: string }> {
   const source = await findRenderSource(db, userId, id, versionId);
   if (!source?.playbackKey || !source.audioKey) throw new HttpError(404, "not_found");
   const repeated = await findRender(db, userId, id, { requestId });
-  if (repeated) return accepted(repeated.id);
+  if (repeated) return { id: repeated.id };
   await takeToken(db, `render:${userId}`, MAX_EXPORTS);
   if ((source.mediaExpiresAt?.getTime() ?? 0) <= Date.now()) {
     throw new HttpError(410, "media_expired");
+  }
+
+  // They outlast the deadline, so a job never needs new ones.
+  const expiresInSeconds = env.RENDER_DEADLINE_SECONDS + URL_MARGIN_SECONDS;
+  const manifest = await assetManifest({ env, db }, { userId, projectId: id, edl: source.edl }, expiresInSeconds);
+  if (!manifest.ok) {
+    return { error: "asset_missing", sceneId: manifest.sceneId };
   }
 
   const jobId = crypto.randomUUID();
@@ -72,11 +86,9 @@ export async function startRender(
     // The same request arrived twice at once, and the other one won.
     const first = await findRender(db, userId, id, { requestId });
     if (!first) throw new HttpError(404, "not_found");
-    return accepted(first.id);
+    return { id: first.id };
   }
 
-  // They outlast the deadline, so a job never needs new ones.
-  const expiresInSeconds = env.RENDER_DEADLINE_SECONDS + URL_MARGIN_SECONDS;
   const [masterUrl, audioUrl, outputUrl] = await Promise.all([
     presign(env, { method: "GET", key: source.playbackKey, expiresInSeconds }),
     presign(env, { method: "GET", key: source.audioKey, expiresInSeconds }),
@@ -95,7 +107,7 @@ export async function startRender(
         kind: "render",
         jobId,
         deadline,
-        input: { projectId: id, edl: source.edl, media: { masterUrl, audioUrl }, outputUrl },
+        input: { projectId: id, edl: source.edl, media: { masterUrl, audioUrl }, assets: manifest.assets, outputUrl },
       },
       send,
     );
@@ -104,7 +116,7 @@ export async function startRender(
     await finishRender(db, jobId, Date.now() - started, { errorCode: `render_${error.code}` });
     throw new HttpError(502, error.code);
   }
-  return accepted(jobId);
+  return { id: jobId };
 }
 
 const latencyMs = z.int().nonnegative().max(2_147_483_647);

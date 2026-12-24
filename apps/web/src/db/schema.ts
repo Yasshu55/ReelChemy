@@ -50,9 +50,11 @@ const STT_MODES = [
   "translit",
   "verbatim",
 ] as const;
-const EDL_SOURCES = ["initial_auto", "manual_ui", "ai_prompt"] as const;
+const EDL_SOURCES = ["initial_auto", "manual_ui", "ai_prompt", "ai_director"] as const;
 const RENDER_STATUSES = ["queued", "rendering", "completed", "failed"] as const;
-const PIPELINE_STAGES = ["ingest", "ai_patch", "render"] as const;
+const PIPELINE_STAGES = ["ingest", "ai_patch", "render", "ai_plan", "asset"] as const;
+const ASSET_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
+const ASSET_TYPES = ["image/png", "image/jpeg"] as const;
 const PIPELINE_STATUSES = ["success", "error"] as const;
 const CREDIT_REASONS = [
   "signup_bonus",
@@ -205,6 +207,46 @@ export const renderJobs = pgTable(
   ],
 );
 
+/** Pictures of a project. A ready one never changes, so edits can name it. */
+export const projectAssets = pgTable(
+  "project_assets",
+  {
+    id: id(),
+    projectId: uuid().notNull(),
+    userId: userId(),
+    requestId: uuid().notNull(),
+    status: text({ enum: ASSET_STATUSES }).notNull().default("uploading"),
+    /** What the picture shows, in the words of the user. */
+    description: text().notNull(),
+    contentType: text({ enum: ASSET_TYPES }).notNull(),
+    rawKey: text().notNull(),
+    expectedBytes: integer().notNull(),
+    // Set when it is processed.
+    rawEtag: text(),
+    jobId: uuid().unique(),
+    deadline: timestamptz(),
+    attempts: integer().notNull().default(0),
+    normalizedKey: text(),
+    normalizedBytes: integer(),
+    width: integer(),
+    height: integer(),
+    errorCode: text(),
+    /** The user removed it. Saved edits that use it still can. */
+    hiddenAt: timestamptz(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    unique().on(t.projectId, t.requestId),
+    foreignKey({
+      name: "project_assets_owner_fk",
+      columns: [t.projectId, t.userId],
+      foreignColumns: [projects.id, projects.userId],
+    }),
+    oneOf("project_assets_status_check", t.status, ASSET_STATUSES),
+    oneOf("project_assets_type_check", t.contentType, ASSET_TYPES),
+  ],
+);
+
 /** One terminal row per stage and attempt. Unknown counts and costs are null. */
 export const pipelineRuns = pgTable(
   "pipeline_runs",
@@ -216,6 +258,7 @@ export const pipelineRuns = pgTable(
     attemptId: uuid().notNull(),
     provider: text().notNull(),
     model: text(),
+    promptVersion: text(),
     latencyMs: integer().notNull(),
     inputTokens: integer(),
     outputTokens: integer(),

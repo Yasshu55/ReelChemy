@@ -6,10 +6,10 @@ import { createReadStream, existsSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
-import { buildSchedule, EdlV1Schema } from "@reelchemy/edl";
+import { buildSchedule, EdlV1Schema, usedAssets } from "@reelchemy/edl";
 import { buildAudioTrack } from "@reelchemy/remotion/audio-track";
 import { z } from "zod";
-import { downloadStored } from "./download.ts";
+import { downloadStored, DownloadError } from "./download.ts";
 import { errorCode, JobError } from "./job.ts";
 import { childEnvironment, runProcess, withJobDirectory } from "./process.ts";
 import { CallbackError } from "./transport.ts";
@@ -23,6 +23,8 @@ export const BUNDLE_DIRECTORY = path.resolve(import.meta.dirname, "../build/comp
 const MAX_VIDEO_BYTES = 500_000_000;
 /** A minute of 48 kHz stereo is 11.5 MB. */
 const MAX_AUDIO_BYTES = 30_000_000;
+/** A normalized picture. Far more than one needs. */
+const MAX_PICTURE_BYTES = 40_000_000;
 const PROBE_TIMEOUT_MS = 30_000;
 const STOP_GRACE_MS = 10_000;
 const PROGRESS_INTERVAL_MS = 1_000;
@@ -37,6 +39,20 @@ const InputSchema = z.object({
   edl: EdlV1Schema,
   /** Signed reads of the files that ingest stored. */
   media: z.object({ masterUrl: z.url(), audioUrl: z.url() }),
+  /** The pictures that the scenes of this edit show. */
+  assets: z
+    .array(
+      z.object({
+        assetId: z.uuid(),
+        url: z.url(),
+        bytes: z.int().positive().max(MAX_PICTURE_BYTES),
+        contentType: z.enum(["image/png", "image/jpeg"]),
+        width: z.int().positive(),
+        height: z.int().positive(),
+      }),
+    )
+    .max(20)
+    .default([]),
   /** Signed for the key that exportKey returns. */
   outputUrl: z.url(),
 });
@@ -211,7 +227,10 @@ async function render(
 ) {
   const input = InputSchema.safeParse(job).data;
   if (!input) throw new JobError("render", "invalid_job");
-  const { jobId, projectId, edl, media, outputUrl } = input;
+  const { jobId, projectId, edl, media, assets, outputUrl } = input;
+  // Never leaves a scene out without saying so.
+  const given = new Set(assets.map(({ assetId }) => assetId));
+  if (usedAssets(edl).some(({ assetId }) => !given.has(assetId))) throw new JobError("render", "asset_missing");
   if (!existsSync(path.join(BUNDLE_DIRECTORY, "index.html"))) {
     throw new JobError("render", "no_bundle");
   }
@@ -223,9 +242,14 @@ async function render(
     const source = path.join(directory, "audio.wav");
     const track = path.join(directory, "track.wav");
     const output = path.join(directory, "export.mp4");
+    const pictures = assets.map((asset) => ({ ...asset, file: path.join(directory, `picture-${asset.assetId}`) }));
     await Promise.all([
       downloadStored(media.masterUrl, master, { allowedPrefix, maxBytes: MAX_VIDEO_BYTES, signal }),
       downloadStored(media.audioUrl, source, { allowedPrefix, maxBytes: MAX_AUDIO_BYTES, signal }),
+      ...pictures.map(async ({ url, file, bytes }) => {
+        await downloadStored(url, file, { allowedPrefix, maxBytes: bytes, signal });
+        if ((await stat(file)).size !== bytes) throw new DownloadError("size_mismatch");
+      }),
     ]);
     await writeFile(track, buildAudioTrack(await readFile(source), edl.keepSegments));
 
@@ -233,6 +257,7 @@ async function render(
       {
         "master.mp4": { file: master, type: "video/mp4" },
         "track.wav": { file: track, type: "audio/wav" },
+        ...Object.fromEntries(pictures.map(({ assetId, file, contentType }) => [assetId, { file, type: contentType }])),
       },
       (urlOf) =>
         draw(
@@ -240,7 +265,14 @@ async function render(
             bundle: BUNDLE_DIRECTORY,
             browser: env.RENDER_BROWSER_PATH ?? null,
             concurrency: env.RENDER_CONCURRENCY ?? null,
-            props: { edl, videoUrl: urlOf("master.mp4"), audioUrl: urlOf("track.wav") },
+            props: {
+              edl,
+              videoUrl: urlOf("master.mp4"),
+              audioUrl: urlOf("track.wav"),
+              assets: Object.fromEntries(
+                pictures.map(({ assetId, width, height }) => [assetId, { url: urlOf(assetId), width, height }]),
+              ),
+            },
             output,
           },
           { directory, signal, onProgress: (share) => report(share * RENDER_SHARE) },

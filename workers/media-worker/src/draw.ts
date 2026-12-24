@@ -9,7 +9,13 @@ export interface DrawJob {
   bundle: string;
   browser: string | null;
   concurrency: number | null;
-  props: { edl: EdlV1; videoUrl: string; audioUrl: string };
+  /** The props of TalkingHeadComp. */
+  props: {
+    edl: EdlV1;
+    videoUrl: string;
+    audioUrl: string;
+    assets: Record<string, { url: string; width: number; height: number }>;
+  };
   output: string;
 }
 

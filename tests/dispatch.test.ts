@@ -45,7 +45,7 @@ function message(job: unknown, { key = env.WORKER_DISPATCH_KEY, id = jobId, at =
 
 it("accepts what the web app sends", async () => {
   const sent: Message[] = [];
-  for (const kind of ["ingest", "render"] as const) {
+  for (const kind of ["ingest", "render", "asset"] as const) {
     await dispatchJob(env, { kind, jobId, deadline: new Date(good.deadline), input: { text: good.text } }, async (url, init) => {
       sent.push({ method: "POST", path: new URL(String(url)).pathname, headers: init!.headers as Record<string, string>, body: Buffer.from(init!.body as Uint8Array).toString(), now: Date.now() / 1000 });
       return new Response(null, { status: 202 });
@@ -54,6 +54,7 @@ it("accepts what the web app sends", async () => {
   expect(check(sent)).toEqual([
     [202, "accepted", "ingest", jobId],
     [202, "accepted", "render", jobId],
+    [202, "accepted", "asset", jobId],
   ]);
 });
 

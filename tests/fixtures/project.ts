@@ -6,6 +6,7 @@ import type { Db } from "../../apps/web/src/db/client.ts";
 import {
   edlVersions,
   pipelineRuns,
+  projectAssets,
   projects,
   rateLimits,
   refreshTokens,
@@ -120,9 +121,11 @@ export async function seedProject(
 export async function removeUsers({ env, db }: { env: WebEnv; db: Db }, ids: string[]) {
   if (ids.length === 0) return;
   const owned = await db.select().from(projects).where(inArray(projects.userId, ids));
+  const assets = await db.select().from(projectAssets).where(inArray(projectAssets.userId, ids));
   const renders = await db.select().from(renderJobs).where(inArray(renderJobs.userId, ids));
   const keys = [
     ...owned.flatMap((project) => [project.rawVideoKey, project.playbackKey, project.audioKey]),
+    ...assets.flatMap((asset) => [asset.rawKey, asset.normalizedKey]),
     ...renders.map((render) => render.outputVideoKey),
   ];
   const failed: string[] = [];
@@ -134,13 +137,14 @@ export async function removeUsers({ env, db }: { env: WebEnv; db: Db }, ids: str
   }
   await db.delete(pipelineRuns).where(inArray(pipelineRuns.userId, ids));
   await db.delete(renderJobs).where(inArray(renderJobs.userId, ids));
+  await db.delete(projectAssets).where(inArray(projectAssets.userId, ids));
   await db.update(projects).set({ currentEdlVersionId: null }).where(inArray(projects.userId, ids));
   if (owned.length > 0) {
     await db.delete(edlVersions).where(inArray(edlVersions.projectId, owned.map(({ id }) => id)));
   }
   await db.delete(projects).where(inArray(projects.userId, ids));
   await db.delete(rateLimits).where(
-    inArray(rateLimits.bucket, ids.flatMap((id) => ["upload", "ingest", "prompt", "render"].map((name) => `${name}:${id}`))),
+    inArray(rateLimits.bucket, ids.flatMap((id) => ["upload", "ingest", "prompt", "render", "asset", "asset-upload"].map((name) => `${name}:${id}`))),
   );
   await db.delete(refreshTokens).where(inArray(refreshTokens.userId, ids));
   await db.delete(users).where(inArray(users.id, ids));

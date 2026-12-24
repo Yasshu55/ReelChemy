@@ -1,6 +1,6 @@
 "use client";
 
-import type { EdlV1 } from "@reelchemy/edl";
+import { type EdlV1, usedAssets } from "@reelchemy/edl";
 import {
   buildAudioTrack,
   getVideoMetadata,
@@ -11,6 +11,7 @@ import { Player, type PlayerRef } from "@remotion/player";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatFrame, movePlayhead } from "@/lib/playhead";
 import { button } from "./styles";
+import type { Assets } from "./useAssets";
 import { usePlayerFrame, usePlayerState } from "./usePlayer";
 
 /** The soundtrack, plus at most 12 sound effects. */
@@ -24,6 +25,7 @@ interface PreviewProps {
   setPlayer: (player: PlayerRef | null) => void;
   /** Called when the stored video or sound cannot be read. */
   onMediaError: () => void;
+  images: Assets;
 }
 
 /** The sound from ingest. Read once, because new URLs give the same file. */
@@ -84,19 +86,31 @@ function useFontProblem() {
 }
 
 export function Preview(props: PreviewProps) {
-  const { edl, masterUrl, audioUrl, player, setPlayer, onMediaError } = props;
+  const { edl, masterUrl, audioUrl, player, setPlayer, onMediaError, images } = props;
   const fonts = useFontProblem();
   const source = useSourceAudio(audioUrl, onMediaError);
   const playable = usePlayable(edl, source);
   const shown = playable?.edl;
   const soundUrl = playable?.soundUrl;
 
+  const { assets, pictures, failed } = images;
+  const wanted = useMemo(() => (shown ? usedAssets(shown).map(({ assetId }) => assetId) : []), [shown]);
+  const missing = wanted.filter(
+    (id) => failed.has(id) || !assets.some((asset) => asset.id === id && asset.status === "ready"),
+  );
+  // Later pictures are in memory before a scene can use them, so only the
+  // first ones are worth waiting for.
+  const isComplete = wanted.every((id) => pictures[id] ?? missing.includes(id));
+  const hasStarted = useRef(false);
+  if (shown && isComplete) hasStarted.current = true;
+  const canStart = hasStarted.current;
+
   const inputProps = useMemo(
     () =>
-      shown && soundUrl
-        ? { edl: shown, videoUrl: masterUrl, audioUrl: soundUrl, onVideoError: onMediaError }
+      shown && soundUrl && canStart
+        ? { edl: shown, videoUrl: masterUrl, audioUrl: soundUrl, onVideoError: onMediaError, assets: pictures }
         : null,
-    [shown, soundUrl, masterUrl, onMediaError],
+    [shown, soundUrl, canStart, masterUrl, onMediaError, pictures],
   );
 
   // Stay on the same picture when a cut before it changes.
@@ -142,6 +156,16 @@ export function Preview(props: PreviewProps) {
         <p role="alert" className="flex items-center gap-3 text-sm text-yellow-200">
           The caption fonts could not be loaded, so the text here looks different from the export.
           <button type="button" className={button} onClick={fonts.retry}>
+            Try again
+          </button>
+        </p>
+      )}
+      {missing.length > 0 && (
+        <p role="alert" className="flex items-center gap-3 text-sm text-yellow-200">
+          <span>
+            {`Missing in this video: ${missing.map((id) => assets.find((asset) => asset.id === id)?.description ?? "a removed picture").join(", ")}.`}
+          </span>
+          <button type="button" className={button} onClick={() => void images.retry()}>
             Try again
           </button>
         </p>

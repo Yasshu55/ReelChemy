@@ -2,7 +2,7 @@
 // Storage and the web app are stand-ins, so nothing leaves this machine.
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
@@ -21,7 +21,7 @@ import { createWorkerServer } from "../workers/media-worker/src/local-server.ts"
 import { runProcess } from "../workers/media-worker/src/process.ts";
 import { createRenderHandler, exportKey } from "../workers/media-worker/src/render.ts";
 import { verifySignature } from "../workers/media-worker/src/transport.ts";
-import { mediaTools } from "./fixtures/media.ts";
+import { ffmpeg, mediaTools } from "./fixtures/media.ts";
 import { makeNumberedMedia, readFrameNumbers } from "./fixtures/numbered.ts";
 import { findRenderBrowser, makeBundle } from "./fixtures/render-browser.ts";
 
@@ -50,6 +50,9 @@ let scratch = "";
 let media: Awaited<ReturnType<typeof makeNumberedMedia>>;
 let long: EdlV1;
 let short: EdlV1;
+let pictured: EdlV1;
+let picture: Buffer;
+const assetId = randomUUID();
 beforeAll(async () => {
   home = await mkdtemp(path.join(os.tmpdir(), "reelchemy-render-test-"));
   [media] = await Promise.all([makeNumberedMedia(4), makeBundle()]);
@@ -79,6 +82,29 @@ beforeAll(async () => {
   if (!patched.ok) throw new Error(patched.error.message);
   long = patched.edl;
   short = { ...long, keepSegments: [{ id: "seg_a", startMs: 0, endMs: 500 }] };
+
+  const file = path.join(home, "picture.png");
+  await ffmpeg(["-f", "lavfi", "-i", "color=0x20A040:s=300x200", "-frames:v", "1", file]);
+  picture = await readFile(file);
+  const shown = applyPatch(
+    long,
+    {
+      summary: "x",
+      operations: [{
+        op: "add_scene",
+        scene: {
+          firstWordId: "w_0001", lastWordId: "w_0003", purpose: "Show it", layout: "graphic",
+          framing: { move: "hold", wordId: null }, heading: null, reveals: [], returnsTo: null,
+          elements: [{ kind: "asset", version: 1, assetId, treatment: "card" }],
+        },
+      }],
+    },
+    analysis,
+    "request",
+    { assetIds: [assetId] },
+  );
+  if (!shown.ok) throw new Error(shown.error.message);
+  pictured = shown.edl;
 }, 180_000);
 afterAll(() => rm(home, { recursive: true, force: true, maxRetries: 5 }));
 
@@ -119,7 +145,7 @@ beforeEach(async () => {
       return new Response(null, { status });
     }
     const status = onRead();
-    return new Response(status === 200 ? new Uint8Array(url.includes("master.mp4") ? media.master : media.audio) : null, { status });
+    return new Response(status === 200 ? new Uint8Array(url.includes("master.mp4") ? media.master : url.includes("picture.png") ? picture : media.audio) : null, { status });
   });
 });
 afterEach(() => {
@@ -217,6 +243,31 @@ it("exports the frozen edit, frame by frame", async () => {
   expect(readFrameNumbers(output)).toEqual(
     Array.from({ length: schedule.durationInFrames }, (_, frame) => mapOutputFrameToSourceFrame(schedule, frame)),
   );
+});
+
+it("draws the pictures of the edit, and never leaves one out", async () => {
+  const job = makeJob(pictured);
+  const asset = {
+    assetId, contentType: "image/png", width: 300, height: 200, bytes: picture.length,
+    url: job.media.masterUrl.replace("master.mp4", "picture.png"),
+  };
+  await run({ ...job, assets: [asset] } as typeof job);
+  expect(endings()).toMatchObject([{ type: "succeeded" }]);
+  const output = path.join(home, "pictured.mp4");
+  await writeFile(output, stored.get(exportKey(job.projectId, job.jobId))!);
+  const pixel = path.join(home, "pictured.rgb");
+  await ffmpeg(["-ss", "1", "-i", output, "-frames:v", "1", "-vf", "crop=80:80:500:860,scale=1:1,format=rgb24", "-f", "rawvideo", pixel]);
+  const [r = 0, g = 0, b = 0] = await readFile(pixel);
+  expect([r < 60, g > 130, b < 90], `${r}, ${g}, ${b}`).toEqual([true, true, true]);
+
+  events = [];
+  stored.clear();
+  await run(makeJob(pictured), makeJob(pictured, { assets: [{ ...asset, url: `${STORE}derived/${randomUUID()}/x/picture.png` }] }));
+  expect(endings()).toMatchObject([{ errorCode: "render_asset_missing" }, { errorCode: "download_url_not_allowed" }]);
+  const short = makeJob(pictured);
+  await run({ ...short, assets: [{ ...asset, bytes: picture.length + 1, url: short.media.masterUrl.replace("master.mp4", "picture.png") }] } as typeof short);
+  expect(endings().at(-1)).toMatchObject({ errorCode: "download_size_mismatch" });
+  expect(stored.size).toBe(0);
 });
 
 it("reports a file that could not be stored, and renders the next one", async () => {

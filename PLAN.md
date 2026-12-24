@@ -1,14 +1,14 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- The next ticket is AE.4, below. The code of Layer 4 is written. 4.4, 4.5 and 4.6 are not ticked, because each still needs a live step named in its status. Do those before release. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- The next ticket is AE.5, below. The code of Layer 4 is written. 4.4, 4.5 and 4.6 are not ticked, because each still needs a live step named in its status. Do those before release. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 - On 2026-12-24 all 42 `.mjs` files became strict TypeScript at the user's request, without a change in behavior. The names in this plan are the new ones. Node 22 runs them directly, so nothing is compiled first.
 
 ## Auto Edit
 
 - [x] **AE.0 Reference review and plan.** Reviewed the tutorial and both vertical reels in `References/`, the local Simcraft video skills and the current caption, prompt and composition paths. Read the [creative and engineering plan](docs/auto-edit.md) and [four-frame concept](docs/auto-edit-storyboard.png). Files changed for this planning ticket only — PLAN.md, docs/auto-edit.md and docs/auto-edit-storyboard.png. No schema, environment, dependency or app changes.
   - Verified the linked files, `pnpm typecheck` and `pnpm test` (743 tests in 35 files). This checks the existing app. The storyboard is an illustration and the proposed features are unbuilt.
-- **Approved by the owner on 2026-12-24**, as a priority before Layer 5. SPEC.md §§1 and 3–8 hold the contracts since AE.1. Work in order. The next ticket is AE.4. The open 4.4 listening and 4.5–4.6 cloud checks stay open. Repeat them with the new scenes before release. The example times and prices in the plan are estimates.
+- **Approved by the owner on 2026-12-24**, as a priority before Layer 5. SPEC.md §§1 and 3–8 hold the contracts since AE.1. Work in order. The next ticket is AE.5. The open 4.4 listening and 4.5–4.6 cloud checks stay open. Repeat them with the new scenes before release. The example times and prices in the plan are estimates.
 
 ### First playable short
 
@@ -42,7 +42,13 @@
   - Where something is at a frame comes only from R/scenes/stage.ts. `getShots(edl)` gives the layouts in order, for AE.6 too.
   - An export of the 10.6 s invoice edit takes 2.5 to 3 minutes on this computer.
   - Schema and env changes: none.
-- [ ] **AE.4 One owned image.** Add W/db project asset records and migration, upload and project routes, signed worker processing in M, asset selection in Studio and a frozen manifest for Player and export. Run `pnpm exec vitest run tests/project-assets.test.ts` for invalid bytes, ownership, expiry, retries and missing inputs. Prove new MIME and length rules on real R2 before enabling direct upload.
+- [x] **AE.4 One owned image.** Add W/db project asset records and migration, upload and project routes, signed worker processing in M, asset selection in Studio and a frozen manifest for Player and export. Run `pnpm exec vitest run tests/project-assets.test.ts` for invalid bytes, ownership, expiry, retries and missing inputs. Prove new MIME and length rules on real R2 before enabling direct upload.
+  - Status: the DoD passes, with 967 tests in 41 files. On the real R2 bucket a signed upload is refused unless its type and exact size match, for PNG and JPEG. The Images panel, a scene with a picture and a missing picture were checked in Chrome. The full browser suite and the cloud worker have not run with this change.
+  - Files: W/db/{schema,assets}.ts, W/db/migrations/0005_assets.sql, W/lib/{assets,asset-client,asset-rules,render,project-view}.ts, A/projects/[id]/assets, A/webhooks/worker/asset, W/app/editor/[id]/{Images,Preview,Studio}.tsx, W/app/editor/[id]/useAssets.ts, M/{asset,picture,draw,render,run,job}.ts, workers/media-worker/{dispatch,modal_app}.py. Tests: tests/{project-assets,render,dispatch,r2.live}.test.ts, tests/images.spec.ts.
+  - The worker reads the picture itself, turns it upright, limits its size and writes a new file of the same type without camera notes. Only that copy is ever shown or exported.
+  - An export freezes the list of its pictures when it starts. Removing a picture later hides it from the panel, and old versions that use it can still be played and exported.
+  - Simpler than first planned, and SPEC.md says so: a picture is never replaced in place, and it expires with its project's files.
+  - **Before use outside tests:** apply migration 0005 to Neon, and deploy the Modal worker again for the new asset job.
 - [ ] **AE.5 Director and review service.** Add packages/editorial with the versioned instructions, examples, scene catalog and rubric, W/lib/llm/director.ts, W/db proposal records and migration, project proposal routes and telemetry. Validate through the shared reducer. Run `pnpm exec vitest run tests/director.test.ts tests/proposals.test.ts` with multiple provider fixtures. Assert bounded repair, stale and duplicate handling, review dependencies, one revision and no generation before approval.
 - [ ] **AE.6 First integrated export.** Connect upload, Studio review, change-one-scene, approval, preview, history and optional automatic export. Run `pnpm exec playwright test tests/auto-edit.spec.ts tests/export.spec.ts` with the actual local worker. Then run a consented raw clip through an actual configured provider. Review the downloaded invoice short with and without its image, with changed numbers and without manual timeline edits. Record measured cost, time and creator feedback before expanding scope.
 

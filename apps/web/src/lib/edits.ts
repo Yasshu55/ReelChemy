@@ -1,5 +1,6 @@
 import { applyPatch, EdlPatchResponseSchema } from "@reelchemy/edl";
 import { z } from "zod";
+import { listAssets } from "../db/assets";
 import {
   appendVersion,
   type ChangeOutcome,
@@ -74,8 +75,10 @@ export async function saveManualEdit(
     throw new HttpError(410, "media_expired");
   }
   // Uses the version the user saw. Saving then checks that it is still current.
+  const assets = await listAssets(db, userId, projectId);
   const result = applyPatch(base.edl, patch, base.analysis, requestId, {
     requestedBy: "user",
+    assetIds: assets.filter(({ status }) => status === "ready").map((asset) => asset.id),
   });
   if (!result.ok) {
     const { code, operationIndex, reference } = result.error;

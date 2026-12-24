@@ -26,6 +26,7 @@ export interface DispatchedRender extends Record<string, unknown> {
   deadline: string;
   edl: EdlV1;
   media: { masterUrl: string; audioUrl: string };
+  assets: Record<string, unknown>[];
   outputUrl: string;
 }
 

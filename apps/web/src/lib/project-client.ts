@@ -15,6 +15,7 @@ export type Project = Omit<
   latestRender: Omit<NonNullable<ProjectView["latestRender"]>, "createdAt"> | null;
 };
 export type Media = NonNullable<Project["media"]>;
+export type ProjectAsset = Project["assets"][number];
 
 export type ReadProblem =
   | "signed_out"

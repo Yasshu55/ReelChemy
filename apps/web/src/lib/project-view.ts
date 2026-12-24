@@ -1,5 +1,6 @@
 import { findProject, readHistory } from "../db/projects";
 import { type EditState, readEditState } from "../db/versions";
+import { type AssetView, readAssets } from "./assets";
 import { requireAuth } from "./auth";
 import { HttpError } from "./http";
 import { failIfOverdue, parseProjectId } from "./ingest";
@@ -25,6 +26,8 @@ export type ProjectView = Pick<
     current: EditState["current"] | null;
     /** Signed anew on every read. Read again when they expire. */
     media: { masterUrl: string; audioUrl: string; expiresAt: Date } | null;
+    /** Pictures of the user. Their links expire with those of the media. */
+    assets: AssetView[];
   };
 
 /** Shows one project to its owner. Also how a stuck attempt gets noticed. */
@@ -46,12 +49,12 @@ export async function showProject(
   const msLeft = (mediaExpiresAt?.getTime() ?? 0) - Date.now();
   if (ready && msLeft < 1_000) throw new HttpError(410, "media_expired");
 
+  const expiresInSeconds = Math.min(
+    PLAYBACK_URL_TTL_SECONDS,
+    Math.floor(msLeft / 1000),
+  );
   const sign = async (): Promise<ProjectView["media"]> => {
     if (!ready || !playbackKey || !audioKey) return null;
-    const expiresInSeconds = Math.min(
-      PLAYBACK_URL_TTL_SECONDS,
-      Math.floor(msLeft / 1000),
-    );
     const expiresAt = new Date(Date.now() + expiresInSeconds * 1000);
     const [masterUrl, audioUrl] = await Promise.all(
       [playbackKey, audioKey].map((key) =>
@@ -60,10 +63,11 @@ export async function showProject(
     );
     return masterUrl && audioUrl ? { masterUrl, audioUrl, expiresAt } : null;
   };
-  const [history, state, media] = await Promise.all([
+  const [history, state, media, assets] = await Promise.all([
     readHistory(db, id),
     currentEdlVersionId ? readEditState(db, userId, id) : null,
     sign(),
+    ready ? readAssets({ env, db }, userId, id, expiresInSeconds) : [],
   ]);
 
   // Named one by one, so storage keys and vendor data can never slip out.
@@ -80,6 +84,7 @@ export async function showProject(
     canUndo: state?.canUndo ?? false,
     canRedo: state?.canRedo ?? false,
     media,
+    assets,
   };
   return Response.json(view, { headers: { "cache-control": "no-store" } });
 }

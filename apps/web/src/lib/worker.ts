@@ -4,7 +4,7 @@ import { signedHeaders } from "./webhook";
 const DISPATCH_TIMEOUT_MS = 10_000;
 
 export interface WorkerJob {
-  kind: "ingest" | "render";
+  kind: "ingest" | "render" | "asset";
   jobId: string;
   /** Stored with the job. Polling fails the job once this has passed. */
   deadline: Date;

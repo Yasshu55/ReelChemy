@@ -94,7 +94,8 @@ def web():
             if not await accepted.put.aio(job_id, True, skip_if_exists=True):
                 return JSONResponse({"result": "already_accepted"}, 202)
             try:
-                await {"ingest": ingest, "render": render}[kind].spawn.aio(body)
+                # A picture takes a second, so it shares the containers of ingest.
+                await {"ingest": ingest, "asset": ingest, "render": render}[kind].spawn.aio(body)
             except Exception:
                 await accepted.pop.aio(job_id, None)
                 return JSONResponse({"result": "not_started"}, 503)

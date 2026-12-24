@@ -89,6 +89,21 @@ export type SceneStatus =
       reference: string | null;
     };
 
+/** The pictures that the edit really shows, with the first scene of each. */
+export function usedAssets(
+  edl: Pick<EdlV1, "keepSegments" | "words" | "facts" | "scenes">,
+): { assetId: string; sceneId: string }[] {
+  const status = sceneStatus(edl);
+  const used = new Map<string, string>();
+  for (const { id, elements } of edl.scenes ?? []) {
+    if (!status.get(id)?.active) continue;
+    for (const element of elements) {
+      if (element.kind === "asset" && !used.has(element.assetId)) used.set(element.assetId, id);
+    }
+  }
+  return [...used].map(([assetId, sceneId]) => ({ assetId, sceneId }));
+}
+
 /** The state of every scene, by its ID. */
 export function sceneStatus(
   edl: Pick<EdlV1, "keepSegments" | "words" | "facts" | "scenes">,

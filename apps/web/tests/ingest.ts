@@ -5,6 +5,7 @@ import type { Db } from "../src/db/client.ts";
 import {
   edlVersions,
   pipelineRuns,
+  projectAssets,
   projects,
   rateLimits,
   renderJobs,
@@ -173,11 +174,12 @@ export function ingestTools(env: WebEnv, db: Db) {
       .set({ currentEdlVersionId: null })
       .where(inArray(projects.userId, userIds));
     await db.delete(edlVersions).where(inArray(edlVersions.projectId, owned));
+    await db.delete(projectAssets).where(inArray(projectAssets.userId, userIds));
     await db.delete(projects).where(inArray(projects.userId, userIds));
     await db.delete(rateLimits).where(
       inArray(
         rateLimits.bucket,
-        userIds.flatMap((id) => [`ingest:${id}`, `render:${id}`]),
+        userIds.flatMap((id) => [`ingest:${id}`, `render:${id}`, `asset:${id}`, `asset-upload:${id}`]),
       ),
     );
     await db.delete(users).where(inArray(users.id, userIds));
