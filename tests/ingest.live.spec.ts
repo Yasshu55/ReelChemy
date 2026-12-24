@@ -5,6 +5,7 @@
 //
 // This uses paid speech credit. See docs/local.md before running it.
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 import { type BrowserContext, expect, type Page, test } from "@playwright/test";
 import { addSession, routeStorage } from "./fixtures/browser.ts";
 import { eq } from "../apps/web/tests/drizzle.ts";
@@ -48,6 +49,13 @@ test.beforeAll(async () => {
 
 test.afterAll(() => removeUsers({ env, db }, [alice, bob]));
 
+/** Puts the file in the box and starts it, without the AI. */
+async function send(page: Page) {
+  const area = page.getByRole("region", { name: "Upload a video" });
+  await area.getByRole("combobox", { name: "Edit" }).selectOption("captions");
+  await area.getByRole("button", { name: "Create video" }).click();
+}
+
 /** Waits for the upload to end, and stops at once if it shows a problem. */
 async function expectUploaded(page: Page) {
   const area = page.getByRole("region", { name: "Upload a video" });
@@ -65,7 +73,9 @@ test("keeps a file that was chosen while the page was still loading", async ({ b
     await route.continue();
   });
   const page = await signIn(context, alice, "commit");
-  await page.locator('input[type="file"]').setInputFiles(clip);
+  await page.locator('input[type="file"]').first().setInputFiles(clip);
+  await expect(page.getByRole("list", { name: "Files" })).toContainText(path.basename(clip));
+  await send(page);
   await expectUploaded(page);
   await context.close();
 });
@@ -84,7 +94,8 @@ for (const choice of [
       route.continue({ postData: JSON.stringify(choice) }),
     );
 
-    await page.locator('input[type="file"]').setInputFiles(clip);
+    await page.locator('input[type="file"]').first().setInputFiles(clip);
+    await send(page);
     await expectUploaded(page);
     const [newest] = await db
       .select()
@@ -92,7 +103,7 @@ for (const choice of [
       .where(eq(projects.userId, alice))
       .then((rows) => rows.toSorted((a, b) => +b.createdAt - +a.createdAt));
     const id = newest?.id ?? "";
-    const entry = page.getByRole("listitem").first();
+    const entry = page.getByRole("region", { name: "Your projects" }).getByRole("listitem").first();
     await expect(entry.getByText("Processing…")).toBeVisible();
     await page.screenshot({ path: test.info().outputPath("processing.png") });
     // Waits for the dashboard itself to notice. A failure shows its message.

@@ -74,6 +74,8 @@ export function createUpload(
   return async function run(
     signal: AbortSignal,
     onProgress: PutOptions["onProgress"],
+    /** Called with the project before the file is sent. A code stops the upload. */
+    prepare?: (projectId: string) => Promise<UploadError | null>,
   ): Promise<UploadResult> {
     const fail = (error: UploadError): UploadResult => ({
       ok: false,
@@ -94,6 +96,8 @@ export function createUpload(
       if (!response.ok) return fail("failed");
       const ticket = (await response.json()) as UploadTicket;
       projectId = ticket.projectId;
+      const refused = (await prepare?.(projectId)) ?? null;
+      if (refused) return fail(refused);
 
       const status = await put({
         url: ticket.uploadUrl,

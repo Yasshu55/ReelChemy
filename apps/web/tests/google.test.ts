@@ -304,19 +304,20 @@ describe("pages", () => {
     pageCookies.clear();
     for (const [name, value] of Object.entries(env)) vi.stubEnv(name, String(value));
   });
+  const dashboard = () => DashboardPage({ searchParams: Promise.resolve({}) });
   const login = () => LoginPage({ searchParams: Promise.resolve({}) });
 
   it("sends anonymous and forged visitors from the dashboard to login", async () => {
-    await expect(DashboardPage()).rejects.toThrow("redirect /login?resume");
+    await expect(dashboard()).rejects.toThrow("redirect /login?resume");
     pageCookies.set("rc_access", "forged");
-    await expect(DashboardPage()).rejects.toThrow("redirect /login?resume");
+    await expect(dashboard()).rejects.toThrow("redirect /login?resume");
     await expect(login()).resolves.toBeTruthy();
   });
 
   it("shows the dashboard to a signed-in user, who skips login", async () => {
     const userId = "3f0c8a52-6d0e-4a57-9d3e-0b6c1f2a4e77";
     pageCookies.set("rc_access", await signAccessToken(env, userId));
-    await expect(DashboardPage()).resolves.toBeTruthy();
+    await expect(dashboard()).resolves.toBeTruthy();
     await expect(login()).rejects.toThrow("redirect /dashboard");
   });
 });

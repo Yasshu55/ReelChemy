@@ -68,7 +68,7 @@
     - Asking to correct only the refused ideas works better than asking for everything again, which returned the same mistakes.
     - The first export showed takeaways next to an empty page. They now lie over the speaker.
     - A clip with two people and wide shots does not suit the fixed crop: the middle of a wide shot is empty. That is AE.7.
-    - A phrase of a takeaway is also in the caption below it. Whether captions should make way is open, for AE.8.
+    - A phrase of a takeaway is also in the caption below it. Since CF.8 the caption makes way.
   - Files: W/app/editor/[id]/{AutoEdit,Idea,Sample,Studio,Preview,Export}.tsx, W/lib/{proposal-client,review,edit-store,proposals}.ts, W/db/proposals.ts, packages/editorial/src/{plan,check}.ts. Tests: tests/auto-edit.spec.ts, apps/web/tests/{review,studio}.test.ts, and cases in tests/proposals.test.ts and packages/editorial/tests.
   - **The browser tries out ideas with the server's own code** (applyGroups). So it can play a cut before it is made, show the words that are left, and name an idea that does not work with the others. The server checks all of it again.
   - Each scene shows a small layout with stand-in shapes, never a graphic from the user's figures. Those are drawn after the approval.
@@ -91,9 +91,14 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
   - Many portraits on Wikimedia are CC BY-SA and are not used. Pixabay is not connected.
 - [x] **CF.4 Pauses and sounds.** Gentler pauses by default, and five new sounds, which came with CF.1.
 - [x] **CF.5 Automatic run.** From ingest to MP4 without a click. Check with `pnpm exec vitest run tests/run.test.ts`.
-- [ ] **CF.6 Start box.** Video, pictures, wish, style and model in one place.
-- [ ] **CF.7 Result.** The finished video on the dashboard, with download and edit.
-- [ ] **CF.8 Trial.** A real clip, a real model, real clips and a real export.
+- [x] **CF.6 Start box.** Video, pictures, wish and model in one place. There is one style, so there is no choice of it yet. Check with `pnpm exec vitest run apps/web/tests/start.test.ts`.
+- [x] **CF.7 Result.** The progress and the finished video on the dashboard, with download, credits and edit. Doubtful cuts wait in the editor. Check with `pnpm exec playwright test tests/dashboard.spec.ts`.
+- [x] **CF.8 Trial.** A real clip, a real model, real clips and a real export.
+  - Status: on 2026-12-24 a 59 s podcast clip and one demo picture went through the whole start box with Claude Code (Sonnet), Coverr and a real export. The database, the storage and the speech service were local stand-ins, so **the run with Neon, R2 and real speech is the owner's test.**
+  - Planning took 39 s, the clips 28 s, the export 6.6 minutes. The plan had 9 scenes with 2 clips, and 2 doubtful cuts waited in the editor. The highlighter sat on the line that was spoken about.
+  - Fixed after looking at the frames: a takeaway beside the speaker now takes the place of the caption, so nothing is written twice or over the face. A clip that opens a scene is there from the start of the move. The paper is drawn wherever the speaker does not cover it, also after a very short shot. Bullets are ticks, so the instructions keep them away from headings that say no.
+  - On Windows and macOS the export now draws with the graphics card: 181 frames took 33 s instead of 55 s on this computer. The whole export was not timed again.
+  - Open: a phrase that is still being said when a scene closes can cross the face for a few frames, because words never move while they show.
 
 ### Complete the reference workflows
 

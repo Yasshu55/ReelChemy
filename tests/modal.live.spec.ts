@@ -65,11 +65,13 @@ test("a clip goes from upload to a signed download", async ({ page, browser }) =
   await db.insert(users).values([owner, stranger].map((id) => ({ id, email: `${id}@e2e.test` })));
   await startSession(page.context(), { env, db }, owner);
   await page.goto("/dashboard");
-  await page.locator('input[type="file"]').setInputFiles(requireClip());
+  await page.locator('input[type="file"]').first().setInputFiles(requireClip());
+  await page.getByRole("combobox", { name: "Edit" }).selectOption("captions");
+  await page.getByRole("button", { name: "Create video" }).click();
   await expect(page.getByRole("region", { name: "Upload a video" })).toContainText("Processing has started.", { timeout: 180_000 });
-  const entry = page.getByRole("listitem").first();
+  const entry = page.getByRole("region", { name: "Your projects" }).getByRole("listitem").first();
   await expect(entry).toContainText("Ready", { timeout: 6 * 60_000 });
-  await entry.getByRole("link").first().click();
+  await entry.getByRole("link", { name: "Edit" }).click();
   await expect(saved(page)).toHaveText("Version 1 saved", { timeout: 60_000 });
   const [project] = await db.select().from(projects).where(eq(projects.userId, owner));
   const id = project!.id;

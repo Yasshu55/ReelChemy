@@ -1,0 +1,119 @@
+// The box on the dashboard and what it says about a run, without a browser.
+import { describe, expect, it, vi } from "vitest";
+import type { Project } from "../src/lib/project-client.ts";
+import type { ExportState } from "../src/lib/render-client.ts";
+import { creditsOf, describeRun } from "../src/lib/run-progress.ts";
+import { createStart, type StartChoice } from "../src/lib/start-client.ts";
+
+const choice: StartChoice = { mode: "full", model: "opus", pace: "gentle", footage: false, wish: " " };
+const picture = (name: string, note = "", size = 4) => ({ id: name, note, file: new File([new Uint8Array(size)], name, { type: "image/png" }) });
+
+function start(changes: Partial<StartChoice> = {}, pictures = [picture("IMG_1.png"), picture("b.png", "  After  ")]) {
+  const calls: { path: string; body: Record<string, unknown> }[] = [];
+  const puts: string[] = [];
+  const answers: Record<string, (() => Response | Promise<Response>)[]> = {};
+  const video: (number | "offline")[] = [];
+  const run = createStart({ video: new File([new Uint8Array(9)], "clip.mp4"), pictures, choice: { ...choice, ...changes } }, {
+    readDuration: async () => 30,
+    apiFetch: async (path, init) => {
+      const kind = path.split("/").at(-1)!;
+      calls.push({ path: kind, body: init?.body ? JSON.parse(String(init.body)) : {} });
+      const next = answers[kind]?.shift();
+      if (next) return next();
+      if (kind === "presign") return Response.json({ projectId: "p1", uploadUrl: "https://r2/video", contentType: "video/mp4" });
+      if (kind === "assets") return Response.json({ assetId: "a1", uploadUrl: "https://r2/picture" });
+      return Response.json({}, { status: 202 });
+    },
+    put: async ({ url }) => {
+      puts.push(url);
+      const answer = url.endsWith("video") ? (video.shift() ?? 200) : 200;
+      if (answer === "offline") throw new Error("offline");
+      return answer;
+    },
+  });
+  return { run: () => run(new AbortController().signal, vi.fn()), calls, puts, answers, video };
+}
+
+describe("the start", () => {
+  it("notes the wishes before the file and starts only when all has arrived", async () => {
+    const { run, calls } = start({ wish: "Calm" });
+    expect(await run()).toEqual({ ok: true, projectId: "p1", processing: null, lostPictures: [] });
+    const paths = calls.map(({ path }) => path);
+    expect(paths.slice(0, 2)).toEqual(["presign", "run"]);
+    expect(paths.at(-1)).toBe("ingest");
+    expect(calls[1]!.body).toEqual({ mode: "full", model: "opus", pace: "gentle", footage: false, wish: "Calm" });
+    // A picture without a note is named by its file.
+    expect(calls.filter(({ path }) => path === "assets").map(({ body }) => body.description)).toEqual(["IMG_1", "After"]);
+  });
+
+  it("does not send a picture twice when it tries again", async () => {
+    const { run, calls, video } = start();
+    video.push("offline");
+    expect(await run()).toEqual({ ok: false, error: "failed" });
+    expect(calls.map(({ path }) => path)).not.toContain("ingest");
+    expect(await run()).toMatchObject({ ok: true });
+    expect(calls.filter(({ path }) => path === "assets")).toHaveLength(2);
+    expect(calls.filter(({ path }) => path === "ingest")).toHaveLength(1);
+  });
+
+  it("goes on without a picture that cannot be used, and says so", async () => {
+    const { run, answers } = start();
+    answers.assets = [() => Response.json({ error: "too_many_images" }, { status: 409 })];
+    expect(await run()).toMatchObject({ ok: true, lostPictures: [expect.stringMatching(/^IMG_1\.png: /)] });
+  });
+
+  it("sends nothing more if the wishes were not saved", async () => {
+    const { run, answers, puts } = start();
+    answers.run = [() => Response.json({}, { status: 401 })];
+    expect(await run()).toEqual({ ok: false, error: "signed_out" });
+    expect(puts).toEqual([]);
+  });
+
+  it("leaves pictures out of a video with captions only", async () => {
+    const { run, calls } = start({ mode: "captions" });
+    expect(await run()).toMatchObject({ ok: true });
+    expect(calls.map(({ path }) => path)).toEqual(["presign", "run", "ingest"]);
+  });
+});
+
+describe("the progress", () => {
+  type Run = NonNullable<Project["run"]>;
+  const run = (changes: Partial<Run> = {}): Run => ({
+    mode: "full", model: "sonnet", pace: "gentle", footage: true, step: "waiting", note: null, errorCode: null, renderJobId: null, leftOut: [], ...changes,
+  });
+  const at = (changes: Partial<Run>, render: ExportState | null = null, status: Project["status"] = "ready") =>
+    describeRun({ status, errorCode: null, run: run(changes) }, render);
+  const now = (progress: ReturnType<typeof at>) => progress.steps.find(({ state }) => state === "now")?.label;
+  const render = (changes: Partial<ExportState>): ExportState => ({ status: "rendering", progressPct: 40, errorCode: null, downloadUrl: null, ...changes });
+
+  it("names one step after the other", () => {
+    expect(now(at({}, null, "ingesting"))).toBe("Listening to your words");
+    expect(now(at({ step: "planning" }))).toBe("Planning the edit");
+    expect(now(at({ step: "clips" }))).toBe("Finding clips");
+    expect(at({ footage: false }).steps.map(({ label }) => label)).not.toContain("Finding clips");
+    expect(at({ mode: "captions" }).steps).toHaveLength(2);
+    expect(at({ step: "rendering" }, render({}))).toMatchObject({ percent: 40, isRunning: true, failure: null });
+  });
+
+  it("ends with the video, or with what can be done", () => {
+    const done = at({ step: "rendering", note: "no_ideas" }, render({ status: "completed", downloadUrl: "https://r2/x" }));
+    expect(done).toMatchObject({ videoUrl: "https://r2/x", isRunning: false, percent: null, note: expect.stringContaining("captions") });
+    expect(done.steps.every(({ state }) => state === "done")).toBe(true);
+    expect(at({ step: "failed", errorCode: "worker_unreachable" })).toMatchObject({ isRunning: false, failure: { retry: "run", message: "The export service is not running." } });
+    expect(at({ step: "rendering" }, render({ status: "failed", errorCode: "render_deadline" }))).toMatchObject({ isRunning: false, failure: { retry: "run" } });
+    expect(describeRun({ status: "failed", errorCode: "media_no_audio", run: run() }, null)).toMatchObject({ failure: { retry: null } });
+    expect(describeRun({ status: "failed", errorCode: "ingest_deadline", run: run() }, null)).toMatchObject({ failure: { retry: "ingest" } });
+    expect(at({}, null, "uploading")).toMatchObject({ isRunning: false, failure: { retry: "ingest" } });
+  });
+
+  it("credits only what the video shows, once", () => {
+    const stock = (id: string, credit: string | null) => ({ id, credit, sourceUrl: `https://x/${id}` });
+    const words = [1, 2].map((n) => ({ id: `w_${n}`, text: "word", startMs: n * 1_000, endMs: n * 1_000 + 500, deleted: false }));
+    const clip = (assetId: string) => ({ id: assetId, firstWordId: "w_1", lastWordId: "w_2", layout: "cover", framing: { move: "hold", wordId: null }, elements: [{ kind: "clip", assetId }], reveals: [] });
+    const project = {
+      assets: [stock("a", "Coverr"), stock("b", "Coverr"), stock("c", "Ann, CC BY"), stock("d", null)],
+      current: { edl: { words, keepSegments: [{ startMs: 0, endMs: 3_000 }], scenes: ["a", "b", "d"].map(clip) } },
+    } as unknown as Project;
+    expect(creditsOf(project)).toEqual([{ credit: "Coverr", url: "https://x/a" }]);
+  });
+});

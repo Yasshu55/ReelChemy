@@ -18,7 +18,8 @@ export function ProjectStatus({
   title,
   status,
   errorCode,
-}: Progress & { projectId: string; title: string }) {
+  hasRun,
+}: Progress & { projectId: string; title: string; hasRun: boolean }) {
   const router = useRouter();
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
@@ -54,6 +55,15 @@ export function ProjectStatus({
     return (
       <span className="flex items-center gap-3 text-sm">
         <span className="text-green-300">Ready</span>
+        {hasRun && (
+          <Link
+            href={`/dashboard?project=${projectId}`}
+            aria-label={`Show: ${title}`}
+            className="shrink-0 rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-900"
+          >
+            Show
+          </Link>
+        )}
         <Link
           href={`/editor/${projectId}`}
           aria-label={`Edit: ${title}`}

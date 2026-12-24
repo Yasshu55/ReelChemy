@@ -2,7 +2,7 @@ import type { Analysis, EdlV1, Transcript } from "@reelchemy/edl";
 import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./client";
-import { edlVersions, projects, renderJobs } from "./schema";
+import { editRuns, edlVersions, projects, renderJobs } from "./schema";
 
 // Queries for a browser filter by the owner. Queries for the worker find a
 // project only by its current attempt. Keep it that way.
@@ -58,8 +58,11 @@ export function listProjects(db: Db, userId: string) {
       status: projects.status,
       errorCode: projects.errorMessage,
       createdAt: projects.createdAt,
+      /** It was started in the box on the dashboard. */
+      hasRun: sql<boolean>`${editRuns.id} is not null`.mapWith(Boolean),
     })
     .from(projects)
+    .leftJoin(editRuns, eq(editRuns.projectId, projects.id))
     .where(eq(projects.userId, userId))
     .orderBy(desc(projects.createdAt))
     .limit(50);

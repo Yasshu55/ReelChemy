@@ -23,6 +23,7 @@ import { Controls } from "./Controls";
 import { Export, lastJob } from "./Export";
 import { History } from "./History";
 import { Images } from "./Images";
+import { LeftOut } from "./LeftOut";
 import { Preview, type Trial } from "./Preview";
 import { Transcript } from "./Transcript";
 import { useAssets } from "./useAssets";
@@ -197,6 +198,7 @@ function Workspace({
       </section>
       <div className="flex min-w-0 flex-col gap-8">
         <History snapshot={snapshot} store={store} />
+        <LeftOut project={project} snapshot={snapshot} store={store} />
         <AutoEdit
           project={project}
           snapshot={snapshot}

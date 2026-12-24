@@ -19,6 +19,8 @@ export async function addSession(
 export interface StorageOptions {
   /** The file any upload sends. Playwright does not expose its bytes. */
   upload?: string;
+  /** The same for any upload of a picture. */
+  picture?: string;
   /** Change these at any time to play a slow or failing network. */
   latencyMs?: number;
   refuse?: (url: URL) => boolean;
@@ -55,7 +57,7 @@ export async function routeStorage(
       method,
       headers: { ...(range ? { range } : {}), ...(type ? { "content-type": type } : {}) },
       ...(method === "PUT" && options.upload
-        ? { body: await readFile(options.upload) }
+        ? { body: await readFile(type?.startsWith("image/") && options.picture ? options.picture : options.upload) }
         : {}),
     });
     await route

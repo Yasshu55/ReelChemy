@@ -107,7 +107,7 @@ A production-grade, browser-based AI video editor for 9:16 vertical talking-head
 │       │   │   └── telemetry.ts   # pipeline_runs logger
 │       │   ├── app/
 │       │   │   ├── (auth)/        # login, signup
-│       │   │   ├── dashboard/     # project list + upload dropzone
+│       │   │   ├── dashboard/     # start box, progress, finished video, project list
 │       │   │   ├── editor/[id]/   # Studio UI: Remotion Player + Transcript + AI Chat
 │       │   │   ├── benchmarks/    # Static public eval viewer (built in final layer)
 │       │   │   └── api/           # REST routes (see Section 6)
@@ -522,6 +522,8 @@ From the upload to the finished MP4 without a click. There is no approval, becau
 
 The ingest webhook starts it after its answer. Each step is noted before it begins, under a lease of 330 s. If the process ends, the next read of the project after the lease goes on. A process that lost its lease stops at its next step. The steps: wait up to 90 s for the user's pictures and look at them, ask for the plan, find and fetch the clips, apply every idea that is not doubtful in one `ai_director` version, export. Ideas that fail together are left out one by one. If there is no plan, for whatever reason, the video is still exported with captions, and `note` says why. `captions` skips everything between ingest and export.
 
+The dashboard has one box for the video, up to 8 pictures with a note each, a wish of up to 500 characters, and the choices above. It stores the choices, then sends the files, and starts the ingest when all has arrived. A picture that fails is named and left out. Below it, the page follows the run and then shows the video, its download, and the credits of the library files that it shows.
+
 ---
 
 ## 7. Media & Render Pipeline Mechanics (Critical Engineering Details)
@@ -576,13 +578,13 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Phrases, not word counts.** Break at cuts and sentence ends, then prefer commas. A phrase has at most `wordsPerLine` words and two lines. Never separate a figure from its unit or split a run of focus or handwriting. Avoid leaving one word alone if the phrase before it can give one up.
 - **Lettering.** Heavy sans for speech and data, with upright tabular figures. `script` uses a real connected handwriting font. If that font lacks the word's writing system, draw the sans face in the focus color instead. Never slant a font to imitate handwriting.
 - **Stable layout.** Measure the whole phrase before it appears, from the letter widths in `measure.ts`, so preview and export break lines alike. A phrase that is too wide is drawn smaller. No highlight, scale or underline may move another word or change a line break.
-- **Readable.** Warm apricot on footage, burnt orange `#D9480F` on paper. Add a soft backing where contrast with the footage is below 4.5:1. Captions stay visible in every layout, clear of the face, the graphic and the outer 6 % of the picture. `positionY` applies to the speaker layout. The other layouts place the caption themselves.
+- **Readable.** Warm apricot on footage, burnt orange `#D9480F` on paper. Add a soft backing where contrast with the footage is below 4.5:1. Captions stay visible in every layout, except for the words that a takeaway shows large in their place in the layout `speaker`, and clear of the face, the graphic and the outer 6 % of the picture. `positionY` applies to the speaker layout. The other layouts place the caption themselves.
 
 ### 7.7 Scenes
 
 - **One composition.** Layouts and elements are components in `packages/remotion/src/scenes`. Every value they draw is a function of the frame and the props. No clock, no randomness, no state from the frame before, no network at draw time.
 - **The speaker never restarts.** A layout change moves, scales and clips the one muted video layer of §7.4. It does not mount a second video, and the sequence and seek rules stay the same.
-- **Movement.** Layout changes take 10 frames. They start 7 frames before the first word of the scene, so the caption finds its place clear, and a finished phrase leaves before the move. `push_in` grows the picture by 5 % over the scene. `punch_in` grows it by 8 % within 6 frames of its word. Every element holds still for at least 12 frames before it leaves.
+- **Movement.** Layout changes take 10 frames. They start 7 frames before the first word of the scene, so the caption finds its place clear, and a finished phrase leaves before the move. `push_in` grows the picture by 5 % over the scene. `punch_in` grows it by 8 % within 6 frames of its word. Every element holds still for at least 12 frames before it leaves. A `full` clip that comes within 15 frames of the start of its scene is there from the start of the move, so no empty page shows.
 - **Crop.** Center the speaker on `speakerFocus`, in percent of the 9:16 picture. Without one, use 50 % across and 35 % down, where a face is in most selfie videos. Keep the existing crop for documents without scenes.
 - **Style.** `packages/remotion/src/theme.ts` holds the one default style: off-white grid paper, ink, white cards and one accent. The accent is the highlight color of the user if it can be read on paper. On paper, a focus in a caption is white text on a block of the accent.
 - **Evidence.** The newest picture is large. Earlier ones step aside, small and pale, with an arrow to the next. A circle or highlight is drawn on its word. If the marked part would be too small to read on a phone, the picture moves closer to it.

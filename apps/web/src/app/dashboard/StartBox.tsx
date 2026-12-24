@@ -1,0 +1,337 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { IMAGE_TYPES, isImageType, MAX_DESCRIPTION_LENGTH, MAX_IMAGES } from "@/lib/asset-rules";
+import { describeFailure } from "@/lib/ingest-client";
+import { MAX_PROMPT_LENGTH } from "@/lib/limits";
+import { sessionClient } from "@/lib/session-client";
+import { checkPicture, createStart, type StartChoice, type StartPicture } from "@/lib/start-client";
+import { putWithProgress, readVideoDuration, type UploadError } from "@/lib/upload-client";
+import { ACCEPTED_FILES } from "@/lib/upload-rules";
+
+const MESSAGES: Record<UploadError, string> = {
+  cancelled: "Upload cancelled.",
+  empty: "That file is empty.",
+  failed: "The upload did not finish. Check your connection and try again.",
+  rate_limited: "Too many uploads. Please wait ten minutes and try again.",
+  signed_out: "Your session ended. Please sign in again.",
+  too_large: "That file is over 100 MB.",
+  too_long: "That video is over 60 seconds.",
+  unsupported_type: "Please choose an MP4, MOV or WebM file.",
+};
+
+type State =
+  | { step: "idle" }
+  | { step: "uploading"; name: string; fraction: number }
+  | { step: "failed"; error: UploadError }
+  | { step: "done"; name: string; problem: string | null; lostPictures: string[] };
+
+const FIRST_CHOICE: Omit<StartChoice, "wish"> = { mode: "full", model: "sonnet", pace: "gentle", footage: true };
+const quiet = "rounded-lg border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-800 disabled:opacity-50";
+
+/** One box for everything: the video, pictures, a wish and a few choices. */
+export function StartBox() {
+  const router = useRouter();
+  const [state, setState] = useState<State>({ step: "idle" });
+  const [video, setVideo] = useState<File | null>(null);
+  const [pictures, setPictures] = useState<(StartPicture & { url: string })[]>([]);
+  const [wish, setWish] = useState("");
+  const [choice, setChoice] = useState(FIRST_CHOICE);
+  const [problem, setProblem] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const controller = useRef<AbortController | null>(null);
+  /** The same start again, unless something in the box was changed. */
+  const again = useRef<ReturnType<typeof createStart> | null>(null);
+  const videoInput = useRef<HTMLInputElement>(null);
+  const mounted = useRef(false);
+  const busy = state.step === "uploading";
+  const isFull = choice.mode === "full";
+
+  useEffect(() => {
+    // A file chosen before this code had loaded is still waiting in the input.
+    take(Array.from(videoInput.current?.files ?? []));
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      // In development React removes and restores this component once, right
+      // after it loads. Only a real removal may cancel an upload.
+      setTimeout(() => {
+        if (!mounted.current) controller.current?.abort();
+      });
+    };
+  }, []);
+
+  // Leaving the page stops the upload, so let the browser ask first.
+  useEffect(() => {
+    if (!busy) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [busy]);
+
+  function changed() {
+    again.current = null;
+    setProblem(null);
+    setState((old) => (old.step === "uploading" ? old : { step: "idle" }));
+  }
+
+  /** Sorts what was dropped, pasted or chosen into the video and the pictures. */
+  function take(files: File[]) {
+    if (files.length === 0) return;
+    changed();
+    const isPicture = ({ type }: File) => isImageType(type);
+    const film = files.find((file) => !isPicture(file));
+    if (film) setVideo(film);
+    const found = files.filter(isPicture);
+    const refused = found.map(checkPicture).filter((one) => one !== null);
+    const good = found.filter((file) => checkPicture(file) === null);
+    setPictures((old) => {
+      const room = Math.max(0, MAX_IMAGES - old.length);
+      return [...old, ...good.slice(0, room).map((file) => ({ id: crypto.randomUUID(), file, note: "", url: URL.createObjectURL(file) }))];
+    });
+    if (refused.length > 0) setProblem(refused.join(" "));
+    else if (good.length > MAX_IMAGES - pictures.length) setProblem(`A video can have ${MAX_IMAGES} pictures.`);
+  }
+
+  async function start(event: FormEvent) {
+    event.preventDefault();
+    if (!video || busy) return;
+    const { name } = video;
+    again.current ??= createStart(
+      { video, pictures, choice: { ...choice, wish } },
+      { apiFetch: sessionClient().apiFetch, put: putWithProgress, readDuration: readVideoDuration },
+    );
+    const abort = new AbortController();
+    controller.current = abort;
+    setProblem(null);
+    setState({ step: "uploading", name, fraction: 0 });
+    const result = await again.current(abort.signal, (fraction) => setState({ step: "uploading", name, fraction }));
+    if (!result.ok) return setState({ step: "failed", error: result.error });
+    again.current = null;
+    pictures.forEach(({ url }) => URL.revokeObjectURL(url));
+    setVideo(null);
+    setPictures([]);
+    setWish("");
+    setState({ step: "done", name, problem: result.processing, lostPictures: result.lostPictures });
+    router.push(`/dashboard?project=${result.projectId}`, { scroll: false });
+    router.refresh();
+  }
+
+  const percent = busy ? Math.round(state.fraction * 100) : 0;
+  const set = (change: Partial<typeof FIRST_CHOICE>) => {
+    changed();
+    setChoice((old) => ({ ...old, ...change }));
+  };
+  return (
+    <form
+      aria-label="Upload a video"
+      role="region"
+      onSubmit={(event) => void start(event)}
+      onPaste={(event: ClipboardEvent) => {
+        const files = Array.from(event.clipboardData.files);
+        if (files.length === 0 || busy) return;
+        event.preventDefault();
+        take(files);
+      }}
+      onDragOver={(event: DragEvent) => {
+        event.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event: DragEvent) => {
+        event.preventDefault();
+        setDragging(false);
+        if (!busy) take(Array.from(event.dataTransfer.files));
+      }}
+      className={`flex flex-col gap-4 rounded-2xl border bg-neutral-900 p-5 ${dragging ? "border-white" : "border-neutral-700"}`}
+    >
+      <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
+        <legend className="sr-only">New video</legend>
+        {(video || pictures.length > 0) && (
+          <ul aria-label="Files" className="grid gap-3 sm:grid-cols-2">
+            {video && (
+              <li className="flex items-center gap-3 rounded-lg border border-neutral-700 p-2 sm:col-span-2">
+                <span aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded bg-neutral-800">
+                  <svg viewBox="0 0 24 24" className="size-6 fill-current">
+                    <path d="M7 4.5v15l12.5-7.5z" />
+                  </svg>
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium">{video.name}</span>
+                  <span className="text-sm text-neutral-400">{Math.max(0.1, video.size / 1_048_576).toFixed(1)} MB</span>
+                </span>
+                <button
+                  type="button"
+                  className="px-2 text-sm underline"
+                  aria-label={`Remove ${video.name}`}
+                  onClick={() => {
+                    changed();
+                    setVideo(null);
+                  }}
+                >
+                  Remove
+                </button>
+              </li>
+            )}
+            {pictures.map(({ id, file, note, url }) => (
+              <li key={id} className={`flex gap-3 rounded-lg border border-neutral-700 p-2 ${isFull ? "" : "opacity-50"}`}>
+                {/* Already in memory, so there is nothing to optimize. */}
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={url} alt="" className="size-14 shrink-0 rounded bg-neutral-800 object-cover" />
+                <span className="flex min-w-0 flex-1 flex-col gap-1">
+                  <input
+                    aria-label={`What ${file.name} shows`}
+                    placeholder="What does it show?"
+                    value={note}
+                    maxLength={MAX_DESCRIPTION_LENGTH}
+                    onChange={({ target }) => {
+                      changed();
+                      setPictures((old) => old.map((one) => (one.id === id ? { ...one, note: target.value } : one)));
+                    }}
+                    className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm"
+                  />
+                  <button
+                    type="button"
+                    className="self-start text-sm underline"
+                    aria-label={`Remove ${file.name}`}
+                    onClick={() => {
+                      changed();
+                      URL.revokeObjectURL(url);
+                      setPictures((old) => old.filter((one) => one.id !== id));
+                    }}
+                  >
+                    Remove
+                  </button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <textarea
+          aria-label="What you want"
+          rows={2}
+          maxLength={MAX_PROMPT_LENGTH}
+          disabled={!isFull}
+          value={wish}
+          onChange={({ target }) => {
+            changed();
+            setWish(target.value);
+          }}
+          placeholder={isFull ? "Anything special? For example: show the before and after pictures when I name the numbers. (optional)" : "Captions only: your words, shorter pauses, nothing else."}
+          className="w-full resize-y bg-transparent text-base placeholder:text-neutral-400 focus:outline-none"
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <FileButton label={video ? "Another video" : "Choose a video"} isMain={!video}>
+            <input ref={videoInput} type="file" accept={ACCEPTED_FILES} className="sr-only" onChange={({ target }) => takeInput(target, take)} />
+          </FileButton>
+          <FileButton label="Add pictures">
+            <input type="file" multiple accept={IMAGE_TYPES.join(",")} className="sr-only" onChange={({ target }) => takeInput(target, take)} />
+          </FileButton>
+          <span className="text-sm text-neutral-400">
+            {video ? "Pictures can prove what you say, for example screenshots." : "Or drop files here. MP4, MOV or WebM, up to 60 seconds and 100 MB."}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-neutral-800 pt-4 text-sm">
+          <Choice label="Edit" value={choice.mode} onChange={(mode) => set({ mode })} options={{ full: "Full edit", captions: "Captions only" }} />
+          {isFull && (
+            <Choice label="AI model" value={choice.model} onChange={(model) => set({ model })} options={{ sonnet: "Claude Sonnet", opus: "Claude Opus" }} />
+          )}
+          <Choice label="Pauses" value={choice.pace} onChange={(pace) => set({ pace })} options={{ gentle: "Natural", tight: "Short" }} />
+          {isFull && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={choice.footage} onChange={({ target }) => set({ footage: target.checked })} className="size-4 accent-white" />
+              Add stock clips
+            </label>
+          )}
+          <button
+            type="submit"
+            disabled={!video || busy}
+            className="ml-auto rounded-lg bg-white px-5 py-2 font-medium text-neutral-950 hover:bg-neutral-200 disabled:opacity-40"
+          >
+            {state.step === "failed" ? "Try again" : "Create video"}
+          </button>
+        </div>
+        {isFull && pictures.length > 0 && (
+          <p className="text-sm text-neutral-400">The AI model looks at your pictures to find what to point at.</p>
+        )}
+      </fieldset>
+
+      {busy && (
+        <div className="flex items-center gap-4">
+          <p className="max-w-[40%] truncate text-sm">Uploading {state.name}</p>
+          <progress aria-label="Upload progress" max={100} value={percent} className="min-w-0 flex-1 accent-white" />
+          <p className="text-sm text-neutral-300 tabular-nums">{percent}%</p>
+          <button type="button" onClick={() => controller.current?.abort()} className={quiet}>
+            Cancel
+          </button>
+        </div>
+      )}
+      {(problem ?? state.step === "failed") && (
+        <p role="alert" className="text-sm text-red-300">
+          {problem ?? (state.step === "failed" && MESSAGES[state.error])}
+        </p>
+      )}
+      {state.step === "done" && (
+        <div role="status" className="flex flex-col gap-1 text-sm text-green-300">
+          <p>
+            Uploaded {state.name}.{" "}
+            {state.problem === null ? "Processing has started." : `${describeFailure(state.problem).message} Try again below.`}
+          </p>
+          {state.lostPictures.map((line) => (
+            <p key={line} className="text-yellow-200">
+              Not added: {line}
+            </p>
+          ))}
+        </div>
+      )}
+    </form>
+  );
+}
+
+/** Lets the same file be chosen again. */
+function takeInput(input: HTMLInputElement, take: (files: File[]) => void) {
+  const files = Array.from(input.files ?? []);
+  input.value = "";
+  take(files);
+}
+
+function FileButton({ label, isMain = false, children }: { label: string; isMain?: boolean; children: ReactNode }) {
+  return (
+    <label
+      className={`cursor-pointer rounded-lg px-3 py-1.5 text-sm has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-white ${
+        isMain ? "bg-white font-medium text-neutral-950 hover:bg-neutral-200" : "border border-neutral-700 hover:bg-neutral-800"
+      }`}
+    >
+      {label}
+      {children}
+    </label>
+  );
+}
+
+function Choice<T extends string>({ label, value, options, onChange }: {
+  label: string;
+  value: T;
+  options: Record<T, string>;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2">
+      <span className="text-neutral-400">{label}</span>
+      <select
+        value={value}
+        onChange={({ target }) => onChange(target.value as T)}
+        className="rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5"
+      >
+        {(Object.entries(options) as [T, string][]).map(([key, text]) => (
+          <option key={key} value={key}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

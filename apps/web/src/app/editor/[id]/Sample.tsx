@@ -68,13 +68,17 @@ function Part({ element, box, picture, isOnPaper }: {
   );
 }
 
+const stillOf = (picture: { url: string; durationMs?: number } | undefined) =>
+  picture?.durationMs === undefined ? picture?.url : undefined;
+
 /**
  * How a scene divides the picture: the real layout with stand-in shapes. The
  * real graphic is made only after the user said yes (SPEC.md §6.7).
  */
 export function Sample({ scene, pictures }: {
   scene: Omit<Scene, "id">;
-  pictures: Record<string, { url: string }>;
+  /** Those in memory. A clip has a length, and gets a stand-in shape. */
+  pictures: Record<string, { url: string; durationMs?: number }>;
 }) {
   const { speaker, graphic, caption } = LAYOUTS[scene.layout];
   const isOnPaper = scene.layout !== "speaker";
@@ -96,7 +100,7 @@ export function Sample({ scene, pictures }: {
           key={index}
           element={element}
           box={element.kind === "clip" && element.treatment === "full" && scene.layout === "band" ? BAND_AREA : boxes[index]!}
-          picture={pictures[assetIdsOf(element).at(-1) ?? ""]?.url}
+          picture={stillOf(pictures[assetIdsOf(element).at(-1) ?? ""])}
           isOnPaper={isOnPaper}
         />
       ))}

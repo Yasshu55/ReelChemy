@@ -64,10 +64,11 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | Required. OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | Needed only for projects that use Deepgram, the default |
 | `SARVAM_API_KEY` | worker, web | 1.11, 3.1 | Needed only for projects that use Sarvam, or for `LLM_PROVIDER=sarvam` |
-| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and Auto Edit suggestions. Without them only manual edits work. `google`, `openrouter`, `cerebras`, `groq` or `sarvam` |
+| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and the automatic edit. Without them a video gets captions and cuts only. With `local-cli` the dashboard chooses Sonnet or Opus itself. `google`, `openrouter`, `cerebras`, `groq` or `sarvam` |
 | `LLM_REASONING` | web | 3.1 | Optional, default `none`. Models that always think refuse `none`, so give those their lowest level |
 | `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CEREBRAS_API_KEY`, `GROQ_API_KEY` | web | 3.1 | Only the chosen vendor's key is needed |
 | `ALLOW_LOCAL_CLI_LLM` | web, local AI | 3.2 | Development only. Must be exactly `true` for `LLM_PROVIDER=local-cli` |
+| `COVERR_API_KEY` | web | CF.3 | Optional. Clips for the automatic edit. Without it only photos from Wikimedia Commons are used |
 | `LOCAL_CLI_PATH` | local AI | 3.2 | Optional. Full path of `claude.exe` if it is not on PATH |
 | `LOCAL_CLI_PORT` | web, local AI | 3.2 | Optional, default 4101 |
 | `LANGFUSE_BASE_URL`, `LANGFUSE_PROJECT_ID`, `LANGFUSE_SECRET_KEY` | web | 3.4 | Optional, all three or none. Sends tokens, cost, time and result of each AI edit to Langfuse, never any text. The base URL depends on your region |
