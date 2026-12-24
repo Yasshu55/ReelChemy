@@ -1,12 +1,18 @@
-import { type EdlV1, placeWords, type Scene, type SceneElement } from "@reelchemy/edl";
+import { type EdlV1, partsOf, placeWords, type Scene, type SceneElement } from "@reelchemy/edl";
 import { useMemo } from "react";
 import { useCurrentFrame } from "remotion";
+import { textColors } from "../theme.ts";
+import { Card } from "./Card.tsx";
+import { Clip } from "./Clip.tsx";
 import { comparisonUnits, Comparison } from "./Comparison.tsx";
 import type { ElementProps } from "./element.ts";
+import { Evidence } from "./Evidence.tsx";
+import { Figure } from "./Figure.tsx";
+import { List } from "./List.tsx";
 import { Paper } from "./Paper.tsx";
 import { PaperStack } from "./PaperStack.tsx";
 import { type AssetFiles, Picture } from "./Picture.tsx";
-import { type Box, LAYOUTS, movingInto, type Shot, shotIndexAt } from "./stage.ts";
+import { BAND_AREA, type Box, cardArea, LAYOUTS, movingInto, type Shot, shotIndexAt } from "./stage.ts";
 import { Takeaway } from "./Takeaway.tsx";
 import { Heading, HEADING_HEIGHT } from "./Heading.tsx";
 
@@ -17,6 +23,8 @@ const LEAVE_FRAMES = 5;
 /** What an element needs of the height, next to the others in its scene. */
 function weightOf(element: SceneElement): number {
   if (element.kind === "comparison") return comparisonUnits(element);
+  if (element.kind === "list") return element.rows.length * 1.3;
+  if (element.kind === "figure") return 4;
   return element.kind === "takeaway" ? 2.2 : 5;
 }
 
@@ -48,12 +56,21 @@ function Elements({ shot, scene, edl, assets, frame }: SceneProps & { frame: num
     area.height -= HEADING_HEIGHT;
   }
   const boxes = divide(area, scene.elements);
+  const wordsOf = (ids: readonly string[] | null) => (ids ?? []).flatMap((id) => starts.get(id) ?? []);
+  const accent = textColors(edl.captionStyle, "paper").focus;
   const isNamed = scene.elements.some(({ kind }) => kind === "takeaway");
   /** A part without a reveal is there from the start. */
   const partFrame = (element: number, part: number) => {
     const at = scene.reveals.findIndex((reveal) => reveal.element === element && reveal.part === part);
     return shot.revealFrames[at] ?? shot.startFrame;
   };
+  /** Rows and marks without a reveal come with what they belong to. */
+  const partFrames = (element: SceneElement, index: number) =>
+    Array.from({ length: partsOf(element) }, (_, part) => {
+      if (element.kind !== "list") return partFrame(index, part);
+      const isNamedPart = scene.reveals.some((reveal) => reveal.element === index && reveal.part === part);
+      return isNamedPart ? partFrame(index, part) : (wordsOf(element.rows[part]!.wordIds)[0]?.startFrame ?? shot.startFrame);
+    });
   return (
     <>
       {scene.heading !== null && (
@@ -66,23 +83,33 @@ function Elements({ shot, scene, edl, assets, frame }: SceneProps & { frame: num
           startFrame: partFrame(index, 0),
           endFrame: shot.endFrame,
           isReturning: returns(element, scene, edl.scenes ?? []),
+          accent,
         };
         switch (element.kind) {
           case "paper_stack":
             return <PaperStack key={index} {...props} />;
           case "asset":
             return <Picture key={index} {...props} element={element} file={assets?.[element.assetId]} />;
-          case "comparison": {
-            const parts = element.factIds.length + (element.result ? 1 : 0);
-            const partFrames = Array.from({ length: parts }, (_, part) => partFrame(index, part));
-            return <Comparison key={index} {...props} element={element} facts={edl.facts ?? []} partFrames={partFrames} isNamed={isNamed} />;
+          case "comparison":
+            return <Comparison key={index} {...props} element={element} facts={edl.facts ?? []} partFrames={partFrames(element, index)} isNamed={isNamed} />;
+          case "evidence":
+            return <Evidence key={index} {...props} element={element} files={assets} partFrames={partFrames(element, index)} />;
+          case "figure":
+            return <Figure key={index} {...props} element={element} fact={edl.facts?.find(({ id }) => id === element.factId)} label={wordsOf(element.labelWordIds)} />;
+          case "list":
+            return <List key={index} {...props} element={element} rows={element.rows.map(({ wordIds }) => wordsOf(wordIds))} partFrames={partFrames(element, index)} />;
+          case "card":
+            return <Card key={index} {...props} box={cardArea(edl.captionStyle.positionY)} element={element} words={wordsOf(element.wordIds)} detail={wordsOf(element.detailWordIds)} />;
+          case "clip": {
+            const isBand = shot.layout === "band" && element.treatment === "full";
+            return <Clip key={index} {...props} {...(isBand ? { box: BAND_AREA } : {})} element={element} file={assets?.[element.assetId]} />;
           }
           case "takeaway":
             return (
               <Takeaway
                 key={index}
                 {...props}
-                words={element.wordIds.flatMap((id) => starts.get(id) ?? [])}
+                words={wordsOf(element.wordIds)}
                 style={edl.captionStyle}
                 surface={isPaper ? "paper" : "footage"}
               />

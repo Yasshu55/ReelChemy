@@ -1,4 +1,4 @@
-import { type EdlOperation, EdlOperationSchema, type EdlPatchResponse, type Scene } from "@reelchemy/edl";
+import { type EdlOperation, EdlOperationSchema, type EdlPatchResponse, MAX_OPERATIONS, type Scene, type SceneElement } from "@reelchemy/edl";
 import { z } from "zod";
 
 /*
@@ -7,9 +7,9 @@ import { z } from "zod";
  * skipping a group never breaks the others.
  */
 
-export const MAX_GROUPS = 20;
-export const MAX_OPERATIONS = 25;
-export const MAX_SCENES = 10;
+export const MAX_GROUPS = 24;
+/** Clips from a library in one video. */
+export const MAX_FOOTAGE = 6;
 export const MAX_REASON_LENGTH = 200;
 
 export const GroupKindSchema = z.enum(["cut", "captions", "scene"]);
@@ -57,9 +57,20 @@ export const PlanAnswerSchema = z.object({ summary: SummarySchema, groups: z.arr
 export const GroupSchema = z
   .strictObject({ id: z.string().regex(/^g\d+$/), ...groupFields, needs: z.array(z.string()) })
   .superRefine(checkGroup);
+/** A clip that a scene shows and that still has to be found in a library. */
+export const FootageSchema = z.strictObject({
+  /** The scene already names the clip by this ID. */
+  assetId: z.uuid(),
+  search: z.string().trim().min(2).max(80),
+  /** A certain person, place or thing, and not just any. */
+  named: z.boolean(),
+});
+export type Footage = z.infer<typeof FootageSchema>;
+
 export const PlanSchema = z.strictObject({
   summary: SummarySchema,
   groups: z.array(GroupSchema).min(1).max(MAX_GROUPS),
+  footage: z.array(FootageSchema).max(MAX_FOOTAGE).optional(),
   /** Ideas of the model that could not be shown and were left out. */
   dropped: z.int().min(0),
 });
@@ -128,6 +139,10 @@ export type SceneChange =
   | { change: "speaker_corner" }
   | { change: "swap_asset"; assetId: string };
 
+/** Whether another picture can take the place of what this element shows. */
+export const isSwappable = (element: SceneElement) =>
+  element.kind === "asset" || element.kind === "paper_stack" || element.kind === "clip" || (element.kind === "evidence" && element.pictures.length === 1);
+
 /** The group with its scene changed, or null if this scene cannot be changed so. */
 export function changeScene(group: Group, change: SceneChange): Group | null {
   const scene = sceneOf(group);
@@ -136,16 +151,23 @@ export function changeScene(group: Group, change: SceneChange): Group | null {
   if (change.change === "speaker_only") {
     next = { ...scene, layout: "speaker", heading: null, elements: [], reveals: [], returnsTo: null };
   } else if (change.change === "speaker_corner") {
-    if (scene.elements.length === 0) return null;
-    next = { ...scene, layout: "corner" };
+    if (scene.elements.length === 0 || scene.elements.some(({ kind }) => kind === "card")) return null;
+    const elements = scene.elements.map((element) => (element.kind === "clip" ? { ...element, treatment: "photo" as const } : element));
+    next = { ...scene, layout: "corner", elements };
   } else {
-    // An image takes the place of another image, or of the drawn paper.
-    const slot = scene.elements.findIndex(({ kind }) => kind === "asset" || kind === "paper_stack");
+    const slot = scene.elements.findIndex(isSwappable);
     const before = scene.elements[slot];
     if (!before) return null;
-    const treatment = before.kind === "asset" ? before.treatment : "stack";
-    const element = { kind: "asset" as const, version: 1 as const, assetId: change.assetId, treatment };
-    next = { ...scene, elements: scene.elements.with(slot, element) };
+    const { assetId } = change;
+    const element: SceneElement =
+      before.kind === "clip"
+        ? { ...before, assetId }
+        : before.kind === "evidence"
+          ? { ...before, pictures: [{ assetId, mark: null }] }
+          : { kind: "asset", version: 1, assetId, treatment: before.kind === "asset" ? before.treatment : "stack" };
+    // The mark of another picture means nothing on this one.
+    const reveals = scene.reveals.filter((reveal) => reveal.element !== slot || reveal.part === 0);
+    next = { ...scene, elements: scene.elements.with(slot, element), reveals };
   }
   return {
     ...group,

@@ -1,15 +1,27 @@
-import { type Analysis, type EdlV1, endsSentence, extractFacts, gapId, placeWords } from "@reelchemy/edl";
+import { type Analysis, type EdlV1, endsSentence, extractFacts, gapId, placeWords, RegionSchema } from "@reelchemy/edl";
+import { z } from "zod";
 
 /*
  * What a model is told about a video (SPEC.md §7.8). Everything in it is data
  * from the user, so it goes to the model as JSON and never as instructions.
  */
 
+/** What a model saw in a picture: its content, and the spots worth pointing at. */
+export const SeenSchema = z.strictObject({
+  shows: z.string().trim().min(1).max(400),
+  marks: z.array(z.strictObject({ what: z.string().trim().min(1).max(100), region: RegionSchema })).max(8),
+});
+export type Seen = z.infer<typeof SeenSchema>;
+
 export interface PlanImage {
   id: string;
   description: string;
   width: number;
   height: number;
+  /** Null or missing if no model has looked at it. */
+  seen?: Seen | null;
+  /** From a library, so it proves nothing. */
+  isStock?: boolean;
 }
 
 /** Shorter pauses are not worth a decision. */
@@ -21,6 +33,7 @@ const seconds = (ms: number) => Math.round(ms / 100) / 10;
 
 /** Short names are copied without mistakes, unlike UUIDs. */
 export const imageName = (index: number) => `image_${index + 1}`;
+export const markName = (index: number) => `mark_${index + 1}`;
 
 export function describeVideo(edl: EdlV1, analysis: Analysis, images: readonly PlanImage[]) {
   const heard = placeWords(edl).map(({ word }) => word);
@@ -78,10 +91,12 @@ export function describeVideo(edl: EdlV1, analysis: Analysis, images: readonly P
       ...(per === null ? {} : { per }),
       says: wordIds.map((wordId) => textOf.get(wordId)).join(" "),
     })),
-    images: images.map(({ description, width, height }, index) => ({
+    images: images.map(({ description, width, height, seen, isStock }, index) => ({
       id: imageName(index),
-      shows: description,
+      ...(isStock ? { shows: `library footage: ${description}` } : { shows: description }),
+      ...(seen ? { seen: seen.shows } : {}),
       size: `${width}x${height}`,
+      ...(seen?.marks.length ? { marks: seen.marks.map(({ what }, mark) => [markName(mark), what]) } : {}),
     })),
     ...(edl.scenes ? { scenes: withNames(edl.scenes, images) } : {}),
   };

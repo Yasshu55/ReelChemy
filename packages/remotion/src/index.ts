@@ -7,4 +7,4 @@ export type { AssetFile, AssetFiles } from "./scenes/Picture.tsx";
 export { writeFigure } from "./scenes/figures.ts";
 export { divide } from "./scenes/SceneLayer.tsx";
 export { ACCENT, GRID, INK, PAPER, SHEET } from "./theme.ts";
-export { type Box, HEIGHT, LAYOUTS, WIDTH } from "./scenes/stage.ts";
+export { BAND_AREA, type Box, HEIGHT, LAYOUTS, WIDTH } from "./scenes/stage.ts";

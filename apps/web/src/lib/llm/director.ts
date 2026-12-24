@@ -21,8 +21,8 @@ import {
 import { askModel, type ModelRun, newRun } from "./run";
 import type { LlmErrorCode, LlmMessage, LlmProvider } from "./types";
 
-const MAX_INPUT_TOKENS = 12_000;
-const MAX_OUTPUT_TOKENS = 6_000;
+const MAX_INPUT_TOKENS = 24_000;
+const MAX_OUTPUT_TOKENS = 8_000;
 /** For the first answer and its repair together. */
 export const PLAN_TIME_MS = 120_000;
 /** A repair needs about as long as the answer it repairs. */
@@ -104,11 +104,11 @@ export async function requestPlan(
   wish: string | null,
 ): Promise<PlanResult<Plan>> {
   const { edl, analysis, images } = context;
-  const question = askForPlan(describeVideo(edl, analysis, images), wish);
+  const question = askForPlan(describeVideo(edl, analysis, images), wish, context.newClipId !== undefined);
   const result = await converse(llm, question, (text) => readPlan(text, context), (text, first) => readCorrections(text, context, first));
   if (!result.ok) return result;
-  const { summary, groups, dropped } = result.reading;
-  return { ok: true, run: result.run, value: { summary: summary ?? "", groups, dropped } };
+  const { summary, groups, footage, dropped } = result.reading;
+  return { ok: true, run: result.run, value: { summary: summary ?? "", groups, dropped, ...(footage.length > 0 ? { footage } : {}) } };
 }
 
 /** Suggests another scene in place of one. The other ideas do not change. */

@@ -10,6 +10,7 @@ import {
   applyGroups,
   changeScene,
   describeVideo,
+  EVIDENCE_EXAMPLE,
   EXAMPLE,
   estimateTokens,
   firstChoice,
@@ -47,6 +48,19 @@ function videoOf(text: string, change: (word: TranscriptWord) => Partial<Transcr
   const analysis: Analysis = { sourceDurationMs: at, silences };
   return { edl: compileInitialEdl(words.words.map((word) => ({ ...word, ...change(word) })), analysis), analysis };
 }
+const CLIP_ID = "3b9d5e0c-8a55-4c4c-8c1e-6c5b9a1c7e01";
+const PROFILES = [
+  {
+    id: "1d1c1f0e-6c0f-4c55-9d2b-2f4f2f0c9a11", description: "after", width: 1170, height: 2100,
+    seen: { shows: "A profile page with one million followers.", marks: [
+      { what: "the name", region: { x: 10, y: 4, width: 40, height: 5 } }, { what: "1M followers", region: { x: 40, y: 20, width: 20, height: 6 } },
+    ] },
+  },
+  {
+    id: "2d1c1f0e-6c0f-4c55-9d2b-2f4f2f0c9a11", description: "before", width: 1170, height: 2100,
+    seen: { shows: "The same profile page with 500K followers.", marks: [{ what: "500K followers", region: { x: 41, y: 21, width: 20, height: 6 } }] },
+  },
+];
 const contextOf = (video: { edl: EdlV1; analysis: Analysis }, more: Partial<PlanContext> = {}): PlanContext => ({
   ...video,
   images: [IMAGE],
@@ -83,17 +97,37 @@ describe("the instructions", () => {
     const text = JSON.stringify(EXAMPLE.answer).replace(/\bw_(\d+)\b|fact_w_(\d+)\b/g, (all, word: string, fact: string) =>
       word ? idOf(Number(word)) : fact ? `fact_${idOf(Number(fact))}` : all,
     );
-    const reading = readPlan(text, contextOf(video, { images: [] }));
+    const reading = readPlan(text, contextOf(video, { images: [], newClipId: () => CLIP_ID }));
     expect(reading.problems).toEqual([]);
     expect(reading.groups.map(({ kind, uncertain }) => [kind, uncertain])).toEqual([
-      ["cut", false], ["captions", false], ["scene", false], ["scene", false],
+      ["cut", false], ["captions", false], ["scene", false], ["scene", false], ["scene", false],
     ]);
+    expect(reading.footage).toEqual([{ assetId: CLIP_ID, search: "runner legs on road", named: false }]);
     // It also shows the video in the words of describeVideo.
     const shown = describeVideo(video.edl, video.analysis, []) as typeof EXAMPLE.video;
     expect(shown.lines.map(({ words }) => words.filter(([id]) => String(id).startsWith("w")).map(([, word]) => word))).toEqual(
       EXAMPLE.video.lines.map(({ words }) => words.filter(([id]) => String(id).startsWith("w")).map(([, word]) => word)),
     );
     expect(shown.facts.map(({ value, unit }) => [value, unit])).toEqual(EXAMPLE.video.facts.map(({ value, unit }) => [value, unit]));
+  });
+
+  it("shows an example with evidence that works", () => {
+    const video = videoOf("Last June I had 500K followers. Today it is one million.");
+    const text = JSON.stringify(EVIDENCE_EXAMPLE.answer).replace(/\bw_(\d+)\b/g, (_, word: string) => idOf(Number(word)));
+    const reading = readPlan(text, contextOf(video, { images: PROFILES }));
+    expect(reading.problems).toEqual([]);
+    const element = sceneOf(reading.groups[0]!)?.elements[0];
+    expect(element).toEqual({
+      kind: "evidence",
+      version: 1,
+      pictures: [
+        { assetId: PROFILES[1]!.id, mark: { region: PROFILES[1]!.seen.marks[0]!.region, as: "circle" } },
+        { assetId: PROFILES[0]!.id, mark: { region: PROFILES[0]!.seen.marks[1]!.region, as: "circle" } },
+      ],
+    });
+    const shown = describeVideo(video.edl, video.analysis, PROFILES);
+    expect(shown.images).toEqual(EVIDENCE_EXAMPLE.video.images);
+    expect(shown.facts.map(({ value, unit }) => [value, unit])).toEqual(EVIDENCE_EXAMPLE.video.facts.map(({ value, unit }) => [value, unit]));
   });
 
   it("offers only what a proposal may do, and fits the budget with a long video", () => {
@@ -107,7 +141,7 @@ describe("the instructions", () => {
     // 60 s of speech, all of it new.
     const long = videoOf(Array.from({ length: 150 }, (_, i) => `sentence${i}`).join(" "));
     const input = SYSTEM + JSON.stringify(describeVideo(long.edl, long.analysis, Array(8).fill({ ...IMAGE, description: "x".repeat(200) })));
-    expect(estimateTokens(input)).toBeLessThan(12_000);
+    expect(estimateTokens(input)).toBeLessThan(20_000);
     expect(estimateTokens("வணக்கம்")).toBe(7);
   });
 });
@@ -126,6 +160,57 @@ describe("what a model is told", () => {
     expect(video.facts).toEqual([{ id: "fact_w_0004", value: 40, unit: "dollar", says: "40 dollars." }]);
     expect(video.images).toEqual([{ id: "image_1", shows: "My invoices", size: "900x1200" }]);
     expect(JSON.stringify(video)).not.toMatch(new RegExp(`startMs|#[0-9A-F]{6}|${IMAGE.id}`));
+  });
+});
+
+describe("the elements of a scene", () => {
+  const one = (element: object, more: object = {}, where = context) => read([group("scene", [scene(12, 27, { layout: "corner", elements: [{ version: 1, ...element }], ...more })])], where);
+  const elementOf = (reading: ReturnType<typeof one>) => sceneOf(reading.groups[0]!)?.elements[0];
+
+  it("invents no spot on an image, and drops the reveal of a mark that is none", () => {
+    const evidence = { kind: "evidence", pictures: [{ assetId: "image_2", mark: { name: "mark_7", as: "circle" } }] };
+    const reading = one(evidence, { reveals: [{ element: 0, part: 1, wordId: "w_0015", sound: "pen" }] }, { ...context, images: PROFILES });
+    expect(reading.problems).toEqual([]);
+    expect(elementOf(reading)).toMatchObject({ pictures: [{ assetId: PROFILES[1]!.id, mark: null }] });
+    expect(sceneOf(reading.groups[0]!)?.reveals).toEqual([]);
+    expect(one({ kind: "evidence", pictures: [{ assetId: "image_9", mark: null }] }).problems[0]).toMatch(/no such image/);
+  });
+
+  it("finds the words of lists and labels by their text, and draws squares only for a share", () => {
+    const rows = [{ says: "forty minutes per batch.", wordIds: ["w_0001"] }, { says: "ten minutes.", wordIds: ["w_0001"], struck: true }];
+    expect(elementOf(one({ kind: "list", style: "bullets", rows }))).toMatchObject({
+      rows: [{ wordIds: ids(15, 18), struck: false }, { wordIds: ids(22, 23), struck: true }],
+    });
+    const figure = { kind: "figure", factId: "fact_w_0025", grid: true, labelSays: "minutes saved.", labelWordIds: ["w_0001"] };
+    expect(elementOf(one(figure))).toEqual({ kind: "figure", version: 1, factId: "fact_w_0025", grid: false, labelWordIds: ids(26, 27) });
+  });
+
+  it("asks for a clip only where that is possible, and lets the layout say its size", () => {
+    const clip = { kind: "clip", assetId: null, search: "stack of invoices", named: false };
+    const cover = { ...scene(1, 7, { layout: "cover", elements: [clip] }) };
+    expect(read([group("scene", [cover])]).groups).toEqual([]);
+    const where = { ...context, newClipId: () => CLIP_ID };
+    const reading = read([group("scene", [cover])], where);
+    expect(reading.problems).toEqual([]);
+    expect(elementOf(reading)).toEqual({ kind: "clip", version: 1, assetId: CLIP_ID, treatment: "full" });
+    expect(reading.footage).toEqual([{ assetId: CLIP_ID, search: "stack of invoices", named: false }]);
+    expect(elementOf(one(clip, {}, where))).toMatchObject({ treatment: "photo" });
+    // The clip of an idea that was refused is not looked for.
+    expect(read([group("scene", [scene(1, 7, { layout: "cover", elements: [clip], framing: { move: "hold", wordId: "w_9999" } })])], where).footage).toEqual([]);
+  });
+
+  it("refuses a graphic that hides the speaker for long", () => {
+    const paper = [{ kind: "paper_stack", version: 1 }];
+    expect(read([group("scene", [scene(1, 32, { layout: "graphic", elements: paper })])]).problems[0]).toMatch(/out of sight/);
+  });
+
+  it("puts another image into a clip or a single piece of evidence, without the old mark", () => {
+    const { groups } = one({ kind: "evidence", pictures: [{ assetId: "image_1", mark: { name: "mark_1", as: "circle" } }] }, {
+      reveals: [{ element: 0, part: 0, wordId: "w_0012", sound: null }, { element: 0, part: 1, wordId: "w_0015", sound: "pen" }],
+    }, { ...context, images: PROFILES });
+    const changed = sceneOf(changeScene(groups[0]!, { change: "swap_asset", assetId: IMAGE.id })!)!;
+    expect(changed.elements).toEqual([{ kind: "evidence", version: 1, pictures: [{ assetId: IMAGE.id, mark: null }] }]);
+    expect(changed.reveals).toHaveLength(1);
   });
 });
 
@@ -207,14 +292,14 @@ describe("reading an answer", () => {
       expect(reading.summary, text).toBeNull();
       expect(reading.problems, text).toHaveLength(1);
     }
-    expect(read([])).toEqual({ summary: "An edit", groups: [], problems: [], dropped: 0, refused: [] });
+    expect(read([])).toEqual({ summary: "An edit", groups: [], footage: [], problems: [], dropped: 0, refused: [] });
   });
 
   it("never holds more than the limits of one patch", () => {
     const one = { op: "toggle_words_deleted", wordIds: ["w_0001"], deleted: false };
-    const plan = read([group("cut", Array(20).fill(one)), group("cut", Array(6).fill(one)), group("cut", Array(5).fill(one))]);
+    const plan = read([group("cut", Array(35).fill(one)), group("cut", Array(6).fill(one)), group("cut", Array(5).fill(one))]);
     expect(plan.groups.map(({ id }) => id)).toEqual(["g1", "g3"]);
-    expect(plan.problems[0]).toMatch(/at most 25 operations/);
+    expect(plan.problems[0]).toMatch(/at most 40 operations/);
   });
 });
 

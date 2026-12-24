@@ -77,6 +77,22 @@
   - The cost of a suggestion is stored in pipeline_runs but not shown to the user.
   - Schema and env changes: none. Migrations 0005 and 0006 must be applied to Neon before `pnpm dev` can open a project.
 
+### From upload to finished video
+
+Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/create-flow.md). It takes over AE.7's B-roll and the lists, grids and drawn marks of AE.8.
+
+- [x] **CF.1 Default style and motion graphics.** Layouts `band` and `cover`, and the elements evidence, figure, list, card and clip. Check with `pnpm exec vitest run packages`.
+  - Status: frames of every element in several layouts were rendered with real footage and looked at.
+  - A model never gives a position in a picture, a file or a time. It names a mark, a picture or a search, and `check.ts` resolves each name.
+  - The clip element is drawn, but nothing finds clips before CF.3, and nothing sees marks before CF.2.
+- [ ] **CF.2 Pictures as evidence.** A model looks at each picture once and names what can be pointed at. Sonnet or Opus, by choice.
+- [ ] **CF.3 B-roll.** Clips from Coverr, and Wikimedia Commons for a named person, place or thing.
+- [ ] **CF.4 Pauses and sounds.** Gentler pauses by default, and five new sounds.
+- [ ] **CF.5 Automatic run.** From ingest to MP4 without a click.
+- [ ] **CF.6 Start box.** Video, pictures, wish, style and model in one place.
+- [ ] **CF.7 Result.** The finished video on the dashboard, with download and edit.
+- [ ] **CF.8 Trial.** A real clip, a real model, real clips and a real export.
+
 ### Complete the reference workflows
 
 - [ ] **AE.7 Footage and B-roll.** Extend M analysis and the verified asset flow to muted clips, shot and face bounds, safe crops and optional bounded vision through the provider. Run `pnpm exec playwright test tests/broll.spec.ts` for missing assets, corner placement, text-only fallback, URL renewal and frozen downloads.

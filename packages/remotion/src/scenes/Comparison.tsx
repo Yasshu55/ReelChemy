@@ -1,7 +1,7 @@
 import { type Fact, readComparison, type SceneElement } from "@reelchemy/edl";
 import { DESIGN_FONT } from "../fonts.ts";
 import { SANS_SPACING, textWidth } from "../measure.ts";
-import { ACCENT, INK, MUTED } from "../theme.ts";
+import { INK, MUTED } from "../theme.ts";
 import { Stroke } from "./Drawn.tsx";
 import type { ElementProps } from "./element.ts";
 import { countTo, writeFigure } from "./figures.ts";
@@ -37,6 +37,7 @@ export function Comparison({
   frame,
   endFrame,
   isReturning,
+  accent,
 }: ElementProps & {
   element: Element;
   facts: readonly Fact[];
@@ -93,7 +94,7 @@ export function Comparison({
       {bars.map((bar, index) => {
         const share = shareOf(index);
         if (share === 0) return null;
-        const color = index === last ? ACCENT : INK;
+        const color = index === last ? accent : INK;
         return (
           <div key={bar.id} style={{ position: "absolute", top: index * ROW * size, left: 0, right: 0 }}>
             <div style={{ height: LABEL * size, fontSize: labelSize, lineHeight: `${LABEL * size}px`, color }}>
@@ -129,13 +130,13 @@ export function Comparison({
             <Stroke
               path={`M${start.x} ${start.y} C ${bend} ${start.y}, ${bend} ${(start.y + end.y) / 2}, ${end.x} ${end.y}`}
               drawn={Math.min(1, resultShare * 1.25)}
-              color={ACCENT}
+              color={accent}
               width={size * 0.085}
             />
             <Stroke
               path={`M${end.x + size * 0.08} ${end.y - size * 0.4} L ${end.x} ${end.y} L ${end.x + size * 0.45} ${end.y - size * 0.05}`}
               drawn={Math.max(0, (resultShare - 0.75) * 4)}
-              color={ACCENT}
+              color={accent}
               width={size * 0.085}
             />
           </svg>

@@ -35,7 +35,11 @@ export const speakerPlacement = (style: CaptionStyle): Placement => ({
 /** Where the caption goes at a frame. The user decides while the speaker fills the picture. */
 export function placeCaption(shots: readonly Shot[], frame: number, style: CaptionStyle): Placement {
   const index = shotIndexAt(shots, frame);
-  const { center, height } = LAYOUTS[shots[index]?.layout ?? "speaker"].caption ?? speakerPlacement(style);
+  const layout = shots[index]?.layout ?? "speaker";
+  if (layout === "cover") return speakerPlacement(style);
+  // The face is lower here, so the caption has to be lower too.
+  if (layout === "band") return speakerPlacement({ ...style, positionY: Math.max(style.positionY, 84) });
+  const { center, height } = LAYOUTS[layout].caption ?? speakerPlacement(style);
   const surface = surfaceAt(cameraAt(shots, frame), WIDTH / 2, (center / 100) * HEIGHT);
   return { center, height, surface };
 }

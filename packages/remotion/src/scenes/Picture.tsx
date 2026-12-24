@@ -10,6 +10,8 @@ export interface AssetFile {
   url: string;
   width: number;
   height: number;
+  /** Only for moving pictures. */
+  durationMs?: number;
 }
 /** By asset ID. */
 export type AssetFiles = Readonly<Record<string, AssetFile>>;

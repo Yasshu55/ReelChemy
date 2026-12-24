@@ -10,4 +10,6 @@ export interface ElementProps {
   endFrame: number;
   /** It was seen before, so it comes back as it was left. */
   isReturning: boolean;
+  /** The color of the style, readable on paper. */
+  accent: string;
 }

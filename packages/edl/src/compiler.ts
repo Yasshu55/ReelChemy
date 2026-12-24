@@ -19,6 +19,20 @@ interface Interval {
   endMs: number;
 }
 
+/**
+ * How tightly pauses are cut. The numbers go into the document, so a project
+ * keeps what it was made with.
+ */
+export const PACES = {
+  /** Takes out waiting, and leaves breath. */
+  gentle: { silenceThresholdMs: 350, paddingMs: 120 },
+  tight: { silenceThresholdMs: MIN_SILENCE_THRESHOLD_MS, paddingMs: DEFAULT_PADDING_MS },
+} as const;
+export type Pace = keyof typeof PACES;
+/** From this padding on, a tiny cut is not made. It saves nothing and can be heard. */
+const GENTLE_PADDING_MS = 100;
+const MIN_CUT_MS = 100;
+
 /** Sorts intervals and joins those that overlap or touch. */
 function union(intervals: readonly Interval[]): Interval[] {
   const joined: Interval[] = [];
@@ -114,7 +128,8 @@ function automaticCuts(inputs: Omit<CutInputs, "manualCuts">): Interval[] {
       cut.endMs === inputs.sourceDurationMs
         ? cut.endMs
         : Math.max(cut.endMs - inputs.paddingMs, lastDeleted);
-    return endMs > startMs ? [{ startMs, endMs }] : [];
+    const isTiny = inside.length === 0 && inputs.paddingMs >= GENTLE_PADDING_MS && endMs - startMs < MIN_CUT_MS;
+    return endMs > startMs && !isTiny ? [{ startMs, endMs }] : [];
   });
 }
 
@@ -166,11 +181,11 @@ const INITIAL_STYLE: CaptionStyle = {
 export function compileInitialEdl(
   transcript: readonly TranscriptWord[],
   evidence: Analysis,
+  pace: Pace = "tight",
 ): EdlV1 {
   const analysis = AnalysisSchema.parse(evidence);
   const settings = {
-    silenceThresholdMs: MIN_SILENCE_THRESHOLD_MS,
-    paddingMs: DEFAULT_PADDING_MS,
+    ...PACES[pace],
     manualCuts: [],
   };
 

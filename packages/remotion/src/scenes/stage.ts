@@ -34,7 +34,7 @@ export interface LayoutPlan {
   /** The window of the speaker, with the radius of its corners. */
   speaker: Box & { radius: number };
   graphic: Box;
-  /** Null in the speaker layout, where the user chooses. */
+  /** Null where the caption lies on footage. Then the user chooses. */
   caption: { center: number; height: number } | null;
 }
 
@@ -57,7 +57,15 @@ export const LAYOUTS: Record<Layout, LayoutPlan> = {
     graphic: share(6, 8, 94, 70),
     caption: { center: 81, height: 280 },
   },
+  // Edge to edge above, and the speaker as wide as the picture.
+  band: { speaker: { ...share(0, 38, 100, 100), radius: 0 }, graphic: share(6, 6, 94, 35.5), caption: null },
+  // Footage over everything. The speaker waits below.
+  cover: { speaker: { ...share(15, 104, 85, 135.5), radius: 44 }, graphic: share(0, 0, 100, 100), caption: null },
 };
+/** Where a full clip goes in the band. */
+export const BAND_AREA: Box = share(0, 0, 100, 38);
+/** A card lies below the caption of the speaker, or above it if that is low. */
+export const cardArea = (captionY: number): Box => (captionY <= 76 ? share(6, 84.5, 94, 94) : share(6, 8, 94, 18));
 
 /** A stretch of the video with one layout. Together they cover all of it. */
 export interface Shot {

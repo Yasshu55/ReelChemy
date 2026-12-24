@@ -20,7 +20,7 @@ export const CaptionPresetSchema = z.enum([
   "minimal-clean",
   "signature",
 ]);
-export const SfxTypeSchema = z.enum(["whoosh", "pop", "ding", "thud"]);
+export const SfxTypeSchema = z.enum(["whoosh", "pop", "ding", "thud", "pen", "paper", "tick", "count", "rise"]);
 export const EmphasisSchema = z.enum(["none", "accent", "hook"]);
 export const LetteringSchema = z.enum(["sans", "script"]);
 export const UserFieldSchema = z.enum(["text", "deleted", "emphasis", "lettering"]);
@@ -172,6 +172,13 @@ export const FactSchema = z
   .refine(({ id, wordIds }) => id === `fact_${wordIds[0]}`, { path: ["id"], error: "id must name the first word" });
 
 const elementVersion = z.literal(1);
+const PhraseSchema = WordIdsSchema.max(6);
+const percent = z.number().int().min(0).max(100);
+/** A part of a picture, in percent of its size. */
+export const RegionSchema = z
+  .strictObject({ x: percent, y: percent, width: percent.min(1), height: percent.min(1) })
+  .refine(({ x, y, width, height }) => x + width <= 100 && y + height <= 100, { error: "a region lies inside its picture" });
+
 export const SceneElementSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("asset"),
@@ -195,9 +202,78 @@ export const SceneElementSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("takeaway"),
     version: elementVersion,
-    wordIds: WordIdsSchema.max(6),
+    wordIds: PhraseSchema,
+  }),
+  z.strictObject({
+    /** Pictures that prove what is said. The newest one is large. */
+    kind: z.literal("evidence"),
+    version: elementVersion,
+    pictures: z
+      .array(
+        z.strictObject({
+          assetId: z.uuid(),
+          mark: z.strictObject({ region: RegionSchema, as: z.enum(["circle", "highlight"]) }).nullable(),
+        }),
+      )
+      .min(1)
+      .max(4)
+      .refine((pictures) => isUnique(pictures.map(({ assetId }) => assetId)), { error: "pictures must be unique" }),
+  }),
+  z.strictObject({
+    /** One spoken figure that counts up. */
+    kind: z.literal("figure"),
+    version: elementVersion,
+    factId: IdSchema,
+    /** A percentage as filled squares out of a hundred. */
+    grid: z.boolean(),
+    labelWordIds: PhraseSchema.nullable(),
+  }),
+  z.strictObject({
+    /** Rows of spoken words. Each fills when it is said, unless a reveal says otherwise. */
+    kind: z.literal("list"),
+    version: elementVersion,
+    style: z.enum(["bullets", "numbers"]),
+    rows: z.array(z.strictObject({ wordIds: PhraseSchema, struck: z.boolean() })).min(2).max(6),
+  }),
+  z.strictObject({
+    /** A name or a call to action, below the caption. */
+    kind: z.literal("card"),
+    version: elementVersion,
+    role: z.enum(["name", "action"]),
+    wordIds: PhraseSchema,
+    detailWordIds: PhraseSchema.nullable(),
+  }),
+  z.strictObject({
+    /** Footage or a photo that illustrates a line. It proves nothing. */
+    kind: z.literal("clip"),
+    version: elementVersion,
+    assetId: z.uuid(),
+    treatment: z.enum(["photo", "full"]),
   }),
 ]);
+
+/** How many parts of an element can have a reveal of their own. */
+export function partsOf(element: SceneElement): number {
+  if (element.kind === "comparison") return element.factIds.length + (element.result ? 1 : 0);
+  // The pictures in order, then the mark of each.
+  if (element.kind === "evidence") return element.pictures.length * 2;
+  return element.kind === "list" ? element.rows.length : 1;
+}
+
+/** The files that an element draws. */
+export function assetIdsOf(element: SceneElement): string[] {
+  if (element.kind === "evidence") return element.pictures.map(({ assetId }) => assetId);
+  return element.kind === "asset" || element.kind === "clip" ? [element.assetId] : [];
+}
+
+/** The phrases of spoken words that an element writes. */
+export function phrasesOfElement(element: SceneElement): string[][] {
+  if (element.kind === "takeaway") return [element.wordIds];
+  if (element.kind === "list") return element.rows.map(({ wordIds }) => wordIds);
+  if (element.kind === "figure") return element.labelWordIds ? [element.labelWordIds] : [];
+  if (element.kind === "card") return [element.wordIds, ...(element.detailWordIds ? [element.detailWordIds] : [])];
+  return [];
+}
 
 /** Quotation marks would present the model's own words as someone's. */
 const QUOTATION = /["“”„‟«»‹›「」『』‘‚`]|(^|[\s(])['’]/;
@@ -214,7 +290,7 @@ const sceneFields = {
   firstWordId: IdSchema,
   lastWordId: IdSchema,
   purpose: z.string().trim().min(1).max(120),
-  layout: z.enum(["speaker", "split", "corner", "graphic"]),
+  layout: z.enum(["speaker", "split", "corner", "graphic", "band", "cover"]),
   framing: z.strictObject({
     move: z.enum(["hold", "push_in", "punch_in"]),
     /** Where the move starts. Null means at once. */
@@ -227,12 +303,12 @@ const sceneFields = {
       z.strictObject({
         /** Position in `elements`. */
         element: z.number().int().min(0).max(3),
-        part: z.number().int().min(0).max(4),
+        part: z.number().int().min(0).max(7),
         wordId: IdSchema,
         sound: SfxTypeSchema.nullable(),
       }),
     )
-    .max(6),
+    .max(8),
   /** An earlier scene whose object comes back. */
   returnsTo: IdSchema.nullable(),
 };
@@ -250,11 +326,23 @@ function checkScene(
     ctx.addIssue({ code: "custom", path, message });
   if (scene.layout === "speaker") {
     scene.elements.forEach(({ kind }, index) => {
-      if (kind !== "takeaway") refuse(["elements", index], "the speaker layout shows only takeaways");
+      if (kind !== "takeaway" && kind !== "card") {
+        refuse(["elements", index], "the speaker layout shows only takeaways and cards");
+      }
     });
   } else if (scene.elements.length === 0) {
     refuse(["elements"], "this layout needs an element");
   }
+  scene.elements.forEach((element, index) => {
+    if (element.kind === "card" && scene.layout !== "speaker") {
+      refuse(["elements", index], "a card needs the speaker layout");
+    }
+    const isFull = element.kind === "clip" && element.treatment === "full";
+    if (isFull && ((scene.layout !== "cover" && scene.layout !== "band") || scene.elements.length > 1)) {
+      refuse(["elements", index], "a full clip stands alone, in the layout cover or band");
+    }
+    if (scene.layout === "cover" && !isFull) refuse(["elements", index], "the cover layout shows only a full clip");
+  });
   scene.elements.forEach((element, index) => {
     if (element.kind !== "comparison" || !element.result?.factId) return;
     if (element.factIds.includes(element.result.factId)) {
@@ -264,8 +352,8 @@ function checkScene(
   scene.reveals.forEach(({ element: position, part }, index) => {
     const element = scene.elements[position];
     if (!element) return refuse(["reveals", index, "element"], "unknown element");
-    const parts = element.kind === "comparison" ? element.factIds.length + (element.result ? 1 : 0) : 1;
-    if (part >= parts) refuse(["reveals", index, "part"], "unknown part");
+    const isMissing = element.kind === "evidence" && part >= element.pictures.length && !element.pictures[part - element.pictures.length]?.mark;
+    if (part >= partsOf(element) || isMissing) refuse(["reveals", index, "part"], "unknown part");
   });
   for (const index of duplicateIndexes(scene.reveals.map(({ element, part }) => `${element}.${part}`))) {
     refuse(["reveals", index], "this part already has a reveal");
@@ -281,6 +369,8 @@ const FocusPointSchema = z.strictObject({
   y: z.number().int().min(0).max(100),
 });
 const MAX_SOUNDS = 12;
+export const MAX_SCENES = 16;
+export const MAX_OPERATIONS = 40;
 
 /** The words that a scene uses itself, without those of its facts. */
 export function sceneWordIds(scene: Omit<Scene, "id">): string[] {
@@ -289,16 +379,16 @@ export function sceneWordIds(scene: Omit<Scene, "id">): string[] {
     scene.lastWordId,
     ...(scene.framing.wordId === null ? [] : [scene.framing.wordId]),
     ...scene.reveals.map(({ wordId }) => wordId),
-    ...scene.elements.flatMap((element) => (element.kind === "takeaway" ? element.wordIds : [])),
+    ...scene.elements.flatMap((element) => phrasesOfElement(element).flat()),
   ];
 }
 
 export function sceneFactIds(scene: Omit<Scene, "id">): string[] {
-  return scene.elements.flatMap((element) =>
-    element.kind === "comparison"
-      ? [...element.factIds, ...(element.result?.factId ? [element.result.factId] : [])]
-      : [],
-  );
+  return scene.elements.flatMap((element) => {
+    if (element.kind === "figure") return [element.factId];
+    if (element.kind !== "comparison") return [];
+    return [...element.factIds, ...(element.result?.factId ? [element.result.factId] : [])];
+  });
 }
 
 /** The rules that need the words, facts and other scenes. */
@@ -333,8 +423,8 @@ function checkScenes(
     }
 
     scene.elements.forEach((element, position) => {
-      if (element.kind === "takeaway") {
-        const order = element.wordIds.map(at);
+      for (const phrase of phrasesOfElement(element)) {
+        const order = phrase.map(at);
         if (order.some((value, i) => i > 0 && value <= order[i - 1]!)) {
           refuse([...path, "elements", position, "wordIds"], "words are out of order");
         }
@@ -377,7 +467,7 @@ export const EdlV1Schema = z
     protectedGaps: z.array(KeepSegmentSchema).max(40).optional(),
     speakerFocus: FocusPointSchema.optional(),
     facts: z.array(FactSchema).max(20).optional(),
-    scenes: z.array(SceneSchema).max(10).optional(),
+    scenes: z.array(SceneSchema).max(MAX_SCENES).optional(),
   })
   .superRefine((edl, ctx) => {
     const lists = {
@@ -624,7 +714,7 @@ export const EdlOperationSchema = z.discriminatedUnion("op", [
 /** What a proposal or the manual editor may ask for. It never contains times. */
 export const EdlPatchResponseSchema = z.strictObject({
   summary: z.string().trim().min(1).max(200),
-  operations: z.array(EdlOperationSchema).min(1).max(25),
+  operations: z.array(EdlOperationSchema).min(1).max(MAX_OPERATIONS),
 });
 
 /** What an edit by chat may ask for. It has no scenes and no gaps. */

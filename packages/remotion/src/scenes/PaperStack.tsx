@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { ACCENT, INK, SHEET } from "../theme.ts";
+import { INK, SHEET } from "../theme.ts";
 import { Stroke } from "./Drawn.tsx";
 import type { ElementProps } from "./element.ts";
 import { arrive } from "./stage.ts";
@@ -47,6 +47,7 @@ export function PaperStack({
   startFrame,
   endFrame,
   isReturning,
+  accent,
   picture,
   aspect = 270 / 350,
 }: ElementProps & { picture?: ReactNode; aspect?: number }) {
@@ -97,7 +98,7 @@ export function PaperStack({
                 {picture ?? <BlankPage />}
                 {/* The clip. */}
                 <svg width={40} height={80} style={{ position: "absolute", right: 26, top: -24, overflow: "visible" }}>
-                  <path d="M8 8 v50 a12 12 0 0 0 24 0 v-42 a8.5 8.5 0 0 0 -17 0 v36" fill="none" stroke={ACCENT} strokeWidth={5.5} strokeLinecap="round" />
+                  <path d="M8 8 v50 a12 12 0 0 0 24 0 v-42 a8.5 8.5 0 0 0 -17 0 v36" fill="none" stroke={accent} strokeWidth={5.5} strokeLinecap="round" />
                 </svg>
               </>
             )}
@@ -108,7 +109,7 @@ export function PaperStack({
         <Stroke
           path="M604 84 C 726 112, 700 246, 474 350 C 290 434, 44 484, 30 408 C 20 350, 100 302, 184 272"
           drawn={since(16, 10)}
-          color={ACCENT}
+          color={accent}
           width={8}
         />
       </svg>

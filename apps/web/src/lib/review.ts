@@ -1,7 +1,8 @@
 // What the review of a suggested edit shows, SPEC.md §6.7. The browser tries
 // out the ideas with the same code that the server approves them with.
-import { applyGroups, type Group, groupAt, type Plan, type PlanContext, sceneOf, withNeeds } from "@reelchemy/editorial";
+import { applyGroups, type Group, groupAt, isSwappable, type Plan, type PlanContext, sceneOf, withNeeds } from "@reelchemy/editorial";
 import {
+  assetIdsOf,
   buildSchedule,
   type EdlV1,
   extractFacts,
@@ -97,6 +98,8 @@ const LAYOUT: Record<Scene["layout"], string> = {
   split: "You below the graphic.",
   corner: "You small in the corner.",
   graphic: "Only the graphic, with your voice.",
+  band: "You below, as wide as the picture.",
+  cover: "Only the clip, with your voice.",
 };
 const RESULT = { difference: "the difference", sum: "the sum", ratio: "how many times as much" };
 
@@ -118,6 +121,19 @@ export function describeScene(
     if (element.kind === "asset") add("Picture", `“${imageOf(element.assetId)}”${element.treatment === "stack" ? ", as a pile" : ""}`);
     if (element.kind === "paper_stack") add("Picture", "A drawn pile of paper. It stands for paperwork and shows none of yours.");
     if (element.kind === "takeaway") add("Large text", said(element.wordIds));
+    if (element.kind === "evidence") {
+      const pictures = element.pictures.map(({ assetId, mark }) => `“${imageOf(assetId)}”${mark ? (mark.as === "circle" ? ", with a circle on one spot" : ", with a line highlighted") : ""}`);
+      add(pictures.length > 1 ? "Pictures" : "Picture", pictures.join(", then "));
+    }
+    if (element.kind === "figure") {
+      const fact = facts.find(({ id }) => id === element.factId);
+      add("Large figure", `${fact ? figure(fact) : ""}${element.labelWordIds ? ` with ${said(element.labelWordIds)}` : ""}${element.grid ? ", and as squares out of a hundred" : ""}`);
+    }
+    if (element.kind === "list") {
+      add("List", element.rows.map(({ wordIds, struck }) => `${said(wordIds)}${struck ? " (crossed out)" : ""}`).join(", "));
+    }
+    if (element.kind === "card") add(element.role === "name" ? "Name" : "Call to action", [element.wordIds, element.detailWordIds].flatMap((ids) => (ids ? [said(ids)] : [])).join(", "));
+    if (element.kind === "clip") add("Clip", `“${imageOf(element.assetId)}”`);
     if (element.kind === "comparison") {
       const bars = element.factIds.flatMap((id) => facts.find((fact) => fact.id === id) ?? []);
       const reading = readComparison(element, facts);
@@ -170,10 +186,11 @@ export function wordsOf(scene: SceneIdea, edl: EdlV1): WordToken[] {
 export function possibleChanges(group: Group, images: readonly { id: string }[]) {
   const scene = sceneOf(group);
   if (!scene) return null;
-  const slot = scene.elements.find(({ kind }) => kind === "asset" || kind === "paper_stack");
+  const slot = scene.elements.find(isSwappable);
+  const shown = slot ? assetIdsOf(slot) : [];
   return {
-    corner: scene.elements.length > 0 && scene.layout !== "corner",
+    corner: scene.elements.length > 0 && scene.layout !== "corner" && scene.elements.every(({ kind }) => kind !== "card"),
     speakerOnly: scene.layout !== "speaker" || scene.elements.length > 0,
-    images: slot ? images.filter(({ id }) => slot.kind !== "asset" || slot.assetId !== id) : [],
+    images: slot ? images.filter(({ id }) => !shown.includes(id)) : [],
   };
 }

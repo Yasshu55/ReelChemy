@@ -338,10 +338,10 @@ describe("patch operations", () => {
         summary,
         operations: Array.from({ length: count }, () => valid[10]),
       }).success;
-    expect(response("x".repeat(200), 25)).toBe(true);
+    expect(response("x".repeat(200), 40)).toBe(true);
     expect(response("x".repeat(201), 1)).toBe(false);
     expect(response("  ", 1)).toBe(false);
     expect(response("ok", 0)).toBe(false);
-    expect(response("ok", 26)).toBe(false);
+    expect(response("ok", 41)).toBe(false);
   });
 });

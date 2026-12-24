@@ -91,7 +91,7 @@ describe("phrases", () => {
 });
 
 describe("the lettering", () => {
-  const layoutOf = (html: string) => html.replace(/(opacity|transform|color|text-shadow|stroke-dashoffset):?[^;"]*[;"]/g, "").replace(/<svg.*?<\/svg>/g, "");
+  const layoutOf = (html: string) => html.replace(/(opacity|transform|background-color|box-shadow|color|text-shadow|stroke-dashoffset):?[^;"]*[;"]/g, "").replace(/<svg.*?<\/svg>/g, "");
 
   it("never moves a word while its phrase is on screen", () => {
     for (const page of getCaptionPages(edl)) {

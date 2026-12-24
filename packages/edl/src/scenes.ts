@@ -1,5 +1,5 @@
 import { extractFacts } from "./facts.ts";
-import { type EdlV1, type Fact, type Scene, type SceneElement, sceneFactIds, sceneWordIds } from "./schema.ts";
+import { assetIdsOf, type EdlV1, type Fact, type Scene, type SceneElement, sceneFactIds, sceneWordIds } from "./schema.ts";
 import { buildSchedule, placeWords } from "./timeline.ts";
 
 /*
@@ -84,7 +84,7 @@ export type SceneStatus =
     }
   | {
       active: false;
-      reason: "word_removed" | "figure_changed" | ComparisonProblem;
+      reason: "word_removed" | "figure_changed" | "not_a_share" | ComparisonProblem;
       /** The word or fact at fault, for the message in the editor. */
       reference: string | null;
     };
@@ -98,7 +98,7 @@ export function usedAssets(
   for (const { id, elements } of edl.scenes ?? []) {
     if (!status.get(id)?.active) continue;
     for (const element of elements) {
-      if (element.kind === "asset" && !used.has(element.assetId)) used.set(element.assetId, id);
+      for (const assetId of assetIdsOf(element)) if (!used.has(assetId)) used.set(assetId, id);
     }
   }
   return [...used].map(([assetId, sceneId]) => ({ assetId, sceneId }));
@@ -135,6 +135,11 @@ export function sceneStatus(
       }
     }
     for (const element of scene.elements) {
+      if (element.kind === "figure" && element.grid) {
+        const fact = stored.get(element.factId);
+        // A hundred squares can show nothing else.
+        if (fact?.unit !== "percent" || fact.value < 0 || fact.value > 100) return inactive("not_a_share", element.factId);
+      }
       if (element.kind !== "comparison") continue;
       const reading = readComparison(element, [...stored.values()]);
       if (!reading.ok) return inactive(reading.problem);

@@ -42,7 +42,10 @@ export function Signature({
   surface = "footage",
   underline = null,
 }: CaptionWordProps) {
-  const color = isFocus(word) || faceOf(word) === "script" ? highlightColor : textColor;
+  const isScript = faceOf(word) === "script";
+  // On paper a focus is a block of color. On footage that would hide too much.
+  const isBlock = surface === "paper" && isFocus(word) && !isScript && age >= 0;
+  const color = isBlock ? "#FFFFFF" : isFocus(word) || isScript ? highlightColor : textColor;
   // Scales from the middle of its own box, so no other word moves.
   const grown = isFocus(word) && age >= 0 ? 0.94 + 0.06 * arrive(age, 0, 5) : 1;
   return (
@@ -53,6 +56,13 @@ export function Signature({
         color,
         opacity: age >= 0 ? 1 : surface === "paper" ? 0.35 : 0.55,
         textShadow: backing(color, surface),
+        ...(isBlock
+          ? {
+              // The shadows reach the next word of the same focus.
+              backgroundColor: highlightColor,
+              boxShadow: `0.12em 0 0 ${highlightColor}, -0.12em 0 0 ${highlightColor}`,
+            }
+          : {}),
         ...(grown === 1 ? {} : { transform: `scale(${grown})` }),
       }}
     >

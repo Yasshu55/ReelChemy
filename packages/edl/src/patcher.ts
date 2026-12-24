@@ -3,6 +3,7 @@ import { extractFacts } from "./facts.ts";
 import { sceneStatus } from "./scenes.ts";
 import {
   type Analysis,
+  assetIdsOf,
   type EdlOperation,
   EdlPatchResponseSchema,
   type EdlV1,
@@ -349,9 +350,8 @@ function requireScene(edl: EdlV1, id: string, assetIds: readonly string[], opera
   const scene = edl.scenes?.find((item) => item.id === id);
   if (!scene) return;
   for (const element of scene.elements) {
-    if (element.kind === "asset" && !assetIds.includes(element.assetId)) {
-      throw unknownId("asset", element.assetId, operationIndex);
-    }
+    const missing = assetIdsOf(element).find((assetId) => !assetIds.includes(assetId));
+    if (missing !== undefined) throw unknownId("asset", missing, operationIndex);
   }
   const status = sceneStatus({ ...edl, scenes: [scene] }).get(id);
   const refuse = (message: string) => new PatchRejection("invalid_scene", id, message, operationIndex);

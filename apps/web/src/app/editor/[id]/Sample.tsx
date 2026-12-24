@@ -1,5 +1,5 @@
-import type { Scene, SceneElement } from "@reelchemy/edl";
-import { ACCENT, type Box, divide, GRID, HEIGHT, INK, LAYOUTS, PAPER, SHEET, WIDTH } from "@reelchemy/remotion";
+import { assetIdsOf, type Scene, type SceneElement } from "@reelchemy/edl";
+import { ACCENT, BAND_AREA, type Box, divide, GRID, HEIGHT, INK, LAYOUTS, PAPER, SHEET, WIDTH } from "@reelchemy/remotion";
 
 /** Lengths of the bars. They stand for no figure. */
 const BARS = [1, 0.62, 0.38, 0.24];
@@ -23,10 +23,32 @@ function Part({ element, box, picture, isOnPaper }: {
       </>
     );
   }
+  if (element.kind === "list") {
+    const row = height / element.rows.length;
+    return element.rows.map((_, index) => (
+      <g key={index}>
+        <rect x={x} y={y + index * row + row * 0.1} width={width} height={row * 0.8} rx={24} fill={SHEET} stroke={INK} strokeWidth={6} />
+        <circle cx={x + row * 0.5} cy={y + (index + 0.5) * row} r={row * 0.2} fill={ACCENT} />
+      </g>
+    ));
+  }
+  if (element.kind === "figure") {
+    return <rect x={x + width * 0.15} y={y + height * 0.3} width={width * 0.7} height={height * 0.35} rx={30} fill={ACCENT} />;
+  }
+  if (element.kind === "card") {
+    return <rect x={WIDTH * 0.08} y={HEIGHT * 0.84} width={WIDTH * 0.62} height={HEIGHT * 0.07} rx={30} fill={element.role === "action" ? ACCENT : "#FFFFFF"} />;
+  }
+  if (element.kind === "clip" && element.treatment === "full") {
+    return picture ? (
+      <image href={picture} x={x} y={y} width={width} height={height} preserveAspectRatio="xMidYMid slice" />
+    ) : (
+      <rect x={x} y={y} width={width} height={height} fill="#7C8B99" />
+    );
+  }
   if (element.kind === "takeaway") {
     return <rect x={x + width * 0.12} y={y + height * 0.25} width={width * 0.76} height={Math.min(height * 0.5, 130)} rx={40} fill={isOnPaper ? INK : "#FFFFFF"} />;
   }
-  if (element.kind === "asset" && element.treatment === "card") {
+  if (element.kind === "evidence" || element.kind === "clip" || (element.kind === "asset" && element.treatment === "card")) {
     return picture ? (
       <image href={picture} x={x} y={y} width={width} height={height} />
     ) : (
@@ -73,8 +95,8 @@ export function Sample({ scene, pictures }: {
         <Part
           key={index}
           element={element}
-          box={boxes[index]!}
-          picture={element.kind === "asset" ? pictures[element.assetId]?.url : undefined}
+          box={element.kind === "clip" && element.treatment === "full" && scene.layout === "band" ? BAND_AREA : boxes[index]!}
+          picture={pictures[assetIdsOf(element).at(-1) ?? ""]?.url}
           isOnPaper={isOnPaper}
         />
       ))}

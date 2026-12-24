@@ -48,7 +48,7 @@ describe("every vendor", () => {
 
     expect(sent).toHaveLength(1);
     const limit = sent[0]!.max_tokens ?? sent[0]!.max_completion_tokens;
-    expect(limit).toBe(provider === "sarvam" ? 4_096 : 6_000);
+    expect(limit).toBe(provider === "sarvam" ? 4_096 : 8_000);
   });
 });
 
@@ -64,8 +64,8 @@ describe("what the model is asked", () => {
     expect(text).toContain('["w_0001","Invoices"');
     expect(text).toContain('"image_1"');
     expect(system + text).not.toMatch(new RegExp(`${IMAGE.id}|https?://|startMs`));
-    expect(estimateTokens(system + text)).toBeLessThan(8_000);
-    expect(maxOutputTokens).toBe(6_000);
+    expect(estimateTokens(system + text)).toBeLessThan(16_000);
+    expect(maxOutputTokens).toBe(8_000);
     expect(timeoutMs).toBeLessThanOrEqual(120_000);
   });
 
@@ -159,7 +159,7 @@ describe("answers with faults", () => {
 
   it("does not pay for more words than fit", async () => {
     const { llm, calls } = standInModel();
-    const images = Array.from({ length: 8 }, () => ({ ...IMAGE, description: "வ".repeat(1_500) }));
+    const images = Array.from({ length: 8 }, () => ({ ...IMAGE, description: "வ".repeat(3_500) }));
     expect(await requestPlan(llm, { ...context, images }, null)).toMatchObject({ ok: false, code: "plan_too_long", run: { calls: [] } });
     expect(calls).toEqual([]);
   });

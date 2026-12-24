@@ -1,10 +1,16 @@
-/** The one visual system of Auto Edit: warm grid paper, ink, a single accent. */
-export const PAPER = "#FBF3E4";
-export const GRID = "#F0E4CD";
-export const SHEET = "#FFFDF8";
+/**
+ * The default style: off-white paper, ink and a single accent, which the user
+ * can change. Marks are drawn by hand and always point at something.
+ */
+export const PAPER = "#FAF7F1";
+export const GRID = "#F2EDE3";
+export const SHEET = "#FFFFFF";
+export const LINE = "#E4DDD0";
 export const INK = "#1A1714";
 export const MUTED = "#6F6557";
 export const ACCENT = "#D9480F";
+/** Of a marker pen. It lies over print, so it multiplies. */
+export const HIGHLIGHT = "#FFE66B";
 
 /** WCAG luminance of a #RRGGBB color, from 0 to 1. */
 export function luminance(color: string): number {
