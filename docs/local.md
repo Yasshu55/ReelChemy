@@ -64,7 +64,7 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | Required. OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | Needed only for projects that use Deepgram, the default |
 | `SARVAM_API_KEY` | worker, web | 1.11, 3.1 | Needed only for projects that use Sarvam, or for `LLM_PROVIDER=sarvam` |
-| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. Without them only manual edits work. `google`, `openrouter`, `cerebras`, `groq` or `sarvam` |
+| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and Auto Edit suggestions. Without them only manual edits work. `google`, `openrouter`, `cerebras`, `groq` or `sarvam` |
 | `LLM_REASONING` | web | 3.1 | Optional, default `none`. Models that always think refuse `none`, so give those their lowest level |
 | `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CEREBRAS_API_KEY`, `GROQ_API_KEY` | web | 3.1 | Only the chosen vendor's key is needed |
 | `ALLOW_LOCAL_CLI_LLM` | web, local AI | 3.2 | Development only. Must be exactly `true` for `LLM_PROVIDER=local-cli` |

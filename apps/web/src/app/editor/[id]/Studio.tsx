@@ -17,12 +17,13 @@ import {
   type ReadProblem,
 } from "@/lib/project-client";
 import { sessionClient } from "@/lib/session-client";
+import { AutoEdit } from "./AutoEdit";
 import { Chat } from "./Chat";
 import { Controls } from "./Controls";
-import { Export } from "./Export";
+import { Export, lastJob } from "./Export";
 import { History } from "./History";
 import { Images } from "./Images";
-import { Preview } from "./Preview";
+import { Preview, type Trial } from "./Preview";
 import { Transcript } from "./Transcript";
 import { useAssets } from "./useAssets";
 
@@ -166,6 +167,9 @@ function Workspace({
     store.getSnapshot,
     store.getSnapshot,
   );
+  const [job, setJob] = useState(() => lastJob(project));
+  const [trial, setTrial] = useState<Trial | null>(null);
+  const endTrial = useCallback(() => setTrial(null), []);
   // The one edit that the preview, the transcript and the controls all show.
   const { edl } = snapshot.saved.current;
   return (
@@ -173,6 +177,8 @@ function Workspace({
       <section aria-label="Preview" className="w-full lg:sticky lg:top-6">
         <Preview
           edl={edl}
+          trial={trial}
+          onTrialEnd={endTrial}
           masterUrl={media.masterUrl}
           audioUrl={media.audioUrl}
           player={player}
@@ -191,7 +197,16 @@ function Workspace({
       </section>
       <div className="flex min-w-0 flex-col gap-8">
         <History snapshot={snapshot} store={store} />
-        <Export project={project} snapshot={snapshot} />
+        <AutoEdit
+          project={project}
+          snapshot={snapshot}
+          store={store}
+          images={images}
+          onTrial={setTrial}
+          onExport={setJob}
+          onApproved={() => player?.seekTo(0)}
+        />
+        <Export project={project} snapshot={snapshot} job={job} setJob={setJob} />
         <Images projectId={projectId} images={images} />
         <Chat snapshot={snapshot} store={store} />
         <Controls edl={edl} store={store} />

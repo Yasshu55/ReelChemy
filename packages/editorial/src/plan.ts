@@ -94,6 +94,28 @@ export function toPatch(
   };
 }
 
+/** The ideas that are chosen before the user has decided anything: all but the doubtful ones. */
+export function firstChoice(groups: readonly Pick<Group, "id" | "uncertain" | "needs">[]): Set<string> {
+  const chosen = new Set<string>();
+  // An idea comes after those it needs.
+  for (const { id, uncertain, needs } of groups) {
+    if (!uncertain && needs.every((need) => chosen.has(need))) chosen.add(id);
+  }
+  return chosen;
+}
+
+/** Adds an idea to the chosen ones, with all that it needs. */
+export function withNeeds(groups: readonly Pick<Group, "id" | "needs">[], chosen: ReadonlySet<string>, id: string): Set<string> {
+  const next = new Set(chosen);
+  const add = (one: string) => {
+    if (next.has(one)) return;
+    next.add(one);
+    groups.find((group) => group.id === one)?.needs.forEach(add);
+  };
+  add(id);
+  return next;
+}
+
 /** The group that holds an operation, counted in the whole plan. */
 export function groupAt(groups: readonly Group[], operationIndex: number | null): Group | undefined {
   if (operationIndex === null) return undefined;

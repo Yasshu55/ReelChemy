@@ -21,7 +21,7 @@ import { createTestDb } from "../apps/web/tests/pglite.ts";
 import { renderTools } from "../apps/web/tests/render.ts";
 import { EDITORIAL_VERSION } from "../packages/editorial/src/index.ts";
 import { compileInitialEdl, type EdlOperation } from "../packages/edl/src/index.ts";
-import { decisions, DURATION_MS, words } from "./fixtures/invoices.ts";
+import { decisions, DURATION_MS, idsOf, words } from "./fixtures/invoices.ts";
 import { goodAnswer, layoutOf, standInModel } from "./fixtures/plan.ts";
 
 const env = fakeEnv();
@@ -89,9 +89,9 @@ const approve = (project: Project, id: string, groupIds: string[], body: Record<
   });
 
 const ALL = ["g1", "g2", "g3", "g4", "g5", "g6"];
-async function planned() {
+async function planned(answer: object = goodAnswer()) {
   const project = await invoiceProject();
-  const made = await ask(project, standInModel(goodAnswer()).llm);
+  const made = await ask(project, standInModel(answer).llm);
   expect(made).toMatchObject({ code: 200, status: "ready", revision: 1 });
   return { project, id: made.id!, plan: made.plan! };
 }
@@ -118,7 +118,7 @@ describe("a suggestion", () => {
     // A reload finds it.
     expect((await show(project)).body.proposal).toEqual({ id, status: "ready", revision: 1 });
     expect(await read(project, id)).toEqual({
-      code: 200, id, status: "ready", revision: 1, baseVersionId: project.first, errorCode: null, plan, stale: false,
+      code: 200, id, status: "ready", revision: 1, baseVersionId: project.first, errorCode: null, plan, stale: false, silences,
     });
     expect(await runsOf(project)).toMatchObject([{
       userId: project.user.id, provider: "stand-in", model: "m-1", promptVersion: EDITORIAL_VERSION, status: "success",
@@ -256,6 +256,20 @@ describe("changing one idea", () => {
     expect(revision).toBe(2);
     if (a.code === 200) expect(await revise(project, id, body)).toEqual(a);
     expect(await revise(project, id, { groupId: "g5", change: "speaker_only" })).toMatchObject({ code: 409, error: "stale_proposal" });
+  });
+
+  it("changes a scene that a doubtful cut would take away", async () => {
+    const answer = goodAnswer();
+    const operation = { op: "toggle_words_deleted" as const, wordIds: idsOf(1), deleted: true };
+    answer.groups.push({ ...answer.groups[0]!, reason: "Shorter", operations: [operation] });
+    const { project, id, plan } = await planned(answer);
+    expect(plan).toMatchObject({ dropped: 0 });
+    expect(plan.groups.filter(({ uncertain }) => uncertain)).toHaveLength(1);
+    expect(await revise(project, id, { groupId: "g4", change: "speaker_corner" })).toMatchObject({ code: 200, revision: 2 });
+    // Both together do not work, and the answer names the scene.
+    const groupIds = plan.groups.map((group) => group.id);
+    expect(await approve(project, id, groupIds, { expectedRevision: 2 })).toMatchObject({ code: 422, groupId: "g4" });
+    await expectUntouched(project);
   });
 
   it("refuses what cannot be shown", async () => {

@@ -1,0 +1,84 @@
+import type { Scene, SceneElement } from "@reelchemy/edl";
+import { ACCENT, type Box, divide, GRID, HEIGHT, INK, LAYOUTS, PAPER, SHEET, WIDTH } from "@reelchemy/remotion";
+
+/** Lengths of the bars. They stand for no figure. */
+const BARS = [1, 0.62, 0.38, 0.24];
+
+function Part({ element, box, picture, isOnPaper }: {
+  element: SceneElement;
+  box: Box;
+  picture: string | undefined;
+  isOnPaper: boolean;
+}) {
+  const { x, y, width, height } = box;
+  if (element.kind === "comparison") {
+    const rows = element.factIds.length + (element.result ? 1 : 0);
+    const row = height / rows;
+    return (
+      <>
+        {element.factIds.map((id, index) => (
+          <rect key={id} x={x} y={y + index * row + row * 0.35} width={width * BARS[index]!} height={row * 0.35} rx={14} fill={index === element.factIds.length - 1 ? ACCENT : INK} />
+        ))}
+        {element.result && <rect x={x} y={y + (rows - 1) * row + row * 0.3} width={width * 0.5} height={row * 0.5} rx={24} fill={INK} />}
+      </>
+    );
+  }
+  if (element.kind === "takeaway") {
+    return <rect x={x + width * 0.12} y={y + height * 0.25} width={width * 0.76} height={Math.min(height * 0.5, 130)} rx={40} fill={isOnPaper ? INK : "#FFFFFF"} />;
+  }
+  if (element.kind === "asset" && element.treatment === "card") {
+    return picture ? (
+      <image href={picture} x={x} y={y} width={width} height={height} />
+    ) : (
+      <rect x={x + width * 0.15} y={y} width={width * 0.7} height={height} rx={20} fill={SHEET} stroke={INK} strokeWidth={8} />
+    );
+  }
+  // A pile, with the picture on top if there is one.
+  const [w, h] = [Math.min(width * 0.6, height * 0.62), Math.min(height * 0.78, width * 0.75)];
+  const at = { x: x + (width - w) / 2, y: y + (height - h) / 2 };
+  return (
+    <>
+      {[-14, -5, 5].map((turn) => (
+        <rect key={turn} {...at} width={w} height={h} rx={10} fill={SHEET} stroke={INK} strokeWidth={6} transform={`rotate(${turn} ${x + width / 2} ${y + height / 2})`} />
+      ))}
+      {picture && <image href={picture} {...at} width={w} height={h} transform={`rotate(5 ${x + width / 2} ${y + height / 2})`} />}
+    </>
+  );
+}
+
+/**
+ * How a scene divides the picture: the real layout with stand-in shapes. The
+ * real graphic is made only after the user said yes (SPEC.md §6.7).
+ */
+export function Sample({ scene, pictures }: {
+  scene: Omit<Scene, "id">;
+  pictures: Record<string, { url: string }>;
+}) {
+  const { speaker, graphic, caption } = LAYOUTS[scene.layout];
+  const isOnPaper = scene.layout !== "speaker";
+  const boxes = divide(graphic, scene.elements);
+  const { x, y, width, height, radius } = speaker;
+  const middle = x + width / 2;
+  const head = width * 0.17;
+  return (
+    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label="Example of the layout" className="w-20 shrink-0 self-start rounded-lg">
+      <rect width={WIDTH} height={HEIGHT} fill={PAPER} />
+      <path d={`M0 480H${WIDTH}M0 960H${WIDTH}M0 1440H${WIDTH}M360 0V${HEIGHT}M720 0V${HEIGHT}`} stroke={GRID} strokeWidth={8} />
+      <svg x={x} y={y} width={width} height={height} viewBox={`${x} ${y} ${width} ${height}`}>
+        <rect x={x} y={y} width={width} height={height} rx={radius} fill="#404040" />
+        <circle cx={middle} cy={y + height * 0.38} r={head} fill="#A3A3A3" />
+        <ellipse cx={middle} cy={y + height * 0.38 + head * 3.3} rx={head * 2.1} ry={head * 2} fill="#A3A3A3" />
+      </svg>
+      {scene.elements.map((element, index) => (
+        <Part
+          key={index}
+          element={element}
+          box={boxes[index]!}
+          picture={element.kind === "asset" ? pictures[element.assetId]?.url : undefined}
+          isOnPaper={isOnPaper}
+        />
+      ))}
+      <rect x={WIDTH * 0.25} y={((caption?.center ?? 72) / 100) * HEIGHT - 28} width={WIDTH * 0.5} height={56} rx={28} fill={isOnPaper ? INK : "#FFFFFF"} />
+    </svg>
+  );
+}

@@ -1,14 +1,14 @@
 # ReelChemy · Layers 0–4
 
 - [x] Merge the architecture decisions into [SPEC.md](SPEC.md) and [AGENTS.md](AGENTS.md). Documentation only. No database migrations or environment changes applied.
-- The next ticket is AE.6, below. The code of Layer 4 is written. 4.4, 4.5 and 4.6 are not ticked, because each still needs a live step named in its status. Do those before release. Ticket 1.5 is skipped for v1, per CLAUDE.md.
+- The code of AE.1 to AE.6 is written. AE.6 is not ticked, because it still needs the real clip and model named in its status. The code of Layer 4 is written. 4.4, 4.5 and 4.6 are not ticked, because each still needs a live step named in its status. Do those before release. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 - On 2026-12-24 all 42 `.mjs` files became strict TypeScript at the user's request, without a change in behavior. The names in this plan are the new ones. Node 22 runs them directly, so nothing is compiled first.
 
 ## Auto Edit
 
 - [x] **AE.0 Reference review and plan.** Reviewed the tutorial and both vertical reels in `References/`, the local Simcraft video skills and the current caption, prompt and composition paths. Read the [creative and engineering plan](docs/auto-edit.md) and [four-frame concept](docs/auto-edit-storyboard.png). Files changed for this planning ticket only — PLAN.md, docs/auto-edit.md and docs/auto-edit-storyboard.png. No schema, environment, dependency or app changes.
   - Verified the linked files, `pnpm typecheck` and `pnpm test` (743 tests in 35 files). This checks the existing app. The storyboard is an illustration and the proposed features are unbuilt.
-- **Approved by the owner on 2026-12-24**, as a priority before Layer 5. SPEC.md §§1 and 3–8 hold the contracts since AE.1. Work in order. The next ticket is AE.6. The open 4.4 listening and 4.5–4.6 cloud checks stay open. Repeat them with the new scenes before release. The example times and prices in the plan are estimates.
+- **Approved by the owner on 2026-12-24**, as a priority before Layer 5. SPEC.md §§1 and 3–8 hold the contracts since AE.1. Work in order. Finish the live steps of AE.6 before AE.7. The open 4.4 listening and 4.5–4.6 cloud checks stay open. Repeat them with the new scenes before release. The example times and prices in the plan are estimates.
 
 ### First playable short
 
@@ -59,6 +59,15 @@
   - Sarvam answers with at most 4,096 tokens, so a long video can end in a cut-off answer there, which is refused.
   - Schema: the new table edit_proposals with open_proposal() and approve_proposal(). **Migration 0006 is not applied to Neon yet.** No env changes.
 - [ ] **AE.6 First integrated export.** Connect upload, Studio review, change-one-scene, approval, preview, history and optional automatic export. Run `pnpm exec playwright test tests/auto-edit.spec.ts tests/export.spec.ts` with the actual local worker. Then run a consented raw clip through an actual configured provider. Review the downloaded invoice short with and without its image, with changed numbers and without manual timeline edits. Record measured cost, time and creator feedback before expanding scope.
+  - Status: the code is written and the offline part of the DoD passes, with 1030 tests in 45 files and 35 browser tests in Chrome. The 4 cloud tests were skipped. A raw clip becomes a suggestion, a review, one approval and an exported MP4, with the real local worker and an answer written by hand. That took about a minute for the 10.6 s invoice short on this computer. Frames of the MP4 were looked at. Nobody has listened to it.
+  - **Still open, and why this is not ticked:** a plan from a real model with its cost and time, a consented recording as tests/fixtures/local/invoices.mp4, and a creator's opinion of the result.
+  - Files: W/app/editor/[id]/{AutoEdit,Idea,Sample,Studio,Preview,Export}.tsx, W/lib/{proposal-client,review,edit-store,proposals}.ts, W/db/proposals.ts, packages/editorial/src/{plan,check}.ts. Tests: tests/auto-edit.spec.ts, apps/web/tests/{review,studio}.test.ts, and cases in tests/proposals.test.ts and packages/editorial/tests.
+  - **The browser tries out ideas with the server's own code** (applyGroups). So it can play a cut before it is made, show the words that are left, and name an idea that does not work with the others. The server checks all of it again.
+  - Each scene shows a small layout with stand-in shapes, never a graphic from the user's figures. Those are drawn after the approval.
+  - Found by the browser test and fixed in AE.5's code: a doubtful cut, which starts unselected, removed every scene about its words from the plan. Now both are offered, and the user chooses.
+  - Which ideas are ticked is kept in the page only. After a reload the plan and its changes are there, and the ticks start again.
+  - The cost of a suggestion is stored in pipeline_runs but not shown to the user.
+  - Schema and env changes: none. Migrations 0005 and 0006 must be applied to Neon before `pnpm dev` can open a project.
 
 ### Complete the reference workflows
 

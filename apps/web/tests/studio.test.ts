@@ -160,6 +160,20 @@ describe("saving edits", () => {
     expect(store.getSnapshot().problem).toBeNull();
   });
 
+  it("takes over a version that another request made, in turn", async () => {
+    const { store, sent } = setUp(Response.json(state("v2")), Response.json(state("v4")));
+    const all = [store.edit("One", text("a")), store.replace(async () => state("v3")), store.edit("Two", text("b"))];
+    expect(store.getSnapshot().pending).toBe(3);
+    await Promise.all(all);
+    expect(sent.map(({ body }) => body.expectedVersionId)).toEqual(["v1", "v3"]);
+    // Without a new version it shows what is really saved.
+    await store.replace(async () => null);
+    await store.replace(async () => {
+      throw new Error("offline");
+    });
+    expect(store.getSnapshot()).toMatchObject({ pending: 0, problem: null, saved: { current: { versionId: "latest" } } });
+  });
+
   describe("by the AI", () => {
     const done = (versionId: string) => Response.json({ ...state(versionId), summary: "Done" });
     const refused = (error: string, status: number, summary?: string) =>

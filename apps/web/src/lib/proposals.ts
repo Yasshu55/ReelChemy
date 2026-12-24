@@ -2,11 +2,14 @@ import {
   applyGroups,
   changeScene,
   EDITORIAL_VERSION,
+  firstChoice,
   type Group,
   groupAt,
   type Plan,
   type PlanContext,
+  withNeeds,
 } from "@reelchemy/editorial";
+import type { Analysis } from "@reelchemy/edl";
 import { z } from "zod";
 import { listAssets } from "../db/assets";
 import {
@@ -63,14 +66,18 @@ export type ProposalView = Pick<Proposal, "id" | "status" | "revision" | "baseVe
   plan: Plan | null;
   /** The video was changed since. The plan can no longer be approved. */
   stale: boolean;
+  /** The pauses in the sound. With them the browser can try out the ideas. */
+  silences: Analysis["silences"];
 };
 
 type Found = NonNullable<Awaited<ReturnType<typeof findProposal>>>;
 const json = (value: object, status = 200) =>
   Response.json(value, { status, headers: { "cache-control": "no-store" } });
 
-function answer({ id, status, revision, baseVersionId, errorCode, planJson, isStale }: Found): Response {
-  const view: ProposalView = { id, status, revision, baseVersionId, errorCode, plan: planJson, stale: isStale };
+function answer({ id, status, revision, baseVersionId, errorCode, planJson, isStale, silences }: Found): Response {
+  const view: ProposalView = {
+    id, status, revision, baseVersionId, errorCode, plan: planJson, stale: isStale, silences,
+  };
   return json(view);
 }
 
@@ -182,7 +189,7 @@ export async function showProposal(request: Request, id: string, proposalId: str
 
 /** Whether a changed idea works, next to those that still do. */
 function findFault(context: PlanContext, plan: Plan, groupId: string): string | null {
-  const accepted = new Set(plan.groups.map(({ id }) => id));
+  const accepted = withNeeds(plan.groups, firstChoice(plan.groups), groupId);
   for (;;) {
     const { result } = applyGroups(context, plan, accepted);
     if (result.ok) return null;

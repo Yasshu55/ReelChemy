@@ -47,7 +47,7 @@ export async function findProposal(
   by: { id: string } | { requestId: string },
 ) {
   const [found] = await db
-    .select({ proposal: editProposals, headId: projects.currentEdlVersionId })
+    .select({ proposal: editProposals, headId: projects.currentEdlVersionId, silences: projects.silencesJson })
     .from(editProposals)
     .innerJoin(projects, eq(projects.id, editProposals.projectId))
     .where(
@@ -57,7 +57,9 @@ export async function findProposal(
         "id" in by ? eq(editProposals.id, by.id) : eq(editProposals.requestId, by.requestId),
       ),
     );
-  return found ? { ...found.proposal, isStale: found.proposal.baseVersionId !== found.headId } : null;
+  if (!found) return null;
+  const { proposal, headId, silences } = found;
+  return { ...proposal, isStale: proposal.baseVersionId !== headId, silences: silences ?? [] };
 }
 
 /** The one that waits for the user, or null. */

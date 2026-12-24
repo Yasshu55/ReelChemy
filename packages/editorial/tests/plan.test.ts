@@ -12,6 +12,7 @@ import {
   describeVideo,
   EXAMPLE,
   estimateTokens,
+  firstChoice,
   groupAt,
   type Plan,
   type PlanContext,
@@ -21,6 +22,7 @@ import {
   SYSTEM,
   sceneOf,
   toPatch,
+  withNeeds,
 } from "../src/index.ts";
 
 const IMAGE = { id: "7d1c1f0e-6c0f-4c55-9d2b-2f4f2f0c9a11", description: "My invoices", width: 900, height: 1200 };
@@ -225,6 +227,17 @@ describe("cuts", () => {
     expect(uncertain(1, 7, no)).toBe(true); // Loses the "not".
     const clean = contextOf(videoOf("I want this at last. I want this at last. So it went."));
     expect(uncertain(6, 10, clean)).toBe(false);
+  });
+
+  it("does not let a doubtful cut take a scene away", () => {
+    // "Every single week." is said once, and a scene is about it.
+    const plan = read([group("cut", [cut(5, 7)]), group("scene", [scene(5, 7)]), group("scene", [scene(28, 32)], { needs: [0] })]);
+    expect(plan).toMatchObject({ problems: [], groups: [{ id: "g1", uncertain: true }, { id: "g2" }, { id: "g3" }] });
+    expect(firstChoice(plan.groups)).toEqual(new Set(["g2"]));
+    expect(withNeeds(plan.groups, new Set(), "g3")).toEqual(new Set(["g3", "g1"]));
+    const accept = (...chosen: string[]) =>
+      applyGroups(context, { summary: "An edit", groups: plan.groups }, new Set(chosen)).result.ok;
+    expect([accept("g2"), accept("g1", "g3"), accept("g1", "g2")]).toEqual([true, true, false]);
   });
 
   it("refuses words whose time was guessed or that the user kept", () => {

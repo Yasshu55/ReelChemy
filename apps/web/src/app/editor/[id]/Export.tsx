@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { type Dispatch, type SetStateAction, useEffect, useRef, useState } from "react";
 import type { EditorSnapshot } from "@/lib/edit-store";
 import type { Project } from "@/lib/project-client";
 import {
@@ -14,7 +14,7 @@ import { button, heading } from "./styles";
 
 const POLL_MS = 3_000;
 
-interface Job extends Pick<ExportState, "status" | "progressPct" | "errorCode"> {
+export interface Job extends Pick<ExportState, "status" | "progressPct" | "errorCode"> {
   id: string;
   versionId: string;
   versionNumber: number;
@@ -22,17 +22,31 @@ interface Job extends Pick<ExportState, "status" | "progressPct" | "errorCode"> 
 const isRunning = (job: Job | null) => job?.status === "queued" || job?.status === "rendering";
 
 /** The last export of the project, so that a reload does not lose it. */
-function lastJob({ latestRender, versions }: Project): Job | null {
+export function lastJob({ latestRender, versions }: Project): Job | null {
   if (!latestRender) return null;
   const { id, edlVersionId, status, progressPct, errorCode } = latestRender;
   const versionNumber = versions.find((v) => v.id === edlVersionId)?.versionNumber ?? 0;
   return { id, versionId: edlVersionId, versionNumber, status, progressPct, errorCode };
 }
 
-export function Export({ project, snapshot }: { project: Project; snapshot: EditorSnapshot }) {
+export const newJob = (id: string, version: { versionId: string; versionNumber: number }): Job => ({
+  id,
+  versionId: version.versionId,
+  versionNumber: version.versionNumber,
+  status: "queued",
+  progressPct: 0,
+  errorCode: null,
+});
+
+export function Export({ project, snapshot, job, setJob }: {
+  project: Project;
+  snapshot: EditorSnapshot;
+  /** The export that is shown. An approved suggestion can start one too. */
+  job: Job | null;
+  setJob: Dispatch<SetStateAction<Job | null>>;
+}) {
   const { apiFetch } = sessionClient();
   const { versionId, versionNumber } = snapshot.saved.current;
-  const [job, setJob] = useState(() => lastJob(project));
   const [starting, setStarting] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -59,7 +73,7 @@ export function Export({ project, snapshot }: { project: Project; snapshot: Edit
       left = true;
       clearTimeout(timer);
     };
-  }, [apiFetch, project.id, jobId, running]);
+  }, [apiFetch, project.id, jobId, running, setJob]);
 
   const start = async () => {
     setProblem(null);
@@ -67,7 +81,7 @@ export function Export({ project, snapshot }: { project: Project; snapshot: Edit
     const result = await startExport(apiFetch, project.id, versionId);
     setStarting(false);
     if ("errorCode" in result) return setProblem(describeExportFailure(result.errorCode));
-    setJob({ id: result.id, versionId, versionNumber, status: "queued", progressPct: 0, errorCode: null });
+    setJob(newJob(result.id, snapshot.saved.current));
   };
 
   /** Links last ten minutes, so every click gets a new one. */

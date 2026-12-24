@@ -17,8 +17,20 @@ import { usePlayerFrame, usePlayerState } from "./usePlayer";
 /** The soundtrack, plus at most 12 sound effects. */
 const AUDIO_TAGS = 13;
 
-interface PreviewProps {
+/** A passage of a video that is not saved, to hear how a cut would sound. */
+export interface Trial {
   edl: EdlV1;
+  startFrame: number;
+  /** The last frame that is played. */
+  endFrame: number;
+  label: string;
+}
+
+interface PreviewProps {
+  /** What is saved. */
+  edl: EdlV1;
+  trial: Trial | null;
+  onTrialEnd: () => void;
   masterUrl: string;
   audioUrl: string;
   player: PlayerRef | null;
@@ -86,7 +98,8 @@ function useFontProblem() {
 }
 
 export function Preview(props: PreviewProps) {
-  const { edl, masterUrl, audioUrl, player, setPlayer, onMediaError, images } = props;
+  const { trial, onTrialEnd, masterUrl, audioUrl, player, setPlayer, onMediaError, images } = props;
+  const edl = trial?.edl ?? props.edl;
   const fonts = useFontProblem();
   const source = useSourceAudio(audioUrl, onMediaError);
   const playable = usePlayable(edl, source);
@@ -125,6 +138,27 @@ export function Preview(props: PreviewProps) {
     if (target !== frame) player.seekTo(target);
   }, [keeps, player]);
 
+  // After the effect above, which looks for the old picture.
+  useEffect(() => {
+    if (!player || !trial || shown !== trial.edl) return;
+    const end = () => {
+      player.pause();
+      onTrialEnd();
+    };
+    const onFrame = ({ detail }: { detail: { frame: number } }) => {
+      if (detail.frame >= trial.endFrame) end();
+    };
+    player.seekTo(trial.startFrame);
+    player.play();
+    player.addEventListener("frameupdate", onFrame);
+    player.addEventListener("ended", end);
+    return () => {
+      player.removeEventListener("frameupdate", onFrame);
+      player.removeEventListener("ended", end);
+      player.pause();
+    };
+  }, [player, trial, shown, onTrialEnd]);
+
   if (!shown || !inputProps) {
     return (
       <Frame>
@@ -152,6 +186,14 @@ export function Preview(props: PreviewProps) {
         />
       </Frame>
       <Transport player={player} durationInFrames={metadata.durationInFrames} />
+      {trial && (
+        <p role="status" className="flex items-center gap-3 text-sm text-neutral-300">
+          {trial.label}
+          <button type="button" className={button} onClick={onTrialEnd}>
+            Stop
+          </button>
+        </p>
+      )}
       {fonts.failed && (
         <p role="alert" className="flex items-center gap-3 text-sm text-yellow-200">
           The caption fonts could not be loaded, so the text here looks different from the export.

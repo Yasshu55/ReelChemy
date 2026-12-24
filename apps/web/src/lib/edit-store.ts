@@ -193,6 +193,17 @@ export function createEditStore({
     return reply;
   }
 
+  function replace(request: () => Promise<EditState | null>): Promise<void> {
+    update({ pending: snapshot.pending + 1, problem: null });
+    queue = queue.then(async () => {
+      const saved = await request().catch(() => null);
+      if (saved) update({ saved });
+      else await reload();
+      update({ pending: snapshot.pending - 1 });
+    });
+    return queue;
+  }
+
   function enqueue(action: string, extra: object = {}): Promise<void> {
     const madeAfter = failures;
     update({ pending: snapshot.pending + 1, problem: null });
@@ -224,6 +235,11 @@ export function createEditStore({
       enqueue("manual", { patch: { summary, operations } }),
     /** Asks the AI for an edit. One at a time. */
     ask,
+    /**
+     * Runs a request that saves a version of its own, in turn with the other
+     * changes. It resolves to what is saved then, or to null if nothing was.
+     */
+    replace,
     undo: () => enqueue("undo"),
     redo: () => enqueue("redo"),
     dismiss: () => update({ problem: null }),

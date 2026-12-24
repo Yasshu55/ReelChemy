@@ -10,6 +10,7 @@ import {
   type WordToken,
 } from "@reelchemy/edl";
 import {
+  firstChoice,
   type Group,
   GroupAnswerSchema,
   type GroupKind,
@@ -19,6 +20,7 @@ import {
   type Plan,
   PlanAnswerSchema,
   toPatch,
+  withNeeds,
 } from "./plan.ts";
 import { imageName, type PlanImage } from "./video.ts";
 
@@ -159,9 +161,9 @@ export function removedWords({ operations }: Pick<Group, "operations">): string[
 const MAX_EMPHASIS_SHARE = 0.5;
 
 /** Rules of good editing that the reducer does not know. Null if it is fine. */
-function objection(group: Pick<Group, "kind" | "operations">, before: EdlV1, after: EdlV1): string | null {
+function objection(group: Pick<Group, "kind" | "operations">, { words: all }: EdlV1, after: EdlV1): string | null {
   if (group.kind === "cut") {
-    const words = new Map(before.words.map((word) => [word.id, word]));
+    const words = new Map(all.map((word) => [word.id, word]));
     const guessed = removedWords(group).find((id) => words.get(id)?.timing === "interpolated");
     return guessed ? `${guessed} has an estimated time and must stay` : null;
   }
@@ -239,7 +241,6 @@ export function readPlan(text: string, context: PlanContext, others: readonly Gr
   read.sort((a, b) => ORDER[a.group.kind] - ORDER[b.group.kind] || a.position - b.position);
 
   let groups: Group[] = [...others];
-  let before = edl;
   const heard = placeWords(edl).map(({ word }) => word);
   const countScenes = (list: readonly Group[]) =>
     list.flatMap(({ operations }) => operations).filter(({ op }) => op === "add_scene").length;
@@ -254,13 +255,17 @@ export function readPlan(text: string, context: PlanContext, others: readonly Gr
       refuse(`all groups together have at most ${MAX_OPERATIONS} operations and ${MAX_SCENES} scenes`);
       continue;
     }
-    const { result } = applyGroups(context, { summary, groups: next }, new Set(next.map(({ id }) => id)));
+    // A doubtful cut may contradict a scene. The user chooses between them.
+    const sure = firstChoice(groups);
+    const isDoubtful = group.needs.some((id) => !sure.has(id));
+    const together = withNeeds(next, isDoubtful ? new Set() : sure, group.id);
+    const { result } = applyGroups(context, { summary, groups: next }, together);
     if (!result.ok) {
       const { code, reference, message } = result.error;
       refuse(`${ADVICE[code] ?? message}${reference ? ` (${reference.slice(0, 60)})` : ""}`);
       continue;
     }
-    const doubt = objection(group, before, result.edl);
+    const doubt = objection(group, edl, result.edl);
     if (doubt) {
       refuse(doubt);
       continue;
@@ -270,7 +275,6 @@ export function readPlan(text: string, context: PlanContext, others: readonly Gr
     } else {
       groups = next;
     }
-    before = result.edl;
   }
   const added = groups.slice(others.length);
   return { summary, groups: added, problems, dropped: raw.length - added.length };
