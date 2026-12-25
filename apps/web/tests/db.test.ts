@@ -24,7 +24,7 @@ it("creates every table, and applying it again changes nothing", async () => {
   const expected = Object.values(schema)
     .filter((value) => is(value, PgTable))
     .map(getTableName);
-  expect(expected).toHaveLength(13);
+  expect(expected).toHaveLength(14);
   expect(rows.map((row) => row.tablename).sort()).toEqual(expected.sort());
 });
 

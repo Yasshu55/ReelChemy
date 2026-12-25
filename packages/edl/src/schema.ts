@@ -709,7 +709,7 @@ export const TranscriptWordSchema = z
 
 export const TranscriptSchema = z
   .strictObject({
-    provider: z.enum(["deepgram", "sarvam"]),
+    provider: z.enum(["deepgram", "sarvam", "whisper"]),
     model: z.string().trim().min(1),
     mode: z.enum(["default", "transcribe", "codemix", "translit", "verbatim"]),
     providerRequestId: z.string().trim().min(1).nullable(),
@@ -805,8 +805,22 @@ const chatOperations = [
   }),
 ] as const;
 
+/** What the user decides about the whole video. */
+const lookOperations = [
+  z.strictObject({ op: z.literal("set_format"), format: z.enum(VIDEO_FORMATS) }),
+  /** Names a style. Its settings come from the server. */
+  z.strictObject({ op: z.literal("set_style"), styleId: z.string().regex(STYLE_ID).max(40) }),
+  z.strictObject({
+    op: z.literal("set_view"),
+    viewIds: z.array(IdSchema).min(1).max(MAX_SHOTS).refine(isUnique, { error: "view ids must be unique" }),
+    show: ShowSchema,
+  }),
+  z.strictObject({ op: z.literal("remove_scene"), id: IdSchema }),
+] as const;
+
 export const EdlOperationSchema = z.discriminatedUnion("op", [
   ...chatOperations,
+  ...lookOperations,
   z.strictObject({
     op: z.literal("set_gap_protected"),
     /** A silence of the analysis, see `gapId`. */
@@ -816,14 +830,6 @@ export const EdlOperationSchema = z.discriminatedUnion("op", [
   z.strictObject({
     op: z.literal("set_speaker_focus"),
     focus: FocusPointSchema.nullable(),
-  }),
-  z.strictObject({ op: z.literal("set_format"), format: z.enum(VIDEO_FORMATS) }),
-  /** Names a style. Its settings come from the server. */
-  z.strictObject({ op: z.literal("set_style"), styleId: z.string().regex(STYLE_ID).max(40) }),
-  z.strictObject({
-    op: z.literal("set_view"),
-    viewIds: z.array(IdSchema).min(1).max(MAX_SHOTS).refine(isUnique, { error: "view ids must be unique" }),
-    show: ShowSchema,
   }),
   z.strictObject({
     op: z.literal("add_scene"),
@@ -835,7 +841,6 @@ export const EdlOperationSchema = z.discriminatedUnion("op", [
     id: IdSchema,
     patch: ScenePatchSchema,
   }),
-  z.strictObject({ op: z.literal("remove_scene"), id: IdSchema }),
 ]);
 
 /** What a proposal or the manual editor may ask for. It never contains times. */
@@ -844,8 +849,8 @@ export const EdlPatchResponseSchema = z.strictObject({
   operations: z.array(EdlOperationSchema).min(1).max(MAX_OPERATIONS),
 });
 
-/** What an edit by chat may ask for. It has no scenes and no gaps. */
-export const ChatOperationSchema = z.discriminatedUnion("op", chatOperations);
+/** What an edit by chat may ask for. It has no gaps, and new scenes come from the director. */
+export const ChatOperationSchema = z.discriminatedUnion("op", [...chatOperations, ...lookOperations]);
 export const ChatPatchResponseSchema = EdlPatchResponseSchema.extend({
   operations: z.array(ChatOperationSchema).min(1).max(25),
 });

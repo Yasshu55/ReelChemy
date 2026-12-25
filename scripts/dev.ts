@@ -17,6 +17,11 @@ const settings: Record<string, string | undefined> = {
   ...process.env,
 };
 
+// LLM_MODELS wins over LLM_PROVIDER. The web app checks both.
+const usesLocalCli = settings.LLM_MODELS
+  ? /"provider"\s*:\s*"local-cli"/.test(settings.LLM_MODELS)
+  : settings.LLM_PROVIDER === "local-cli";
+
 const commands = [
   {
     name: "web",
@@ -38,7 +43,7 @@ const commands = [
     ],
   },
   // Only on request. It also refuses to start without ALLOW_LOCAL_CLI_LLM=true.
-  ...(settings.LLM_PROVIDER === "local-cli"
+  ...(usesLocalCli
     ? [
         {
           name: "local AI",

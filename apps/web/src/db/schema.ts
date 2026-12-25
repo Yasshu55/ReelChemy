@@ -1,5 +1,6 @@
 import type { Plan, Seen } from "@reelchemy/editorial";
 import type {
+  CaptionStyle,
   CutoutPart,
   EdlPatchResponse,
   EdlV1,
@@ -48,7 +49,7 @@ const oneOf = (name: string, column: AnyPgColumn, values: readonly string[]) =>
   );
 
 const PROJECT_STATUSES = ["uploading", "ingesting", "ready", "failed"] as const;
-const STT_PROVIDERS = ["deepgram", "sarvam"] as const;
+const STT_PROVIDERS = ["deepgram", "sarvam", "whisper"] as const;
 const STT_MODES = [
   "default",
   "transcribe",
@@ -64,7 +65,6 @@ const CUTOUT_STATUSES = ["processing", "ready", "failed"] as const;
 const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4"] as const;
 const ASSET_ORIGINS = ["upload", "stock"] as const;
 export const RUN_MODES = ["full", "captions"] as const;
-export const RUN_MODELS = ["sonnet", "opus"] as const;
 export const RUN_PACES = ["gentle", "tight"] as const;
 /** "auto" takes the format that is nearest to the shape of the upload. */
 export const RUN_FORMATS = ["auto", "vertical", "horizontal"] as const;
@@ -309,6 +309,22 @@ export const cutouts = pgTable(
   ],
 );
 
+/** What a user wants in every video of a style, as asked for in the chat. */
+export const styleRules = pgTable(
+  "style_rules",
+  {
+    id: id(),
+    userId: userId(),
+    /** The ID of a folder. A rule outlives a folder that is taken away. */
+    styleId: text().notNull(),
+    rule: text().notNull(),
+    /** The look of the captions that came with it. */
+    captions: jsonb().$type<Partial<Pick<CaptionStyle, "preset" | "textColor" | "highlightColor" | "uppercase">>>(),
+    createdAt: createdAt(),
+  },
+  (t) => [unique().on(t.userId, t.styleId, t.rule)],
+);
+
 /** The way of one project from upload to MP4 without a click. */
 export const editRuns = pgTable(
   "edit_runs",
@@ -318,7 +334,8 @@ export const editRuns = pgTable(
     projectId: uuid().notNull().unique(),
     userId: userId(),
     mode: text({ enum: RUN_MODES }).notNull(),
-    model: text({ enum: RUN_MODELS }).notNull(),
+    /** An ID from the model settings. It can be gone later, so nothing here checks it. */
+    model: text().notNull(),
     pace: text({ enum: RUN_PACES }).notNull(),
     format: text({ enum: RUN_FORMATS }).notNull().default("auto"),
     /** The folder in styles/. It can be gone later, so nothing here checks it. */
@@ -347,7 +364,6 @@ export const editRuns = pgTable(
       foreignColumns: [projects.id, projects.userId],
     }),
     oneOf("edit_runs_mode_check", t.mode, RUN_MODES),
-    oneOf("edit_runs_model_check", t.model, RUN_MODELS),
     oneOf("edit_runs_pace_check", t.pace, RUN_PACES),
     oneOf("edit_runs_format_check", t.format, RUN_FORMATS),
     oneOf("edit_runs_step_check", t.step, RUN_STEPS),

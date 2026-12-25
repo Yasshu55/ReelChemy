@@ -24,7 +24,8 @@ import {
   savePlan,
 } from "../db/proposals";
 import { findVersion, findVersionId, readEditState } from "../db/versions";
-import { guideOf } from "../styles/guide";
+import { listRules } from "../db/style-rules";
+import { ownGuide } from "./style-rules";
 import { requireAuth } from "./auth";
 import { HttpError, readJson } from "./http";
 import { type IngestContext, parseProjectId } from "./ingest";
@@ -123,7 +124,7 @@ export async function readBase(
   if (!base) throw new HttpError(404, "not_found");
   if ((base.mediaExpiresAt?.getTime() ?? 0) <= Date.now()) throw new HttpError(410, "media_expired");
   const images = planImagesOf(await listAssets(db, userId, projectId));
-  return { edl: base.edl, analysis: base.analysis, images, proposalId, guide: guideOf(base.edl.style) };
+  return { edl: base.edl, analysis: base.analysis, images, proposalId, guide: ownGuide(base.edl.style, await listRules(db, userId)) };
 }
 
 /** Stores what the calls cost, also when they failed. Not in the user's way. */

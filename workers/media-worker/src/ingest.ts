@@ -25,7 +25,7 @@ const InputSchema = z.object({
   /** Signed for the keys that outputKeys returns. */
   outputs: z.object({ masterUrl: z.url(), audioUrl: z.url() }),
   stt: z.object({
-    provider: z.enum(["deepgram", "sarvam"]),
+    provider: z.enum(["deepgram", "sarvam", "whisper"]),
     mode: z.enum(["default", "transcribe", "codemix", "translit", "verbatim"]),
     /** The provider's job from an earlier attempt, if it reported one. */
     batchId: z.string().nullable(),

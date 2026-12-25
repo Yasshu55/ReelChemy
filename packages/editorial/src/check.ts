@@ -14,6 +14,7 @@ import {
   type SceneElement,
   phrasesOfElement,
   placeWords,
+  rowsOf,
   SceneElementSchema,
   ScenePatchSchema,
   sceneStatus,
@@ -112,7 +113,7 @@ function tidyScene(scene: Json, context: PlanContext, wanted: Footage[]): Json {
       return read.success ? phrasesOfElement(read.data).flat() : [];
     }),
   ];
-  return {
+  const tidied: Json = {
     // A scene never carries an ID of its own.
     ...without(tidyEnds(scene, edl.words, used), "id"),
     purpose: clip(scene.purpose, 120),
@@ -127,6 +128,8 @@ function tidyScene(scene: Json, context: PlanContext, wanted: Footage[]): Json {
     reveals,
     returnsTo: typeof scene.returnsTo === "string" ? scene.returnsTo : null,
   };
+  // Pictures that fill the frame and chapters are never empty.
+  return alone || isFilling || tidied.layout === "speaker" ? tidied : openOnContent(tidied, edl.words);
 }
 
 function tidyElement(value: unknown, { edl, images, newClipId }: PlanContext, wanted: Footage[]): unknown {
@@ -759,4 +762,40 @@ function nameGroups(operation: EdlOperation, edl: EdlV1): EdlOperation {
   const isKnown = edl.scenes?.some(({ id }) => id === returnsTo);
   const named = position !== undefined ? `group:g${Number(position) + 1}` : isKnown ? returnsTo : null;
   return { ...operation, scene: { ...operation.scene, returnsTo: named } };
+}
+
+/** A page opens this long before the first thing on it, so that it has settled by then. */
+const PAGE_LEAD_MS = 500;
+/** What is left of a scene must still be long enough to read. */
+const MIN_PAGE_MS = 2_500;
+
+/**
+ * A page that opens long before anything on it is said stands there empty, so
+ * it opens later. Until then the speaker stays in the picture.
+ */
+export function openOnContent(scene: Json, words: readonly WordToken[]): Json {
+  const at = (id: unknown) => words.findIndex((word) => word.id === id);
+  const [first, last] = [at(scene.firstWordId), at(scene.lastWordId)];
+  const reveals = (Array.isArray(scene.reveals) ? scene.reveals : []).filter(isObject);
+  const shown = (Array.isArray(scene.elements) ? scene.elements : []).flatMap((value: unknown, index) => {
+    const read = SceneElementSchema.safeParse(value);
+    if (!read.success) return [first];
+    const element = read.data;
+    const rows = rowsOf(element);
+    return Array.from({ length: Math.max(partsOf(element), 1) }, (_, part) => {
+      const reveal = reveals.find((one) => one.element === index && one.part === part);
+      if (reveal) return at(reveal.wordId);
+      // Rows and phrases come with their words. Anything else is there from the start.
+      return at(rows?.[part]?.[0] ?? (element.kind === "phrase" ? element.wordIds[0] : scene.firstWordId));
+    });
+  });
+  const content = Math.min(...shown);
+  if (first < 0 || last < first || shown.length === 0 || content <= first || content > last) return scene;
+  const opens = Math.min(words[content]!.startMs - PAGE_LEAD_MS, words[last]!.endMs - MIN_PAGE_MS);
+  const later = words.findIndex(({ startMs, deleted }, index) => index >= first && !deleted && startMs >= opens);
+  const start = Math.min(later, content);
+  if (later < 0 || start <= first) return scene;
+  const { framing } = scene;
+  const isBefore = isObject(framing) && framing.wordId !== null && at(framing.wordId) < start;
+  return { ...scene, firstWordId: words[start]!.id, ...(isBefore ? { framing: { ...framing, wordId: words[start]!.id } } : {}) };
 }

@@ -348,6 +348,7 @@ Read the whole speech. Find the promise, the support and the payoff. Decide what
 - Variety is checked, and what breaks it is refused: never the same kind of element in two scenes that follow each other, except clips and evidence, of which two may follow each other. At most one list in a minute, and at least 15 seconds from one scene with giant words to the next. A minute of video has at least four kinds of elements if the words allow it.
 - In elements with "rows", each row comes when its words are said, without needing a reveal. Its parts are the rows in order. Take the few words that carry the meaning, not the whole sentence.
 - A reveal comes on the very word that names the thing, so that the eye and the ear get it together.
+- Start a scene at most two words before the first thing on it. Until then its page is empty.
 - A scene with the layout "speaker" needs a movement, a takeaway or giant words. Without them it shows nothing new, so leave those words without a scene.
 - A video without facts and images can still have many kinds of good scenes.
 - Layouts, as they are in a "vertical" video. In a "horizontal" one the graphic is on the left where it says above, and the speaker is on the right:
@@ -432,6 +433,12 @@ export const askForPlan = (video: Video, wish: string | null, canSearch = false,
 /** Asks for one other scene in place of the group with this ID. */
 export const askForAnotherIdea = (video: Video, plan: object, groupId: string, wish: string | null, style = "") =>
   `The video:\n${JSON.stringify(video)}\n\nYour plan so far:\n${JSON.stringify(plan)}\n\nThe user wants another idea in place of group ${groupId}. The other groups stay as they are, so do not use their words. Give a clearly different treatment of the same words, in another layout or with other elements. Answer in the same format, with only that one group of kind "scene".${limitsOf(video, false)}${style}${wishPart(wish)}`;
+
+/** Asks for one scene that the user wants, new or in place of one that is gone already. */
+export const askForScene = (video: Video, [from, to]: readonly [string, string], before: object | null, wish: string, style = "") =>
+  `The video:\n${JSON.stringify(video)}\n\nThe user wants one scene for what is said from word ${from} to word ${to}. The scenes that are there stay as they are, so do not use their words.${
+    before ? ` It takes the place of this scene, so keep what the user does not want to change:\n${JSON.stringify(before)}\n` : " "
+  }Its first word must be among these words. Answer in the same format, with only one group of kind "scene".${limitsOf(video, false)}${style}${wishPart(wish)}`;
 
 /** Asks only for the ideas that were refused. The others are kept. */
 export const askForCorrections = (problems: string) =>

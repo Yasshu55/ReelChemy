@@ -9,6 +9,7 @@ import {
   askForLess,
   askForPlan,
   askForRepair,
+  askForScene,
   askForStory,
   CRITIC_SYSTEM,
   type Critique,
@@ -38,6 +39,7 @@ import {
   withNames,
   withoutWeak,
 } from "@reelchemy/editorial";
+import type { EdlOperation, Scene } from "@reelchemy/edl";
 import { addCalls, askModel, joinRuns, type ModelRun, newRun } from "./run";
 import type { LlmErrorCode, LlmMessage, LlmProvider } from "./types";
 
@@ -300,4 +302,37 @@ export async function requestAnotherIdea(
     operation.op === "add_scene" ? { ...operation, scene: { ...operation.scene, returnsTo } } : operation,
   );
   return { ok: true, run: result.run, value: { ...found, id: group.id, needs: group.needs, operations } };
+}
+
+/**
+ * Designs one scene for some words, as the user asks in the chat. A scene that
+ * it replaces must be gone from the video already. Returns the operations.
+ */
+export async function requestScene(
+  llm: LlmProvider,
+  whole: PlanContext,
+  { firstWordId, lastWordId, before, wish }: { firstWordId: string; lastWordId: string; before: Scene | null; wish: string },
+  endsAt: number,
+): Promise<PlanResult<EdlOperation[]>> {
+  const context = partWith(divideVideo(whole), firstWordId);
+  const { edl, analysis, images, guide } = context;
+  const position = new Map(edl.words.map(({ id }, index) => [id, index]));
+  const [from, to] = [position.get(firstWordId) ?? 0, position.get(lastWordId) ?? edl.words.length - 1];
+  const question = askForScene(describeVideo(edl, analysis, images), [firstWordId, lastWordId], before && withNames(before, images), wish, stylePart(edl.style, guide));
+  const isWanted = (group: Group) => {
+    const start = position.get(sceneOf(group)?.firstWordId ?? "") ?? -1;
+    return start >= from && start <= to;
+  };
+  const result = await converse(llm, question, (text) => {
+    const reading = readPlan(text, context);
+    if (reading.problems.length > 0 || (reading.groups.length === 1 && isWanted(reading.groups[0]!))) return reading;
+    return { ...reading, groups: [], problems: [`Answer with exactly one group of kind "scene" that adds one scene, whose first word is from ${firstWordId} to ${lastWordId}.`] };
+  }, undefined, Math.min(endsAt, Date.now() + PLAN_TIME_MS));
+  if (!result.ok) return result;
+  const found = result.reading.groups.find(isWanted);
+  if (!found) return { ok: false, code: "llm_bad_answer", run: result.run };
+  const operations = found.operations.map((operation): EdlOperation =>
+    operation.op === "add_scene" ? { ...operation, scene: { ...operation.scene, returnsTo: before?.returnsTo ?? null } } : operation,
+  );
+  return { ok: true, run: result.run, value: operations };
 }

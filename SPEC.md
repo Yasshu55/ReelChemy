@@ -45,10 +45,10 @@ A production-grade, browser-based AI video editor for talking-head videos, verti
 | **Database & ORM** | Neon Postgres + Drizzle ORM (`@neondatabase/serverless` HTTP driver) | Serverless HTTP queries avoid Workers' cross-request TCP socket restrictions and have no 7-day auto-pause. |
 | **Authentication** | Custom `jose` 6.x sessions on Web Crypto | Google OIDC with PKCE, ES256 access JWTs, opaque rotating refresh tokens and public JWKS. See §6.1. |
 | **Object Storage** | Private Cloudflare R2 | Size-bound uploads and signed playback. Expire raw and derived inputs after seven days. |
-| **Speech-to-Text** | `SttProvider` | Default Deepgram `model=nova-3&smart_format=true&utterances=true&filler_words=true&punctuate=true` or Sarvam `saaras:v4` with word timing. See §7.2. |
+| **Speech-to-Text** | `SttProvider` | Default Deepgram `model=nova-3&smart_format=true&utterances=true&filler_words=true&punctuate=true` or Sarvam `saaras:v4` with word timing, or Whisper on the worker's own machine (FFmpeg 8 `whisper` filter, not on Modal). See §7.2. |
 | **Video Engine (Shared)** | Remotion 4.x (`@remotion/player` + `@remotion/renderer`) | Share one composition and edit schedule. Verify parity against decoded output (§7.4). |
 | **Media & Render Worker** | Modal (Serverless Container: Debian Bookworm + Node 22 + FFmpeg + Chromium Headless Shell) | Handles two jobs: (1) `ingest` (`ffprobe`, FFmpeg `silencedetect`, PCM extraction and provider-neutral transcription) and (2) `render` (pre-bundled Remotion `renderMedia()` -> H.264 MP4 -> upload to R2). Also runnable locally via Docker/Node during dev. |
-| **LLM Gateway** | Vercel AI SDK + `LlmProvider` abstraction | `LocalCliProvider` (dev-only: `claude -p`. Others are refused until their isolation is proven) and `ApiProvider` (OpenRouter, Google AI Studio, Cerebras, Groq, and **Sarvam Token Factory** at `https://api.sarvam.ai/v1` for `sarvam-105b` only). |
+| **LLM Gateway** | Vercel AI SDK + `LlmProvider` abstraction | `LocalCliProvider` (dev-only: `claude -p`. Others are refused until their isolation is proven) and `ApiProvider` (OpenRouter, Google AI Studio, Cerebras, Groq, OpenAI, any OpenAI-compatible server, and **Sarvam Token Factory** at `https://api.sarvam.ai/v1` for `sarvam-105b` only) and `AnthropicProvider` (Claude through plain `fetch`). Which models there are comes from settings (§7.8). |
 | **Observability** | Langfuse (OTLP over HTTP, sent by `tracing.ts`) + Postgres `pipeline_runs` table | Tracks token counts, thinking tokens, schema retry counts, latency, and end-to-end USD cost per video. |
 
 
@@ -118,7 +118,7 @@ A production-grade, browser-based AI video editor for talking-head videos, verti
 │       ├── modal_app.py           # Modal functions wrapping ingest.ts & render.ts
 │       ├── dev/                   # Isolated CLI server and LocalCliProvider
 │       ├── src/
-│       │   ├── stt/               # index.ts, deepgram.ts, sarvam.ts, batch.ts
+│       │   ├── stt/               # index.ts, deepgram.ts, sarvam.ts, batch.ts, whisper.ts
 │       │   ├── asset.ts           # Checks and normalizes one uploaded image
 │       │   ├── ingest.ts          # ffprobe -> silence detect -> extract audio -> SttProvider -> callback
 │       │   ├── render.ts          # selectComposition + renderMedia -> R2 upload -> callback
@@ -404,7 +404,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
    - `transcriptRawJson` (jsonb, private immutable vendor evidence), `normalizedTranscriptJson` (jsonb, immutable normalized words)
    - `silencesJson` (jsonb — immutable FFmpeg `silencedetect` intervals)
    - `currentEdlVersionId` (uuid nullable), `redoIds` (uuid[] default empty)
-   - `sttProvider` (`deepgram | sarvam`, default `'deepgram'`), `sttMode` (`default | transcribe | codemix | translit | verbatim`, default `'default'`)
+   - `sttProvider` (`deepgram | sarvam | whisper`, default `'deepgram'`), `sttMode` (`default | transcribe | codemix | translit | verbatim`, default `'default'`)
    - `errorMessage` (text nullable), `createdAt`, `updatedAt`
 
 4. **`edl_versions`** (Immutable history -> instant Undo/Redo + audit log)
@@ -450,7 +450,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 
 12. **`edit_runs`** (The automatic edit of §6.9, at most one per project)
    - `id` (uuid PK — also the request ID of its proposal, version and export), `projectId` (uuid unique), `userId` (uuid)
-   - `mode` (`full | captions`), `model` (`sonnet | opus`), `pace` (`gentle | tight`), `format` (`auto | vertical | horizontal`), `style` (the ID of a folder, not checked by the database), `footage` (boolean), `wish` (text nullable)
+   - `mode` (`full | captions`), `model` (the ID of a configured model, or `none`, not checked by the database), `pace` (`gentle | tight`), `format` (`auto | vertical | horizontal`), `style` (the ID of a folder, not checked by the database), `footage` (boolean), `wish` (text nullable)
    - `step` (`waiting | pictures | storyboard | planning | clips | checking | saving | export | rendering | failed`), `leaseUntil` (timestamptz nullable), `attempts` (int)
    - `note` (text nullable — why the video has captions only), `checks` (jsonb nullable — what the last look at the edit found), `errorCode` (text nullable), `proposalId` and `renderJobId` (uuid nullable), `createdAt`, `updatedAt`
 
@@ -458,6 +458,9 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
    - `id` (uuid PK — also the ID of its job), `projectId` and `userId` (uuid), `status` (`processing | ready | failed`)
    - `stretches` (jsonb — what was asked for, in frames of the source), `parts` (jsonb nullable — `CutoutPart[]`, what the video holds), `outputKey` (text nullable)
    - `deadline` (timestamptz), `latencyMs` (int nullable), `errorCode` (text nullable), `createdAt`
+
+14. **`style_rules`** (What a user wants in every video of a style, as asked for in the chat. The user's own copy of a style is its folder with these)
+   - `id` (uuid PK), `userId` (uuid), `styleId` (the ID of a folder, not checked by the database), `rule` (text, unique for the user and the style, at most 12), `captions` (jsonb nullable — preset, colors and capitals for later videos), `createdAt`
 
 ### Database constraints
 
@@ -509,7 +512,8 @@ Provision independent dispatch and callback keys out of band. Authenticate both 
 Both edit routes take requestId and expectedVersionId outside model output. Compare and swap the owned head and insert one immutable revision in one transaction or return 409. Deduplicate retries. Use a parent link and a project redo stack. Undo pushes the old head, redo pops, new edits clear redo. Restrict undo to the current parent. Do not order branches by versionNumber or append synthetic revisions. Require expectedVersionId and requestId on history mutations too.
 
 - `POST /api/projects/[id]/edl/manual` — Validate operations, run the shared §4 reducer with immutable analysis and save source `manual_ui`.
-- `POST /api/projects/[id]/edl/prompt` — Rate-limit per user and cap prompts at 500 characters. Sends compact word/style representation of current EDL + user prompt to `LlmProvider`. Validates `EdlPatchResponseSchema` (max 1 automatic repair retry on schema error), runs `applyPatch(edl, patch, analysis)`, saves new `edl_versions` row (`source: 'ai_prompt'`), logs to Langfuse + `pipeline_runs`, returns new EDL + chat summary.
+- `POST /api/projects/[id]/edl/prompt` — Rate-limit per user and cap prompts at 500 characters. Sends compact word/style representation of current EDL + user prompt to `LlmProvider`. Validates `EdlPatchResponseSchema` (max 1 automatic repair retry on schema error), runs `applyPatch(edl, patch, analysis)`, saves new `edl_versions` row (`source: 'ai_prompt'`), logs to Langfuse + `pipeline_runs`, returns new EDL + chat summary. Besides words, captions, titles and sounds, the chat may remove a scene and change the format, the style and who is shown. Two operations exist only in the answer of the model. `design_scene {firstWordId, lastWordId, replaces, wish}` has the director (§7.8) design one scene, new or in place of another, at most three in one request. The result is stored as ordinary operations, and one that fails refuses the whole request. `remember {rule}` stores what the user wants in later videos too, see `style_rules`.
+- `GET /api/style-rules` and `DELETE /api/style-rules/[id]` — What the user always wants, for each style, and how to forget it.
 
 Route sarvam-105b through ApiProvider’s OpenAI-compatible chat adapter with base https://api.sarvam.ai/v1, server-side Bearer secret, explicit reasoning_effort=null and bounded max_tokens. On v1 only null turns thinking off. The string "none" is refused or ignored, and leaving the field out turns thinking on. Verify outgoing JSON because an SDK may drop provider options. V1 is legacy for this model. Validate only assistant content, reject truncation and malformed operations, allow one schema repair, aggregate reported usage and redact prompts, tokens and URLs from traces. Keep prompt limit 500. No CLI fallback in production.
 
@@ -579,7 +583,7 @@ Only the automatic edit searches. A scene of the plan names a clip by a search p
 
 From the upload to the finished MP4 without a click. There is no approval, because the edit can be undone and changed afterwards.
 
-- `POST /api/projects/[id]/run` — {mode, model?, pace?, format?, style?, footage?, wish?}. An unknown `style` is refused. If its folder is gone when the video has been read, the video gets `paper`. `format` is `auto` by default: horizontal if the upload is wider than high, otherwise vertical. Stores what the user wants, before the ingest starts. Can be sent again until the video was read, then `already_started`.
+- `POST /api/projects/[id]/run` — {mode, model?, pace?, format?, style?, footage?, wish?}. An unknown `style` or `model` is refused. Without `model` the run takes the first configured one. If its folder is gone when the video has been read, the video gets `paper`. `format` is `auto` by default: horizontal if the upload is wider than high, otherwise vertical. Stores what the user wants, before the ingest starts. Can be sent again until the video was read, then `already_started`.
 - `POST /api/projects/[id]/run/retry` — Goes on after a failure under a new ID. A plan that was applied is not made again, only the export.
 - `GET /api/projects/[id]` returns the run with its step, its note, its export and the doubtful cuts that were left out.
 
@@ -608,6 +612,8 @@ Derive 16 kHz mono PCM WAV for STT and silencedetect=noise=-32dB:d=0.15 from the
 Dispatch only through workers/media-worker/src/stt/index.ts. SttProvider.transcribe takes WAV, durationMs, mode, abort signal and jobId. Return provider, model, mode, providerRequestId if available, raw response for private storage, and ordered words {text, startMs, endMs, confidence: number | null, isFiller, timing: measured | interpolated}. Validate vendor JSON before conversion. Convert seconds to nearest integer ms once. Trim a word that starts inside the video and ends after it, however late, because a clip can stop in the middle of a sentence. Refuse an answer with a word that starts more than 250 ms after the end. Only adapter input to packages/edl/src/normalize.ts may contain null endpoints. Never fabricate confidence.
 
 Deepgram Nova-3 uses the §2 query including filler_words=true. Read one channel's best alternative words once, display punctuated_word or word, classify exact normalized raw tokens uh and um before display edits. Do not double-count utterances or infer deletion from punctuation. Sarvam saaras:v4 uses timestamp_granularity=word and an explicit supported mode. Use REST through 30 s, then one Batch file with job_parameters.timestamp_granularity=word. Submit, upload, start, poll with bounded backoff/deadline, fetch and validate file result. Record batch ID for retries. Times already refer to the whole file. Do not offset them. Avoid custom splitting, which needs a fallback for continuous speech, boundary deduplication and lost context. Never assume every mode preserves fillers. Map the stored default to transcribe for Sarvam. Support codemix, translit and verbatim explicitly.
+
+Whisper runs on the worker's machine through FFmpeg's `whisper` filter, with the ggml model file named by `WHISPER_MODEL`. It needs FFmpeg 8 or later built with whisper.cpp, so the Modal container cannot run it, and the cloud settings refuse it. Only the `default` mode exists. With `max_len=1` the filter writes one word per line. Its queue is 30 s, and each queue is transcribed by itself, so the adapter ends every part at the quietest moment of its last 5 s and fills the queue with silence. Words that start in that filling, bracketed remarks such as "[Music]" and lone symbols are dropped. Confidence is null, speakers are not told apart and filler words are often left out. A missing model, a broken model and an FFmpeg without the filter are the errors `stt_no_model`, `stt_bad_model` and `stt_no_whisper_filter`.
 
 [Deepgram prerecorded options](https://developers.deepgram.com/reference/speech-to-text/listen-pre-recorded) · [Sarvam timing and Batch semantics](https://docs.sarvam.ai/api/api-guides-tutorials/speech-to-text/how-to/word-level-timestamps)
 
@@ -673,6 +679,8 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 
 `packages/editorial` holds the skill: instructions, good and bad examples, the scene catalog generated from the §4 schemas, and the review rubric. It has a version string, stored with every plan. It knows no vendor, reads no file and runs in the web app, in tests and in evaluations. Claude, DeepSeek, GPT and any other model get the same text through `LlmProvider`.
 
+**Which models.** `LLM_MODELS` is a JSON list of 1 to 12 `{id, name, provider, model, vision?, reasoning?}` with unique IDs. The first is the default, and the dashboard offers the names when there are two or more. Without it, `LLM_PROVIDER`, `LLM_MODEL`, `LLM_REASONING` and `LLM_VISION` set one model (`local-cli` offers Sonnet and Opus too). Providers are `google`, `openrouter`, `cerebras`, `groq`, `sarvam`, `openai`, `anthropic`, `server` and `local-cli`. Each needs its key, `server` needs `LLM_SERVER_URL` (https, or http on this computer outside production) and may take `LLM_SERVER_KEY`, and `local-cli` stays for development (§7.5). `anthropic` can see unless told otherwise, the other hosted models only with `vision`. Chat editing, suggestions and a removed choice use the default. No key or address reaches the browser.
+
 - **An automatic edit thinks in five steps**, because nobody waits in front of it. A suggestion in the editor takes only the second.
   1. *Storyboard.* The model reads the whole speech with who is in the picture and where, and answers with what the video promises and gives, its parts, and up to 60 moments. Each names its first and last word, what the words do, and what a viewer should see. Every part of a long video is then planned with its own moments. 100 s at most.
   2. *Plan*, as below.
@@ -686,7 +694,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Pictures of the user** are shown to the model once each, by an adapter that supports them, when a plan is asked for. The page says so where pictures are added. The answer says what the picture shows and names up to 8 spots with their place. The plan then points at a spot by its name, never by numbers. Over 3.7 MB a picture is not looked at, and can be shown but not marked. For clips from a library the model sees small stills and picks one for each, or none.
 - **Editing rules.** Remove the smallest span that fixes a stumble. Keep deliberate repetition, qualifications, numbers, names and corrections. Never cut an interpolated word. Mark a doubtful cut `uncertain`, which leaves it unselected in the review. The server also marks every cut whose words are not said again right next to it, whatever the model thinks, and refuses one that would also leave half a sentence. Emphasize at most half of the words, in phrases of at most 5. The words of a takeaway follow each other. Figures are never set in handwriting.
 - **Variety is checked, not only asked for.** The server refuses a scene that shows the same kind of element as the scene next to it (two clips or two pieces of evidence may follow each other, three may not, and a takeaway next to another graphic does not count), a second list within 60 seconds, giant words within 15 seconds of others or with more than 14 letters, a chapter within 8 seconds of another or with a title of more than 40 letters, and a graphic with something to read that is gone in less than 1.5 seconds. A picture or a clip may be shorter. The refusal goes back to the model with the reason. If a video or part of 40 seconds or more shows four or more graphics of fewer than four kinds, the model is asked once for other kinds. Chapters are alike on purpose, so neither this question nor the rule about the next scene counts them. Those ideas stay if nothing better comes, because the speech may not allow more. Where the parts of a long video meet, a repeated scene is left out.
-- **Small slips cost no second call.** The server moves the end of a scene to the end of a clause at most 3 words away, but never past a word that the scene uses. It leaves out reveals of parts that do not exist, needs that are not needed, and a scene that shows only the speaker without movement. A scene whose only elements are takeaways gets the layout `speaker`, because beside the speaker it would be an empty page until the words are said.
+- **Small slips cost no second call.** The server moves the end of a scene to the end of a clause at most 3 words away, but never past a word that the scene uses. A page on which nothing is there yet opens half a second before the first thing on it, and at least 2.5 s before the scene ends. It leaves out reveals of parts that do not exist, needs that are not needed, and a scene that shows only the speaker without movement. A scene whose only elements are takeaways gets the layout `speaker`, because beside the speaker it would be an empty page until the words are said.
 
 ### 7.9 Sound
 

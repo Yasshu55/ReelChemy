@@ -64,9 +64,15 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | Required. OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | Needed only for projects that use Deepgram, the default |
 | `SARVAM_API_KEY` | worker, web | 1.11, 3.1 | Needed only for projects that use Sarvam, or for `LLM_PROVIDER=sarvam` |
-| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and the automatic edit. Without them a video gets captions and cuts only. With `local-cli` the dashboard chooses Sonnet or Opus itself. `google`, `openrouter`, `cerebras`, `groq` or `sarvam` |
+| `WHISPER_MODEL` | worker | S8 | Needed only for projects that use Whisper. Full path of the ggml model file |
+| `WHISPER_LANGUAGE`, `WHISPER_GPU` | worker | S8 | Optional, default `auto` and `false` |
+| `STT_PROVIDER` | web, worker | S8 | Optional, default `deepgram`. Who writes down the speech of new uploads: `deepgram`, `sarvam` or `whisper`. With `whisper` the worker checks at start that it can run |
+| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and the automatic edit. Without a model a video gets captions and cuts only. `google`, `openrouter`, `cerebras`, `groq`, `sarvam`, `openai`, `anthropic`, `server` or `local-cli`. With `local-cli` the dashboard also offers Sonnet and Opus |
+| `LLM_MODELS` | web | S8 | Optional. Several models to choose from, see below. Wins over `LLM_PROVIDER` and `LLM_MODEL` |
 | `LLM_REASONING` | web | 3.1 | Optional, default `none`. Models that always think refuse `none`, so give those their lowest level |
-| `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CEREBRAS_API_KEY`, `GROQ_API_KEY` | web | 3.1 | Only the chosen vendor's key is needed |
+| `LLM_VISION` | web | S8 | Optional, `true` or `false`: whether the one model can see. Default `true` for `anthropic` and `local-cli`, else `false` |
+| `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CEREBRAS_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | web | 3.1, S8 | Only the keys of the chosen vendors are needed |
+| `LLM_SERVER_URL`, `LLM_SERVER_KEY` | web | S8 | For `server`. A base URL such as `http://localhost:11434/v1`. Plain http only on this computer and outside production. The key is optional |
 | `ALLOW_LOCAL_CLI_LLM` | web, local AI | 3.2 | Development only. Must be exactly `true` for `LLM_PROVIDER=local-cli` |
 | `COVERR_API_KEY` | web | CF.3 | Optional. Clips for the automatic edit. Without it only photos from Wikimedia Commons are used |
 | `LOCAL_CLI_PATH` | local AI | 3.2 | Optional. Full path of `claude.exe` if it is not on PATH |
@@ -74,6 +80,16 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `LANGFUSE_BASE_URL`, `LANGFUSE_PROJECT_ID`, `LANGFUSE_SECRET_KEY` | web | 3.4 | Optional, all three or none. Sends tokens, cost, time and result of each AI edit to Langfuse, never any text. The base URL depends on your region |
 
 A setting takes effect once its ticket adds it to `apps/web/src/lib/env.ts` or `workers/media-worker/src/env.ts`. Setting it earlier is harmless.
+
+### Choosing AI models
+
+`LLM_MODELS` is one line of JSON with 1 to 12 models. The first is the default, and the dashboard shows the choice "AI model" when there are two or more.
+
+```text
+LLM_MODELS='[{"id":"sonnet","name":"Claude Sonnet","provider":"anthropic","model":"claude-sonnet-5-6"},{"id":"opus","name":"Claude Opus","provider":"anthropic","model":"claude-opus-5-6","reasoning":"medium"},{"id":"gpt","name":"OpenAI","provider":"openai","model":"YOUR_MODEL","vision":true},{"id":"home","name":"On this computer","provider":"server","model":"llama3.2"}]'
+```
+
+Each entry has `id` (up to 40 letters, digits, `.`, `_` or `-`), `name`, `provider` and `model`, and may have `vision` and `reasoning` (default `none`). Each needs the key of its vendor, and `server` needs `LLM_SERVER_URL`. Recommended Claude models are `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`. Claude can see unless `vision` is `false`, the other hosted models only with `"vision": true`. Ollama and LM Studio run a `server` model on your own computer.
 
 ### Session and worker keys
 
@@ -124,6 +140,24 @@ Create an OAuth client of type **Web application**. Add the redirect URI `http:/
 ### Deepgram and Sarvam, before tickets 1.10 and 1.11
 
 Create one API key with each provider. Live transcription tests use paid credit.
+
+### Whisper, on this computer
+
+A third speech provider. It is free, runs on your own computer and does not tell speakers apart. Modal cannot run it, because its container has an older FFmpeg.
+
+1. Check that FFmpeg has the filter: `ffmpeg -hide_banner -h filter=whisper`. It needs FFmpeg 8 or later built with whisper.cpp, such as the "full" build from gyan.dev.
+2. Download a model, for example `ggml-large-v3-turbo.bin` (about 1.6 GB) from <https://huggingface.co/ggerganov/whisper.cpp/tree/main>. Keep it outside the repository.
+3. In `.env.local` set `WHISPER_MODEL` to its full path, such as `D:\models\ggml-large-v3-turbo.bin`, set `STT_PROVIDER=whisper`, and restart `pnpm dev`.
+
+It counts for new uploads. A project keeps the provider it was uploaded with.
+
+To compare it with a transcript that is already stored, without any paid call, run this in `workers/media-worker`:
+
+```powershell
+node scripts/compare-speech.ts <audio.wav> <speech.json>
+```
+
+It prints the word error rate, how far the word starts are apart and the time taken. Words that are the same but written in another script, such as Hindi in Latin letters, count as errors.
 
 ## End-to-end test
 

@@ -19,6 +19,7 @@ import {
   firstChoice,
   groupAt,
   keepClips,
+  openOnContent,
   type Plan,
   type PlanContext,
   PlanSchema,
@@ -385,6 +386,27 @@ describe("what real models get wrong", () => {
       { op: "set_word_emphasis", wordIds: ids(12, 18), emphasis: "none" },
     )).toEqual([{ op: "set_word_emphasis", wordIds: ids(12, 18), emphasis: "none" }, accent(["w_0004", "w_0027"])]);
     expect(read([group("captions", [accent(ids(12, 18))])])).toMatchObject({ groups: [], problems: [/phrases of 1 to 4 words/] });
+  });
+
+  it("opens a page just before the first thing on it, so that it never stands empty", () => {
+    const words = videoOf(Array.from({ length: 24 }, (_, i) => `word${i}`).join(" ")).edl.words;
+    const id = (index: number) => words[index]!.id;
+    const page = (elements: object[], more: object = {}) => ({
+      firstWordId: id(0), lastWordId: id(19), layout: "split", framing: { move: "hold", wordId: null }, elements, reveals: [], ...more,
+    });
+    const icons = (...at: number[]) => ({ kind: "icons", version: 1, rows: at.map((index) => ({ wordIds: [id(index)], icon: "people" })) });
+    const opens = (scene: Record<string, unknown>, from = words) => openOnContent(scene, from).firstWordId;
+    expect(opens(page([icons(11, 14)]))).toBe(id(10));
+    // What is there from the start needs no other start.
+    expect(opens(page([icons(0, 11)]))).toBe(id(0));
+    // The earliest thing counts, whichever element it is in, and a reveal decides over the words.
+    expect(opens(page([icons(11), icons(6)]))).toBe(id(5));
+    expect(opens(page([icons(11)], { reveals: [{ element: 0, part: 0, wordId: id(4), sound: null }] }))).toBe(id(3));
+    // Enough of the page is left to read it.
+    expect(opens(page([icons(18)]))).toBe(id(14));
+    // It never opens on a removed word, and a movement stays inside its scene.
+    expect(opens(page([icons(11)]), words.map((word, index) => (index === 10 ? { ...word, deleted: true } : word)))).toBe(id(11));
+    expect(openOnContent(page([icons(11)], { framing: { move: "push", wordId: id(2) } }), words).framing).toEqual({ move: "push", wordId: id(10) });
   });
 
   it("moves a scene that misses a sentence by a few words, but never away from its words", () => {

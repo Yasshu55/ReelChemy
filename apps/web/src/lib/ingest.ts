@@ -15,6 +15,7 @@ import {
   startAttempt,
 } from "../db/projects";
 import { findRunCut } from "../db/runs";
+import { listRules } from "../db/style-rules";
 import { DEFAULT_STYLE, findStyle } from "../styles";
 import { requireAuth } from "./auth";
 import type { WebEnv } from "./env";
@@ -23,6 +24,7 @@ import { requireOrigin } from "./origin";
 import { presign } from "./r2";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
+import { ownStyle } from "./style-rules";
 import { readWorkerEvent } from "./webhook";
 import { DispatchError, dispatchJob } from "./worker";
 
@@ -40,7 +42,7 @@ export interface IngestContext extends AuthContext {
 /** The provider and mode stay as stored unless both are given. */
 const StartSchema = z
   .strictObject({
-    sttProvider: z.enum(["deepgram", "sarvam"]),
+    sttProvider: z.enum(["deepgram", "sarvam", "whisper"]),
     sttMode: z.enum(["default", "transcribe", "codemix", "translit", "verbatim"]),
   })
   .refine(({ sttProvider, sttMode }) =>
@@ -283,9 +285,11 @@ export async function receiveIngestEvent(
   }
   // Without a run there was no choice, for example after an upload by script.
   const { pace, format, style } = (await findRunCut(db, project.id)) ?? { pace: "gentle", format: "auto", style: DEFAULT_STYLE };
+  const chosen = findStyle(style) ?? findStyle(DEFAULT_STYLE);
+  const rules = await listRules(db, project.userId);
   let edl;
   try {
-    edl = compileInitialEdl(transcript.words, analysis, pace, { format: format === "auto" ? formatOf(picture) : format, picture, shots, style: findStyle(style) ?? findStyle(DEFAULT_STYLE) });
+    edl = compileInitialEdl(transcript.words, analysis, pace, { format: format === "auto" ? formatOf(picture) : format, picture, shots, style: chosen && ownStyle(chosen, rules) });
   } catch {
     throw new HttpError(400, "invalid_event");
   }

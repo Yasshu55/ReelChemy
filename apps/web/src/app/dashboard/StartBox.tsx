@@ -6,6 +6,7 @@ import { IMAGE_TYPES, isImageType, MAX_DESCRIPTION_LENGTH, MAX_IMAGES } from "@/
 import { StylePicker } from "@/components/StylePicker";
 import { describeFailure } from "@/lib/ingest-client";
 import { MAX_PROMPT_LENGTH } from "@/lib/limits";
+import type { ModelChoice } from "@/lib/llm";
 import { sessionClient } from "@/lib/session-client";
 import { checkPicture, createStart, type StartChoice, type StartPicture } from "@/lib/start-client";
 import { putWithProgress, readVideoDuration, type UploadError } from "@/lib/upload-client";
@@ -29,17 +30,18 @@ type State =
   | { step: "failed"; error: UploadError }
   | { step: "done"; name: string; problem: string | null; lostPictures: string[] };
 
-const FIRST_CHOICE: Omit<StartChoice, "wish"> = { mode: "full", model: "sonnet", pace: "gentle", format: "auto", style: DEFAULT_STYLE, footage: true };
+const FIRST_CHOICE: Omit<StartChoice, "wish" | "model"> = { mode: "full", pace: "gentle", format: "auto", style: DEFAULT_STYLE, footage: true };
 const quiet = "rounded-lg border border-edge px-3 py-1.5 text-sm hover:bg-raised disabled:opacity-50";
 
 /** One box for everything: the video, pictures, a wish and a few choices. */
-export function StartBox() {
+export function StartBox({ models }: { models: ModelChoice[] }) {
   const router = useRouter();
   const [state, setState] = useState<State>({ step: "idle" });
   const [video, setVideo] = useState<File | null>(null);
   const [pictures, setPictures] = useState<(StartPicture & { url: string })[]>([]);
   const [wish, setWish] = useState("");
-  const [choice, setChoice] = useState(FIRST_CHOICE);
+  const first = models[0]?.id;
+  const [choice, setChoice] = useState<Omit<StartChoice, "wish">>({ ...FIRST_CHOICE, ...(first ? { model: first } : {}) });
   const [problem, setProblem] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const controller = useRef<AbortController | null>(null);
@@ -121,7 +123,7 @@ export function StartBox() {
   }
 
   const percent = busy ? Math.round(state.fraction * 100) : 0;
-  const set = (change: Partial<typeof FIRST_CHOICE>) => {
+  const set = (change: Partial<Omit<StartChoice, "wish">>) => {
     changed();
     setChoice((old) => ({ ...old, ...change }));
   };
@@ -245,8 +247,8 @@ export function StartBox() {
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-4 text-sm">
           <Choice label="Edit" value={choice.mode} onChange={(mode) => set({ mode })} options={{ full: "Full edit", captions: "Captions only" }} />
-          {isFull && (
-            <Choice label="AI model" value={choice.model} onChange={(model) => set({ model })} options={{ sonnet: "Claude Sonnet", opus: "Claude Opus" }} />
+          {isFull && models.length > 1 && (
+            <Choice label="AI model" value={choice.model ?? ""} onChange={(model) => set({ model })} options={Object.fromEntries(models.map(({ id, name }) => [id, name]))} />
           )}
           <Choice label="Format" value={choice.format} onChange={(format) => set({ format })} options={{ auto: "Like the upload", vertical: "Vertical 9:16", horizontal: "Horizontal 16:9" }} />
           <Choice label="Pauses" value={choice.pace} onChange={(pace) => set({ pace })} options={{ gentle: "Natural", tight: "Short" }} />
@@ -264,7 +266,10 @@ export function StartBox() {
             {state.step === "failed" ? "Try again" : "Create video"}
           </button>
         </div>
-        {isFull && pictures.length > 0 && (
+        {isFull && models.length === 0 && (
+          <p className="text-sm text-muted">Only captions are possible until an AI model is set up.</p>
+        )}
+        {isFull && models.length > 0 && pictures.length > 0 && (
           <p className="text-sm text-muted">The AI model looks at your pictures to find what to point at.</p>
         )}
       </fieldset>

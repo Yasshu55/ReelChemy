@@ -7,7 +7,7 @@ import {
   createApiProvider,
   type ReasoningLevel,
 } from "../apps/web/src/lib/llm/api-provider.ts";
-import { getLlmProvider, LlmError } from "../apps/web/src/lib/llm/index.ts";
+import { getLlmProvider, listModels, LlmError } from "../apps/web/src/lib/llm/index.ts";
 import { ANSWER, ANSWERS } from "./fixtures/llm.ts";
 
 const KEY = "key-that-must-not-print";
@@ -21,6 +21,8 @@ const request = {
   ],
 };
 type Answer = () => Response | Promise<Response>;
+/** Only "server" reads it. The others keep their own address. */
+const SERVER = "http://localhost:11434/v1/";
 
 function setUp(
   answer: Answer,
@@ -32,7 +34,7 @@ function setUp(
   } = {},
 ) {
   const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => answer());
-  const llm = createApiProvider({ provider, model, apiKey: KEY, reasoning, fetch, timeoutMs });
+  const llm = createApiProvider({ provider, model, apiKey: KEY, baseURL: SERVER, reasoning, fetch, timeoutMs });
   return { fetch, llm };
 }
 const failure = async (promise: Promise<unknown>): Promise<LlmError> => {
@@ -54,6 +56,9 @@ describe("what each vendor receives", () => {
     groq: { max_completion_tokens: 4_096, reasoning_effort: "none", include_reasoning: false },
     // Sarvam's v1 needs a real null. "none" and a missing field both think.
     sarvam: { max_tokens: 4_096, reasoning_effort: null },
+    openai: { max_completion_tokens: 4_096, reasoning_effort: "none" },
+    // No reasoning field. A local server does not know it.
+    server: { max_tokens: 4_096 },
   };
   const urls = {
     google: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
@@ -61,6 +66,8 @@ describe("what each vendor receives", () => {
     cerebras: "https://api.cerebras.ai/v1/chat/completions",
     groq: "https://api.groq.com/openai/v1/chat/completions",
     sarvam: "https://api.sarvam.ai/v1/chat/completions",
+    openai: "https://api.openai.com/v1/chat/completions",
+    server: "http://localhost:11434/v1/chat/completions",
   };
 
   it.each(API_PROVIDERS)("sends %s the exact request, with thinking off", async (provider) => {
@@ -77,7 +84,8 @@ describe("what each vendor receives", () => {
       model: "a/b",
       messages: [{ role: "system", content: request.system }, ...request.messages],
       stream: false,
-      response_format: { type: "json_object" },
+      // Some local servers refuse JSON mode.
+      ...(provider === "server" ? {} : { response_format: { type: "json_object" } }),
       ...off[provider],
     });
     const headers = new Headers(init?.headers);
@@ -90,12 +98,61 @@ describe("what each vendor receives", () => {
       inputTokens: 900,
       outputTokens: 40,
       // Unknown stays null. It is not counted as zero.
-      thinkingTokens: provider === "openrouter" || provider === "cerebras" ? 0 : null,
+      thinkingTokens: ["openrouter", "cerebras", "openai"].includes(provider) ? 0 : null,
       costUsd: provider === "openrouter" ? 0.00042 : null,
     });
   });
 
-  it.each(API_PROVIDERS)("sends %s a low level for a model that always thinks", async (provider) => {
+  it("sends pictures as data URLs, before the text", async () => {
+    const { fetch, llm } = setUp(() => Response.json(ANSWERS.openai), { provider: "openai" });
+    await llm.generate({
+      system: request.system,
+      messages: [
+        {
+          role: "user",
+          content: PROMPT,
+          images: [
+            { type: "image/png", base64: "iVBORw0KGgo=" },
+            { type: "image/jpeg", base64: "/9j/4AAQ" },
+          ],
+        },
+        { role: "assistant", content: "{}" },
+        { role: "user", content: "Try again" },
+      ],
+    });
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as { messages: unknown };
+    expect(body.messages).toStrictEqual([
+      { role: "system", content: request.system },
+      {
+        role: "user",
+        content: [
+          { type: "image_url", image_url: { url: "data:image/png;base64,iVBORw0KGgo=" } },
+          { type: "image_url", image_url: { url: "data:image/jpeg;base64,/9j/4AAQ" } },
+          { type: "text", text: PROMPT },
+        ],
+      },
+      { role: "assistant", content: "{}" },
+      { role: "user", content: "Try again" },
+    ]);
+  });
+
+  it("can see only if told so, and needs no key or a base URL where it has its own", () => {
+    expect(setUp(() => Response.json({})).llm.canSee).toBe(false);
+    const options = { provider: "server", model: "m", reasoning: "none" } as const;
+    expect(createApiProvider({ ...options, baseURL: SERVER, vision: true }).canSee).toBe(true);
+    expect(() => createApiProvider(options)).toThrow("base URL");
+  });
+
+  it("calls a server without a key, and takes its answer out of a code block", async () => {
+    const answer = chat({ message: { content: "```json\n" + ANSWER + "\n```" }, finish_reason: "stop" });
+    const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => answer());
+    const llm = createApiProvider({ provider: "server", model: "m", baseURL: SERVER, reasoning: "none", fetch });
+    expect((await llm.generate(request)).text).toBe(ANSWER);
+    expect(new Headers(fetch.mock.calls[0]?.[1]?.headers).has("authorization")).toBe(false);
+  });
+
+  // A server gets no level.
+  it.each(API_PROVIDERS.filter((provider) => provider !== "server"))("sends %s a low level for a model that always thinks", async (provider) => {
     const { fetch, llm } = setUp(() => Response.json(ANSWERS[provider]), {
       provider,
       reasoning: "low",
@@ -234,14 +291,17 @@ describe("model settings", () => {
     cerebras: "CEREBRAS_API_KEY",
     groq: "GROQ_API_KEY",
     sarvam: "SARVAM_API_KEY",
+    openai: "OPENAI_API_KEY",
+    anthropic: "ANTHROPIC_API_KEY",
   };
+  const KEYED = Object.keys(names) as (keyof typeof names)[];
 
   it("runs without a model, even if the worker's Sarvam key is there", () => {
     expect(getLlmProvider(parse({}))).toBeNull();
     expect(getLlmProvider(parse({ SARVAM_API_KEY: KEY }))).toBeNull();
   });
 
-  it.each(API_PROVIDERS)("needs a model and the right key for %s", (provider) => {
+  it.each(KEYED)("needs a model and the right key for %s", (provider) => {
     const chosen = { LLM_PROVIDER: provider, LLM_MODEL: "sarvam-105b" };
     const key = { [names[provider]]: KEY };
     expect(() => parse({ LLM_PROVIDER: provider, ...key })).toThrow("LLM_MODEL: missing");
@@ -263,5 +323,93 @@ describe("model settings", () => {
     const spaced = () => parse({ GROQ_API_KEY: "secret with spaces" });
     expect(spaced).toThrow("GROQ_API_KEY: must be");
     expect(spaced).not.toThrow("secret with");
+    expect(() => parse({ LLM_VISION: "yes" })).toThrow("LLM_VISION: must be true or false");
+  });
+
+  it("says who can see", () => {
+    const openai = { LLM_PROVIDER: "openai", LLM_MODEL: "m", OPENAI_API_KEY: KEY };
+    expect(getLlmProvider(parse(openai))?.canSee).toBe(false);
+    expect(getLlmProvider(parse({ ...openai, LLM_VISION: "true" }))?.canSee).toBe(true);
+    const claude = { LLM_PROVIDER: "anthropic", LLM_MODEL: "claude-sonnet-5-6", ANTHROPIC_API_KEY: KEY };
+    expect(getLlmProvider(parse(claude))?.canSee).toBe(true);
+    expect(getLlmProvider(parse({ ...claude, LLM_VISION: "false" }))?.canSee).toBe(false);
+  });
+
+  it("takes a server by its URL, with plain http only on this computer", () => {
+    const server = { LLM_PROVIDER: "server", LLM_MODEL: "llama3.2" };
+    expect(() => parse(server)).toThrow("LLM_SERVER_URL: missing");
+    for (const url of ["http://localhost:11434/v1", "http://127.0.0.1:1234/v1", "https://models.example.com/v1"]) {
+      expect(getLlmProvider(parse({ ...server, LLM_SERVER_URL: url }))).toMatchObject({ name: "server", model: "llama3.2" });
+    }
+    expect(getLlmProvider(parse({ ...server, LLM_SERVER_URL: "http://localhost:1/v1", LLM_SERVER_KEY: "ollama" }))).not.toBeNull();
+    expect(() => parse({ ...server, LLM_SERVER_URL: "http://192.168.1.5:11434/v1" })).toThrow("LLM_SERVER_URL: must use https");
+    const production = { APP_ORIGIN: "https://app.example.com", WORKER_ORIGIN: "https://worker.example.com", NODE_ENV: "production" };
+    expect(() => parse({ ...production, ...server, LLM_SERVER_URL: "http://localhost:11434/v1" })).toThrow("LLM_SERVER_URL: must use https");
+    for (const url of ["localhost:11434", "file:///models", "https://user:hidden-word@models.example.com/v1", "https://a.example.com/v1?key=hidden-word"]) {
+      const bad = () => parse({ ...server, LLM_SERVER_URL: url });
+      expect(bad, url).toThrow("LLM_SERVER_URL: must be a base URL");
+      expect(bad, url).not.toThrow("hidden-word");
+    }
+  });
+
+  it("lists one model for a hosted provider", () => {
+    expect(listModels(parse({}))).toEqual([]);
+    const env = parse({ LLM_PROVIDER: "groq", LLM_MODEL: "m-1", GROQ_API_KEY: KEY });
+    expect(listModels(env)).toEqual([{ id: "m-1", name: "m-1" }]);
+  });
+
+  const entries = [
+    { id: "fast", name: "Fast one", provider: "groq", model: "m-1" },
+    { id: "claude", name: "Claude Sonnet", provider: "anthropic", model: "claude-sonnet-5-6", reasoning: "medium" },
+    { id: "home", name: "At home", provider: "server", model: "llama3.2", vision: true },
+  ];
+  const several = {
+    LLM_MODELS: JSON.stringify(entries),
+    GROQ_API_KEY: KEY,
+    ANTHROPIC_API_KEY: KEY,
+    LLM_SERVER_URL: "http://localhost:11434/v1",
+  };
+
+  it("offers the models of LLM_MODELS, and the first by default", () => {
+    // It wins over the single model, which is then not checked.
+    const env = parse({ ...several, LLM_PROVIDER: "google", LLM_MODEL: "other" });
+    expect(listModels(env)).toEqual(entries.map(({ id, name }) => ({ id, name })));
+    expect(getLlmProvider(env)).toMatchObject({ name: "groq", model: "m-1", canSee: false });
+    expect(getLlmProvider(env, "claude")).toMatchObject({ name: "anthropic", model: "claude-sonnet-5-6", canSee: true });
+    expect(getLlmProvider(env, "home")).toMatchObject({ name: "server", model: "llama3.2", canSee: true });
+    // A model that was taken away, as a run of long ago can name.
+    expect(getLlmProvider(env, "sonnet")).toMatchObject({ name: "groq", model: "m-1" });
+  });
+
+  const list = (...changes: object[]) => ({ ...several, LLM_MODELS: JSON.stringify(changes.map((change) => ({ ...entries[0], ...change }))) });
+  const HIDDEN = "hidden value";
+
+  it.each<[string, string]>([
+    [`${HIDDEN} [`, "must be a JSON list"],
+    [JSON.stringify({ id: HIDDEN }), "must be a JSON list of 1 to 12 models"],
+    ["[]", "must be a JSON list of 1 to 12 models"],
+    [list(...Array.from({ length: 13 }, (_, n) => ({ id: `m${n}` }))).LLM_MODELS, "must be a JSON list of 1 to 12 models"],
+    [list({}, {}).LLM_MODELS, "needs a different id for each model"],
+    [list({ id: HIDDEN }).LLM_MODELS, "entry 1 id must be 1 to 40"],
+    [list({}, { id: "b", name: HIDDEN.repeat(9) }).LLM_MODELS, "entry 2 name must be 1 to 60"],
+    [list({ provider: HIDDEN }).LLM_MODELS, "entry 1 provider must be google"],
+    [list({ model: HIDDEN }).LLM_MODELS, "entry 1 model must be a model name"],
+    [list({ vision: HIDDEN }).LLM_MODELS, "entry 1 vision must be true or false"],
+    [list({ reasoning: HIDDEN }).LLM_MODELS, "entry 1 reasoning must be none"],
+    [list({ [HIDDEN]: HIDDEN }).LLM_MODELS, "entry 1 must be an object with only"],
+    [JSON.stringify([HIDDEN]), "entry 1 must be an object with only"],
+    [list({ provider: "sarvam", model: "glm5.3" }).LLM_MODELS, "entry 1 model: must be sarvam-105b for Sarvam"],
+    [list({ provider: "local-cli" }).LLM_MODELS, "entry 1 provider: local-cli needs ALLOW_LOCAL_CLI_LLM=true"],
+  ])("refuses a bad list and repeats none of it (%#)", (text, rule) => {
+    const bad = () => parse({ ...several, SARVAM_API_KEY: KEY, LLM_MODELS: text });
+    expect(bad).toThrow(`LLM_MODELS: ${rule}`);
+    expect(bad).not.toThrow(HIDDEN);
+    expect(bad).not.toThrow("glm5.3");
+  });
+
+  it("needs what each entry needs", () => {
+    const { GROQ_API_KEY: _g, LLM_SERVER_URL: _u, ...rest } = several;
+    expect(() => parse(rest)).toThrow("GROQ_API_KEY: missing");
+    expect(() => parse(rest)).toThrow("LLM_SERVER_URL: missing");
   });
 });

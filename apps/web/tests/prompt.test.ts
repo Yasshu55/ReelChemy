@@ -298,12 +298,12 @@ describe("answers that cannot be used", () => {
     ]);
   });
 
-  it("leaves scenes, pauses and the speaker's place to proposals and the user", async () => {
+  it("cannot write a scene itself, nor change pauses and the speaker's place", async () => {
     const project = await readyProject();
     const reply = { summary: "Done", operations: [{ op: "set_speaker_focus", focus: { x: 50, y: 40 } }] };
-    const { llm, calls } = model(reply, { ...reply, operations: [{ op: "remove_scene", id: "scene_1" }] });
+    const { llm, calls } = model(reply, { ...reply, operations: [{ op: "set_gap_protected", gapId: "gap_1_2", protected: true }] });
     expect(await ask(project, llm)).toMatchObject({ status: 502, error: "llm_bad_answer" });
-    for (const op of ["set_gap_protected", "set_speaker_focus", "add_scene", "update_scene", "remove_scene"]) {
+    for (const op of ["set_gap_protected", "set_speaker_focus", "add_scene", "update_scene"]) {
       expect(calls[0]!.system).not.toContain(op);
     }
     await expectUntouched(project);

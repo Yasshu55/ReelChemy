@@ -58,6 +58,7 @@ export async function presignVideoUpload(
       title,
       extension,
       expectedBytes,
+      sttProvider: env.STT_PROVIDER,
     });
   }
 

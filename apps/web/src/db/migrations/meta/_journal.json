@@ -85,6 +85,13 @@
       "when": 1798213603536,
       "tag": "0011_checks",
       "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1798215660710,
+      "tag": "0012_studio_s8",
+      "breakpoints": true
     }
   ]
 }

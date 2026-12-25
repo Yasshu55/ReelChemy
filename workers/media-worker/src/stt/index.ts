@@ -3,13 +3,15 @@ import { normalizeWords, TranscriptSchema, type Transcript } from "@reelchemy/ed
 import { deepgram } from "./deepgram.ts";
 import { SttError, type SttRequest } from "./provider.ts";
 import { sarvam } from "./sarvam.ts";
+import { whisper } from "./whisper.ts";
 import type { WorkerEnv } from "../env.ts";
 
 export { SttError } from "./provider.ts";
+export { checkWhisper } from "./whisper.ts";
 
 export type { Transcript };
 
-const PROVIDERS = { deepgram, sarvam } as const;
+const PROVIDERS = { deepgram, sarvam, whisper } as const;
 type ProviderName = keyof typeof PROVIDERS;
 
 /**

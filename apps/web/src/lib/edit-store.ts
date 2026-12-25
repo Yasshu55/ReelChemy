@@ -34,6 +34,8 @@ const AI_MESSAGES: Record<string, string> = {
   rate_limited: "You have made many AI edits in a short time. Please wait a few minutes.",
   ai_not_configured: "AI edits are not set up here. You can still use the controls below.",
   llm_timeout: `The AI took too long. ${NOT_CHANGED} Please try again.`,
+  no_ideas: `The AI found no graphic that fits there. ${NOT_CHANGED} Please say what it should show.`,
+  invalid_scene: `The new graphic does not fit there. ${NOT_CHANGED} Please name another moment.`,
   llm_limited: `The AI service has reached its limit. ${NOT_CHANGED} Please try again later.`,
   llm_filtered: `The AI service refused this request. ${NOT_CHANGED} Please word it differently.`,
 };

@@ -7,7 +7,7 @@ import { listAssets } from "../db/assets";
 import { findProject } from "../db/projects";
 import { approveProposal, dismissProposal, findProposal, finishPlan, savePlan } from "../db/proposals";
 import { claimRun, type EditRun, findRun, isIdle, moveRun, restartRun, saveRun } from "../db/runs";
-import { RUN_FORMATS, RUN_MODELS, RUN_MODES, RUN_PACES } from "../db/schema";
+import { RUN_FORMATS, RUN_MODES, RUN_PACES } from "../db/schema";
 import { DEFAULT_STYLE, findStyle } from "../styles";
 import { requireAuth } from "./auth";
 import { checkEdit, settle } from "./check";
@@ -15,7 +15,7 @@ import { startFootage, waitForAssets } from "./footage";
 import { HttpError, readJson } from "./http";
 import { type IngestContext, parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH } from "./limits";
-import type { LlmProvider } from "./llm";
+import { listModels, type LlmProvider } from "./llm";
 import { requestStory } from "./llm/director";
 import { newRun } from "./llm/run";
 import type { Tracer } from "./llm/tracing";
@@ -33,13 +33,14 @@ const CLIPS_WAIT_MS = 200_000;
 
 export type RunContext = IngestContext & {
   /** The model that a run asks for. Null if none is set up. */
-  chooseLlm: (model: EditRun["model"]) => LlmProvider | null;
+  chooseLlm: (model: string) => LlmProvider | null;
   trace?: Tracer | null;
 };
 
 const ChoiceSchema = z.strictObject({
   mode: z.enum(RUN_MODES),
-  model: z.enum(RUN_MODELS).default("sonnet"),
+  /** One of the set up models. The first of them if left out. */
+  model: z.string().max(100).optional(),
   pace: z.enum(RUN_PACES).default("gentle"),
   format: z.enum(RUN_FORMATS).default("auto"),
   style: z.string().refine((id) => findStyle(id) !== undefined, { error: "unknown style" }).default(DEFAULT_STYLE),
@@ -53,9 +54,13 @@ export async function requestRun(request: Request, id: string, { env, db }: Auth
   requireOrigin(request, env);
   const { userId } = await requireAuth(request, env);
   const projectId = parseProjectId(id);
-  const { wish, ...choice } = await readJson(request, ChoiceSchema);
+  const { wish, model: wanted, ...choice } = await readJson(request, ChoiceSchema);
+  const models = listModels(env);
+  if (wanted !== undefined && !models.some(({ id }) => id === wanted)) throw new HttpError(400, "invalid_request");
+  // "none" stands for a run without any model. It gets captions only.
+  const model = wanted ?? models[0]?.id ?? "none";
   await takeToken(db, `run:${userId}`, 30);
-  if (await saveRun(db, { userId, projectId }, { ...choice, wish: wish || null })) return Response.json({ saved: true }, noStore);
+  if (await saveRun(db, { userId, projectId }, { ...choice, model, wish: wish || null })) return Response.json({ saved: true }, noStore);
   throw (await findProject(db, userId, projectId)) ? new HttpError(409, "already_started") : new HttpError(404, "not_found");
 }
 

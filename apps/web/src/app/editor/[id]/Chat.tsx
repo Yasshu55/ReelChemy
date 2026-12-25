@@ -3,6 +3,8 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { AiReply, EditorSnapshot, EditStore } from "@/lib/edit-store";
 import { MAX_PROMPT_LENGTH } from "@/lib/limits";
+import { DEFAULT_STYLE } from "@/styles";
+import { Rules } from "./Rules";
 import { button, heading, panel } from "./styles";
 
 interface Exchange {
@@ -77,7 +79,7 @@ export function Chat({ snapshot, store }: { snapshot: EditorSnapshot; store: Edi
       <form onSubmit={(event) => void send(event)} className="flex flex-col gap-2">
         <textarea
           aria-label="What should change?"
-          placeholder="Make the captions yellow and cut the first sentence"
+          placeholder="Make the graphic about the price bigger, or: always use yellow captions"
           rows={2}
           maxLength={MAX_PROMPT_LENGTH}
           readOnly={asking}
@@ -95,6 +97,7 @@ export function Chat({ snapshot, store }: { snapshot: EditorSnapshot; store: Edi
           </button>
         </div>
       </form>
+      <Rules styleId={saved.current.edl.style?.id ?? DEFAULT_STYLE} answers={exchanges.filter(({ reply }) => reply !== null).length} />
     </section>
   );
 }

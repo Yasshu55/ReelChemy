@@ -5,7 +5,7 @@ import path from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { fakeAuthSettings } from "../apps/web/tests/fixtures.ts";
 import { parseWebEnv } from "../apps/web/src/lib/env.ts";
-import { getLlmProvider, LlmError } from "../apps/web/src/lib/llm/index.ts";
+import { getLlmProvider, listModels, LlmError } from "../apps/web/src/lib/llm/index.ts";
 import { createLocalClient } from "../apps/web/src/lib/llm/local-client.ts";
 import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
 import { createCliServer } from "../workers/media-worker/dev/cli-server.ts";
@@ -244,6 +244,18 @@ describe("from the web app to the tool", () => {
   afterAll(() => new Promise((resolve) => server.close(resolve)));
   const env = (changes = {}) => parseWebEnv({ ...settings, LOCAL_CLI_PORT: String(port), ...changes });
   const request = { system: "Answer with JSON.", messages: ask("echo").messages };
+
+  it("offers the set model first, then Sonnet and Opus", () => {
+    expect(listModels(env())).toEqual([
+      { id: "echo", name: "echo" },
+      { id: "sonnet", name: "Claude Sonnet" },
+      { id: "opus", name: "Claude Opus" },
+    ]);
+    expect(listModels(env({ LLM_MODEL: "opus" })).map(({ id }) => id)).toEqual(["opus", "sonnet"]);
+    expect(getLlmProvider(env(), "opus")).toMatchObject({ name: "local-cli", model: "opus", canSee: true });
+    expect(getLlmProvider(env(), "gone")).toMatchObject({ model: "echo" });
+    expect(getLlmProvider(env({ LLM_VISION: "false" }))).toMatchObject({ canSee: false });
+  });
 
   it("answers a signed request", async () => {
     const llm = getLlmProvider(env());

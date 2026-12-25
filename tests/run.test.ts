@@ -95,11 +95,13 @@ const send: typeof fetch = async (input, init) => {
   return response;
 };
 const context: RunContext = { env, db, send, chooseLlm: () => llm };
+/** The models that a request may name. */
+const models = ["sonnet", "opus"].map((id) => ({ id, name: id, provider: "anthropic" as const, model: id, reasoning: "none" as const }));
 
 const post = (project: Pick<Project, "id" | "user">, body: object = {}, origin = env.APP_ORIGIN) =>
   new Request(`${env.APP_ORIGIN}/api/projects/${project.id}/run`, { method: "POST", headers: { origin, cookie: project.user.cookie }, body: JSON.stringify(body) });
 const request = async (project: Pick<Project, "id" | "user">, body: object, origin?: string) =>
-  (await respond(() => requestRun(post(project, body, origin), project.id, { env, db }))).status;
+  (await respond(() => requestRun(post(project, body, origin), project.id, { env: { ...env, LLM_MODELS: models }, db }))).status;
 async function retry(project: Project) {
   const work: (() => Promise<void>)[] = [];
   const { status } = await respond(() => retryRun(post(project), project.id, context, (one) => void work.push(one)));
@@ -171,6 +173,8 @@ describe("the request", () => {
       expect(await request(project, body), JSON.stringify(body)).toBe(400);
     }
     expect(await request(project, { mode: "captions" })).toBe(200);
+    // Without a choice it is the first model.
+    expect(await runOf(project)).toMatchObject({ model: "sonnet" });
     expect(await request(project, { mode: "full", model: "opus", pace: "tight", wish: " Make it calm " })).toBe(200);
     expect(await runOf(project)).toMatchObject({ mode: "full", model: "opus", pace: "tight", footage: true, wish: "Make it calm", step: "waiting" });
     // Nothing happens before the video is ready.
@@ -178,6 +182,14 @@ describe("the request", () => {
     expect(await runOf(project)).toMatchObject({ step: "waiting", attempts: 0 });
     const ready = await processed();
     expect(await request(ready, { mode: "captions" })).toBe(409);
+  });
+
+  it("starts without any model set up, and then takes no choice", async () => {
+    const project = await newProject();
+    const ask = async (body: object) => (await respond(() => requestRun(post(project, body), project.id, { env, db }))).status;
+    expect(await ask({ mode: "full", model: "opus" })).toBe(400);
+    expect(await ask({ mode: "full" })).toBe(200);
+    expect(await runOf(project)).toMatchObject({ mode: "full", model: "none" });
   });
 
   it("sets how short the pauses get", async () => {

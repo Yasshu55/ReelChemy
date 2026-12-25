@@ -17,17 +17,19 @@ interface NewUpload {
   title: string;
   extension: string;
   expectedBytes: number;
+  /** Without one, the default of the table. */
+  sttProvider?: (typeof projects.$inferSelect)["sttProvider"] | undefined;
 }
 
 export async function createUploadProject(
   db: Db,
-  { userId, title, extension, expectedBytes }: NewUpload,
+  { userId, title, extension, expectedBytes, sttProvider }: NewUpload,
 ): Promise<{ id: string; rawVideoKey: string }> {
   const id = crypto.randomUUID();
   const rawVideoKey = `raw/${userId}/${id}.${extension}`;
   await db
     .insert(projects)
-    .values({ id, userId, title, rawVideoKey, expectedBytes });
+    .values({ id, userId, title, rawVideoKey, expectedBytes, ...(sttProvider ? { sttProvider } : {}) });
   return { id, rawVideoKey };
 }
 
@@ -149,7 +151,7 @@ export async function startAttempt(
 /** The project whose current attempt this is. The caller checked a signature. */
 export async function findAttempt(db: Db, jobId: string) {
   const [project] = await db
-    .select({ id: projects.id, sttProvider: projects.sttProvider })
+    .select({ id: projects.id, userId: projects.userId, sttProvider: projects.sttProvider })
     .from(projects)
     .where(eq(projects.ingestJobId, jobId));
   return project ?? null;

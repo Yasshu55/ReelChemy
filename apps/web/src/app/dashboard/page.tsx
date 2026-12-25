@@ -3,6 +3,8 @@ import { redirect } from "next/navigation";
 import { SiteFooter, SiteHeader } from "@/components/Site";
 import { getDb } from "@/db/client";
 import { listProjects } from "@/db/projects";
+import { getEnv } from "@/lib/env";
+import { listModels } from "@/lib/llm";
 import { getPageUserId } from "@/lib/page-auth";
 import { ProjectStatus } from "./ProjectStatus";
 import { RunCard } from "./RunCard";
@@ -23,7 +25,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
       </SiteHeader>
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-10 px-4 py-10 sm:px-6">
         <h1 className="text-4xl font-extrabold tracking-[-0.03em]">Make a video</h1>
-        <StartBox />
+        <StartBox models={listModels(getEnv())} />
         {shown?.hasRun && <RunCard key={shown.id} projectId={shown.id} />}
         <section aria-label="Your projects" className="flex flex-col gap-4">
           <h2 className="text-xl font-bold">Your projects</h2>

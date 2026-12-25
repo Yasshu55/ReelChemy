@@ -1,6 +1,7 @@
 import { applyPatch, EdlPatchResponseSchema } from "@reelchemy/edl";
 import { z } from "zod";
 import { listAssets } from "../db/assets";
+import { addRule, listRules } from "../db/style-rules";
 import {
   appendVersion,
   type ChangeOutcome,
@@ -17,9 +18,11 @@ import type { LlmProvider } from "./llm";
 import { type PatchFailureCode, requestPatch } from "./llm/patch";
 import type { Tracer } from "./llm/tracing";
 import { requireOrigin } from "./origin";
+import { planImagesOf } from "./pictures";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
-import { STYLES } from "../styles";
+import { DEFAULT_STYLE } from "../styles";
+import { ownCaptions, ownGuide, ownStyles } from "./style-rules";
 import { recordModelRun } from "./telemetry";
 
 /**
@@ -79,7 +82,7 @@ export async function saveManualEdit(
   const assets = await listAssets(db, userId, projectId);
   const result = applyPatch(base.edl, patch, base.analysis, requestId, {
     requestedBy: "user",
-    styles: STYLES,
+    styles: ownStyles(await listRules(db, userId)),
     assetIds: assets.filter(({ status }) => status === "ready").map((asset) => asset.id),
   });
   if (!result.ok) {
@@ -107,6 +110,7 @@ const LLM_STATUS: Partial<Record<PatchFailureCode, number>> = {
   llm_filtered: 502,
   llm_bad_answer: 502,
 };
+const RULES_FULL = "Your list for this style is full, so this is not kept for later videos.";
 
 /** Asks the model for operations, then saves them like a manual edit. */
 export async function savePromptEdit(
@@ -138,10 +142,12 @@ export async function savePromptEdit(
     throw error instanceof HttpError ? new HttpError(409, "already_requested") : error;
   });
 
+  const rules = await listRules(db, userId);
+  const images = planImagesOf(await listAssets(db, userId, projectId));
   const result = await requestPatch({
     llm,
-    edl: base.edl,
-    analysis: base.analysis,
+    context: { edl: base.edl, analysis: base.analysis, images, guide: ownGuide(base.edl.style, rules) },
+    styles: ownStyles(rules),
     prompt,
     requestId,
     signal: request.signal,
@@ -166,6 +172,18 @@ export async function savePromptEdit(
   }
 
   const { patch, edl } = result;
+  /** Kept only once the edit is, so that a failed request leaves nothing behind. */
+  const remember = async () => {
+    const about = { userId, styleId: edl.style?.id ?? DEFAULT_STYLE, captions: ownCaptions(patch?.operations ?? []) };
+    const kept = [];
+    for (const rule of result.rules) kept.push(await addRule(db, { ...about, rule }));
+    return kept.every(Boolean) ? result.summary : `${result.summary} ${RULES_FULL}`;
+  };
+  if (!patch) {
+    const summary = await remember();
+    await record(null);
+    return answer(context, userId, projectId, "duplicate", { summary });
+  }
   let outcome: ChangeOutcome;
   try {
     outcome = await appendVersion(
@@ -180,7 +198,7 @@ export async function savePromptEdit(
   // The user may have changed the video while the model was thinking.
   const saved = outcome === "recorded" || outcome === "duplicate";
   await record(saved ? null : outcome === "stale" ? "stale_version" : "not_saved");
-  return answer(context, userId, projectId, outcome, { summary: patch.summary });
+  return answer(context, userId, projectId, outcome, { summary: saved ? await remember() : result.summary });
 }
 
 export async function moveHistory(

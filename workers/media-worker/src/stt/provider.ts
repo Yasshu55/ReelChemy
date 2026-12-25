@@ -45,6 +45,10 @@ export type SttProvider = (
 
 type SttErrorCode =
   | "not_configured"
+  // Whisper only: it runs here.
+  | "no_model"
+  | "bad_model"
+  | "no_whisper_filter"
   | "unsupported_mode"
   | "unauthorized"
   | "out_of_credit"

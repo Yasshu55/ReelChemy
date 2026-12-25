@@ -56,6 +56,14 @@ async function presign(
 const file = { filename: "My clip.mp4", contentLength: 1_234 };
 
 describe("presign", () => {
+  it("has the speech written down by whom the settings name", async () => {
+    await presign(file);
+    env.STT_PROVIDER = "whisper";
+    await presign(file).finally(() => delete env.STT_PROVIDER);
+    const found = await db.select({ provider: projects.sttProvider }).from(projects);
+    expect(found.map(({ provider }) => provider).sort()).toEqual(["deepgram", "whisper"]);
+  });
+
   it("creates an owned project with a UUID key and an exact signature", async () => {
     const { status, body, headers } = await presign(file);
     expect(status).toBe(200);

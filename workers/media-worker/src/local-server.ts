@@ -14,6 +14,7 @@ import {
   type JobHandler,
   type JobHandlers,
 } from "./run.ts";
+import { checkWhisper, SttError } from "./stt/index.ts";
 import { MAX_CLOCK_SKEW_SECONDS, verifySignature } from "./transport.ts";
 
 const MAX_BODY_BYTES = 2_000_000;
@@ -110,6 +111,17 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
   const envFile = path.resolve(import.meta.dirname, "../../../.env.local");
   if (existsSync(envFile)) process.loadEnvFile(envFile);
   const env = parseWorkerEnv(process.env);
+  if (env.STT_PROVIDER === "whisper") {
+    await checkWhisper(env).catch((error: unknown) => {
+      const reasons: Partial<Record<SttError["code"], string>> = {
+        no_model: "WHISPER_MODEL names no model file",
+        no_whisper_filter: "this FFmpeg has no whisper filter. Use FFmpeg 8 or later built with whisper.cpp",
+      };
+      const reason = error instanceof SttError ? (reasons[error.code] ?? `FFmpeg could not be run (${error.code})`) : "unknown problem";
+      console.error(`Worker could not start: ${reason}`);
+      process.exit(1);
+    });
+  }
   const server = createWorkerServer({ env, handlers: createHandlers(env) });
   server.on("error", (error) => {
     console.error(`Worker could not start: ${error.message}`);

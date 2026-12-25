@@ -68,7 +68,85 @@ const LLM_KEYS = {
   cerebras: "CEREBRAS_API_KEY",
   groq: "GROQ_API_KEY",
   sarvam: "SARVAM_API_KEY",
+  openai: "OPENAI_API_KEY",
+  anthropic: "ANTHROPIC_API_KEY",
 } as const;
+
+/** "server" is any OpenAI-compatible server, such as Ollama or LM Studio. */
+const PROVIDERS = ["google", "openrouter", "cerebras", "groq", "sarvam", "openai", "anthropic", "server", "local-cli"] as const;
+type Provider = (typeof PROVIDERS)[number];
+
+const providerSchema = z.enum(PROVIDERS, {
+  error: "must be google, openrouter, cerebras, groq, sarvam, openai, anthropic, server or local-cli",
+});
+const modelSchema = z
+  .string()
+  .regex(/^[\w./:~-]{1,100}$/, "must be a model name without spaces");
+const reasoningSchema = z.enum(["none", "minimal", "low", "medium", "high"], {
+  error: "must be none, minimal, low, medium or high",
+});
+
+const ModelEntrySchema = z.strictObject({
+  id: z.string().regex(/^[\w.-]{1,40}$/),
+  name: z.string().trim().min(1).max(60),
+  provider: providerSchema,
+  model: modelSchema,
+  vision: z.boolean().optional(),
+  reasoning: reasoningSchema.default("none"),
+});
+export type ModelEntry = z.infer<typeof ModelEntrySchema>;
+
+/** Our own words for each field, so an error never repeats what was written. */
+const ENTRY_RULES: Record<string, string> = {
+  id: "must be 1 to 40 letters, digits, dots, hyphens or underscores",
+  name: "must be 1 to 60 characters",
+  provider: "must be google, openrouter, cerebras, groq, sarvam, openai, anthropic, server or local-cli",
+  model: "must be a model name without spaces",
+  vision: "must be true or false",
+  reasoning: "must be none, minimal, low, medium or high",
+};
+
+const ModelListSchema = z.string().transform((text, ctx): ModelEntry[] => {
+  const refuse = (message: string) => {
+    ctx.addIssue({ code: "custom", message });
+    return z.NEVER;
+  };
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return refuse("must be a JSON list");
+  }
+  if (!Array.isArray(value) || value.length < 1 || value.length > 12) return refuse("must be a JSON list of 1 to 12 models");
+  const list = z.array(ModelEntrySchema).safeParse(value);
+  if (!list.success) {
+    const [, index, field] = ["", ...(list.error.issues[0]?.path ?? [])];
+    const rule = typeof field === "string" ? ENTRY_RULES[field] : undefined;
+    return refuse(
+      rule
+        ? `entry ${Number(index) + 1} ${String(field)} ${rule}`
+        : `entry ${Number(index) + 1} must be an object with only id, name, provider, model, vision and reasoning`,
+    );
+  }
+  if (new Set(list.data.map(({ id }) => id)).size !== list.data.length) return refuse("needs a different id for each model");
+  return list.data;
+});
+
+/** A server of the user. Its address may hold no sign-in and no query. */
+const ServerUrlSchema = z.string().refine(
+  (value) => {
+    if (!URL.canParse(value)) return false;
+    const { protocol, username, password, search, hash } = new URL(value);
+    return /^https?:$/.test(protocol) && !username && !password && !search && !hash;
+  },
+  { abort: true, error: "must be a base URL such as http://localhost:11434/v1" },
+);
+
+/** Plain http stays on this computer, and only outside production. */
+const isSafeUrl = (value: string, nodeEnv: string) => {
+  const { protocol, hostname } = new URL(value);
+  return protocol === "https:" || (nodeEnv !== "production" && ["localhost", "127.0.0.1"].includes(hostname));
+};
 
 const LANGFUSE = ["LANGFUSE_BASE_URL", "LANGFUSE_PROJECT_ID", "LANGFUSE_SECRET_KEY"] as const;
 
@@ -139,21 +217,20 @@ export const WebEnvSchema = z
     R2_BUCKET: z
       .string()
       .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a bucket name"),
+    // Who writes down the speech of new videos. Deepgram if it is not set.
+    STT_PROVIDER: z.enum(["deepgram", "sarvam", "whisper"], { error: "must be deepgram, sarvam or whisper" }).optional(),
     // The model for prompt edits. Without one, only manual edits work.
-    LLM_PROVIDER: z
-      .enum(["google", "openrouter", "cerebras", "groq", "sarvam", "local-cli"], {
-        error: "must be google, openrouter, cerebras, groq, sarvam or local-cli",
-      })
-      .optional(),
-    LLM_MODEL: z
-      .string()
-      .regex(/^[\w./:~-]{1,100}$/, "must be a model name without spaces")
-      .optional(),
-    LLM_REASONING: z
-      .enum(["none", "minimal", "low", "medium", "high"], {
-        error: "must be none, minimal, low, medium or high",
-      })
-      .default("none"),
+    LLM_PROVIDER: providerSchema.optional(),
+    LLM_MODEL: modelSchema.optional(),
+    LLM_REASONING: reasoningSchema.default("none"),
+    /** Whether the one model above can see pictures. */
+    LLM_VISION: z.enum(["true", "false"], { error: "must be true or false" }).optional(),
+    /** Several models to choose from. It wins over LLM_PROVIDER and LLM_MODEL. */
+    LLM_MODELS: ModelListSchema.optional(),
+    // For the provider "server".
+    LLM_SERVER_URL: ServerUrlSchema.optional(),
+    // Such servers often take any short word.
+    LLM_SERVER_KEY: z.string().regex(/^[\x21-\x7e]+$/, "must be a key without spaces").optional(),
     // Development only. LLM_PROVIDER=local-cli needs the first one set to true.
     ALLOW_LOCAL_CLI_LLM: z.enum(["true", "false"], { error: "must be true or false" }).optional(),
     LOCAL_CLI_PORT: z.coerce.number("must be a port").int().min(1024).max(65535).default(4101),
@@ -162,6 +239,8 @@ export const WebEnvSchema = z
     CEREBRAS_API_KEY: ApiKeySchema,
     GROQ_API_KEY: ApiKeySchema,
     SARVAM_API_KEY: ApiKeySchema,
+    OPENAI_API_KEY: ApiKeySchema,
+    ANTHROPIC_API_KEY: ApiKeySchema,
     // Clips for the automatic edit. Without it, only Wikimedia is searched.
     COVERR_API_KEY: ApiKeySchema,
     // Traces of the AI edits. All three or none.
@@ -197,56 +276,49 @@ export const WebEnvSchema = z
       });
     }
 
-    if (env.LLM_PROVIDER) {
-      const local = env.LLM_PROVIDER === "local-cli";
-      if (local && env.NODE_ENV !== "development") {
-        ctx.addIssue({
-          code: "custom",
-          path: ["LLM_PROVIDER"],
-          message: "may be local-cli only in development",
-        });
+    /** The rules for one model, whichever way it was set. `at` names what is wrong. */
+    const problems = (provider: Provider, model: string | undefined) => {
+      const found: { at: "provider" | "model" | (typeof LLM_KEYS)[keyof typeof LLM_KEYS] | "LLM_SERVER_URL"; message?: string }[] = [];
+      if (provider === "local-cli") {
+        if (env.NODE_ENV !== "development") found.push({ at: "provider", message: "may be local-cli only in development" });
+        if (env.ALLOW_LOCAL_CLI_LLM !== "true") found.push({ at: "provider", message: "local-cli needs ALLOW_LOCAL_CLI_LLM=true" });
+      } else if (provider === "server") {
+        if (env.LLM_SERVER_URL === undefined) found.push({ at: "LLM_SERVER_URL" });
+      } else if (env[LLM_KEYS[provider]] === undefined) {
+        found.push({ at: LLM_KEYS[provider] });
       }
-      if (local && env.ALLOW_LOCAL_CLI_LLM !== "true") {
-        ctx.addIssue({
-          code: "custom",
-          path: ["LLM_PROVIDER"],
-          message: "local-cli needs ALLOW_LOCAL_CLI_LLM=true",
-        });
+      if (provider === "sarvam" && model !== undefined && model !== "sarvam-105b") {
+        found.push({ at: "model", message: "must be sarvam-105b for Sarvam" });
       }
-      const key = env.LLM_PROVIDER === "local-cli" ? null : LLM_KEYS[env.LLM_PROVIDER];
-      for (const name of key ? (["LLM_MODEL", key] as const) : (["LLM_MODEL"] as const)) {
-        if (env[name] !== undefined) continue;
-        ctx.addIssue({
-          code: "custom",
-          path: [name],
-          message: `needed for LLM_PROVIDER=${env.LLM_PROVIDER}`,
-        });
+      return found;
+    };
+    const add = (name: string, message: string) => ctx.addIssue({ code: "custom", path: [name], message });
+    if (env.LLM_MODELS) {
+      env.LLM_MODELS.forEach(({ provider, model }, index) => {
+        const entry = `entry ${index + 1}`;
+        for (const { at, message } of problems(provider, model)) {
+          // A missing setting is named itself.
+          if (message === undefined) add(at, `needed for LLM_MODELS ${entry}`);
+          else add("LLM_MODELS", `${entry} ${at}: ${message}`);
+        }
+      });
+    } else if (env.LLM_PROVIDER) {
+      const needed = `needed for LLM_PROVIDER=${env.LLM_PROVIDER}`;
+      if (env.LLM_MODEL === undefined) add("LLM_MODEL", needed);
+      for (const { at, message } of problems(env.LLM_PROVIDER, env.LLM_MODEL)) {
+        add(at === "provider" ? "LLM_PROVIDER" : at === "model" ? "LLM_MODEL" : at, message ?? needed);
       }
-      if (env.LLM_PROVIDER === "sarvam" && env.LLM_MODEL && env.LLM_MODEL !== "sarvam-105b") {
-        ctx.addIssue({
-          code: "custom",
-          path: ["LLM_MODEL"],
-          message: "must be sarvam-105b for Sarvam",
-        });
-      }
+    }
+    if (env.LLM_SERVER_URL && !isSafeUrl(env.LLM_SERVER_URL, env.NODE_ENV)) {
+      add("LLM_SERVER_URL", "must use https, or http://localhost in development");
     }
 
     const missing = LANGFUSE.filter((name) => env[name] === undefined);
     for (const name of missing.length < LANGFUSE.length ? missing : []) {
       ctx.addIssue({ code: "custom", path: [name], message: "needed for Langfuse" });
     }
-    if (env.LANGFUSE_BASE_URL) {
-      const { protocol, hostname } = new URL(env.LANGFUSE_BASE_URL);
-      if (
-        protocol !== "https:" &&
-        (env.NODE_ENV === "production" || !["localhost", "127.0.0.1"].includes(hostname))
-      ) {
-        ctx.addIssue({
-          code: "custom",
-          path: ["LANGFUSE_BASE_URL"],
-          message: "must use https, or http://localhost in development",
-        });
-      }
+    if (env.LANGFUSE_BASE_URL && !isSafeUrl(env.LANGFUSE_BASE_URL, env.NODE_ENV)) {
+      add("LANGFUSE_BASE_URL", "must use https, or http://localhost in development");
     }
 
     if (env.WORKER_DISPATCH_KEY === env.WORKER_CALLBACK_KEY) {

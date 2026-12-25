@@ -44,6 +44,8 @@ interface RunOptions {
   maxOutputBytes?: number;
   /** Takes stdout piece by piece instead. The program waits until each is done with. */
   onOutput?: (chunk: Buffer) => Promise<void>;
+  /** Gets the end of the error output when the program ends well. */
+  onErrors?: (stderr: string) => void;
   /** For stdin: a text, or pieces that are asked for as fast as the program reads. Without it, stdin is closed. */
   input?: string | AsyncIterable<Uint8Array>;
   cwd?: string;
@@ -58,7 +60,7 @@ interface RunOptions {
  * @param args passed as they are, never through a shell
  */
 export function runProcess(file: string, args: string[], options: RunOptions): Promise<string> {
-  const { timeoutMs, signal, maxOutputBytes = 10_000_000, onOutput, input, cwd, env } = options;
+  const { timeoutMs, signal, maxOutputBytes = 10_000_000, onOutput, onErrors, input, cwd, env } = options;
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new ProcessError("aborted"));
     const child = spawn(file, args, {
@@ -126,7 +128,10 @@ export function runProcess(file: string, args: string[], options: RunOptions): P
       else {
         const stdout = Buffer.concat(output).toString("utf8");
         if (code !== 0) reject(new ProcessError("failed", stderr, stdout));
-        else resolve(stdout);
+        else {
+          onErrors?.(stderr);
+          resolve(stdout);
+        }
       }
     });
   });
