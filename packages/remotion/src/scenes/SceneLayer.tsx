@@ -1,19 +1,25 @@
-import { type EdlV1, partsOf, placeWords, type Scene, type SceneElement } from "@reelchemy/edl";
+import { type EdlV1, partsOf, placeWords, rowsOf, type Scene, type SceneElement } from "@reelchemy/edl";
 import { useMemo } from "react";
 import { useCurrentFrame } from "remotion";
 import { speakerPlacement } from "../captions/placement.ts";
 import { textColors } from "../theme.ts";
 import { Card } from "./Card.tsx";
+import { Chat } from "./Chat.tsx";
 import { Clip } from "./Clip.tsx";
 import { comparisonUnits, Comparison } from "./Comparison.tsx";
+import { Contrast } from "./Contrast.tsx";
+import { Curve } from "./Curve.tsx";
 import type { ElementProps } from "./element.ts";
 import { Evidence } from "./Evidence.tsx";
 import { Figure } from "./Figure.tsx";
+import { Icons } from "./Icons.tsx";
 import { List } from "./List.tsx";
 import { Paper } from "./Paper.tsx";
 import { PaperStack } from "./PaperStack.tsx";
+import { Phrase } from "./Phrase.tsx";
 import { type AssetFiles, Picture } from "./Picture.tsx";
 import { type Box, cameraAt, leaveFrame, MOVE_FRAMES, movingInto, opensOnFootage, panelAt, type Shot, shotIndexAt, type Shots, speakerFills, speakerSurface, type Stage } from "./stage.ts";
+import { Steps } from "./Steps.tsx";
 import { Takeaway } from "./Takeaway.tsx";
 import { Heading, HEADING_HEIGHT } from "./Heading.tsx";
 
@@ -25,7 +31,8 @@ const LEAVE_FRAMES = 5;
 function weightOf(element: SceneElement): number {
   if (element.kind === "comparison") return comparisonUnits(element);
   if (element.kind === "list") return element.rows.length * 1.3;
-  if (element.kind === "figure") return 4;
+  if (element.kind === "figure" || element.kind === "phrase") return 4;
+  if (element.kind === "chat") return element.rows.length * 1.8;
   return element.kind === "takeaway" ? 2.2 : 5;
 }
 
@@ -44,8 +51,9 @@ export function divide(area: Box, elements: readonly SceneElement[]): Box[] {
 
 /** Beside the speaker a takeaway takes the place of the caption, clear of the face. */
 export function captionArea(style: EdlV1["captionStyle"], stage: Stage): Box {
-  const { center, height } = speakerPlacement(style, stage);
-  return { ...stage.layouts.speaker.graphic, y: (center / 100) * stage.height - height / 2, height };
+  const { center, height, left, right } = speakerPlacement(style, stage);
+  const x = (left / 100) * stage.width;
+  return { x, width: stage.width - x - (right / 100) * stage.width, y: (center / 100) * stage.height - height / 2, height };
 }
 
 /** Whether an earlier scene that this one refers to already showed the element. */
@@ -77,9 +85,10 @@ function Elements({ shot, stage, scene, edl, assets, frame, leavesAt }: ScenePro
   /** Rows and marks without a reveal come with what they belong to. */
   const partFrames = (element: SceneElement, index: number) =>
     Array.from({ length: partsOf(element) }, (_, part) => {
-      if (element.kind !== "list") return partFrame(index, part);
+      const row = rowsOf(element)?.[part];
+      if (!row) return partFrame(index, part);
       const isNamedPart = scene.reveals.some((reveal) => reveal.element === index && reveal.part === part);
-      return isNamedPart ? partFrame(index, part) : (wordsOf(element.rows[part]!.wordIds)[0]?.startFrame ?? shot.startFrame);
+      return isNamedPart ? partFrame(index, part) : (wordsOf(row)[0]?.startFrame ?? shot.startFrame);
     });
   return (
     <>
@@ -96,7 +105,22 @@ function Elements({ shot, stage, scene, edl, assets, frame, leavesAt }: ScenePro
           accent,
           theme,
         };
+        const rows = { rows: (rowsOf(element) ?? []).map(wordsOf), partFrames: partFrames(element, index) };
         switch (element.kind) {
+          case "phrase": {
+            const big = new Set(element.wordIds.flatMap((id, position) => (element.bigWordIds.includes(id) ? [position] : [])));
+            return <Phrase key={index} {...props} words={wordsOf(element.wordIds)} big={big} />;
+          }
+          case "contrast":
+            return <Contrast key={index} {...props} {...rows} element={element} />;
+          case "steps":
+            return <Steps key={index} {...props} {...rows} element={element} />;
+          case "curve":
+            return <Curve key={index} {...props} {...rows} element={element} />;
+          case "icons":
+            return <Icons key={index} {...props} {...rows} element={element} />;
+          case "chat":
+            return <Chat key={index} {...props} {...rows} element={element} />;
           case "paper_stack":
             return <PaperStack key={index} {...props} />;
           case "asset":
@@ -108,7 +132,7 @@ function Elements({ shot, stage, scene, edl, assets, frame, leavesAt }: ScenePro
           case "figure":
             return <Figure key={index} {...props} element={element} fact={edl.facts?.find(({ id }) => id === element.factId)} label={wordsOf(element.labelWordIds)} />;
           case "list":
-            return <List key={index} {...props} element={element} rows={element.rows.map(({ wordIds }) => wordsOf(wordIds))} partFrames={partFrames(element, index)} />;
+            return <List key={index} {...props} {...rows} element={element} />;
           case "card":
             return <Card key={index} {...props} box={stage.cardArea(edl.captionStyle.positionY)} element={element} words={wordsOf(element.wordIds)} detail={wordsOf(element.detailWordIds)} />;
           case "clip": {

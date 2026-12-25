@@ -10,6 +10,7 @@ import {
   type PatchErrorCode,
   partsOf,
   type Scene,
+  type SceneElement,
   phrasesOfElement,
   placeWords,
   SceneElementSchema,
@@ -108,7 +109,8 @@ function tidyScene(scene: Json, context: PlanContext, wanted: Footage[]): Json {
     ...without(tidyEnds(scene, edl.words, used), "id"),
     purpose: clip(scene.purpose, 120),
     // Beside a graphic, words alone leave an empty page until they are said.
-    layout: only("takeaway", "card") ? "speaker" : scene.layout,
+    // The other way round, a graphic would lie on the face.
+    layout: only("takeaway", "card") ? "speaker" : scene.layout === "speaker" && elements.length > 0 && !only("takeaway", "card") ? "split" : scene.layout,
     framing: isObject(scene.framing) ? { wordId: null, ...scene.framing } : { move: "hold", wordId: null },
     // A title is decoration. A bad one is left out rather than repaired.
     heading: heading !== null && ScenePatchSchema.safeParse({ heading }).success ? heading : null,
@@ -155,10 +157,19 @@ function tidyElement(value: unknown, { edl, images, newClipId }: PlanContext, wa
       return { ...(element as Json), grid: isShare && (element as Json).grid === true };
     }
     case "list":
+    case "contrast":
+    case "steps":
+    case "curve":
+    case "icons":
+    case "chat": {
+      const usual = { list: { struck: false }, contrast: { line: null, rejected: false }, steps: {}, curve: {}, icons: {}, chat: {} }[element.kind];
       return {
         ...element,
-        rows: (Array.isArray(element.rows) ? element.rows : []).map((row: unknown) => (isObject(row) ? findWords({ struck: false, ...row }, words) : row)),
+        rows: (Array.isArray(element.rows) ? element.rows : []).map((row: unknown) => (isObject(row) ? findWords({ ...usual, ...row }, words) : row)),
       };
+    }
+    case "phrase":
+      return phrase(element, "big");
     case "card":
       return phrase(element, "detail");
     case "clip": {
@@ -369,6 +380,10 @@ function objection(group: Pick<Group, "kind" | "operations">, { words: all }: Ed
 /** Longer than this without the person, and it becomes a slide show. */
 const MAX_UNSEEN_SECONDS: Partial<Record<Scene["layout"], number>> = { cover: 7, graphic: 12 };
 
+/** Nobody can read a page that is gone sooner. A picture is seen at once. */
+const LEAST_SECONDS = 1.5;
+const SEEN_AT_ONCE: readonly SceneElement["kind"][] = ["asset", "paper_stack", "clip"];
+
 /** Rules for a scene that the reducer does not know. Null if it is fine. */
 function sceneObjection(group: Pick<Group, "operations">, after: EdlV1): string | null {
   const heard = placeWords(after).map(({ word }) => word.id);
@@ -388,11 +403,87 @@ function sceneObjection(group: Pick<Group, "operations">, after: EdlV1): string 
   }
   const status = sceneStatus(after).get(after.scenes?.find((one) => one.firstWordId === scene.firstWordId)?.id ?? "");
   if (!status?.active) return null;
+  const mustRead = scene.layout !== "speaker" && scene.elements.some(({ kind }) => !SEEN_AT_ONCE.includes(kind));
+  if (mustRead && status.endFrame - status.startFrame < LEAST_SECONDS * FPS) {
+    return `the scene is over in less than ${LEAST_SECONDS} seconds, which nobody can read. Let it cover more of the words around it, or leave the group out`;
+  }
   const limit = MAX_UNSEEN_SECONDS[scene.layout];
   if (limit !== undefined && status.endFrame - status.startFrame > limit * FPS) {
     return `the speaker is out of sight for more than ${limit} seconds. End the scene earlier, or use another layout`;
   }
+  return repetition(after, scene.firstWordId);
+}
+
+/* -------------------------------- Variety --------------------------------- */
+
+/** Two of these in a row show two different things. */
+const MAY_REPEAT: readonly SceneElement["kind"][] = ["clip", "evidence"];
+const LIST_EVERY_SECONDS = 60;
+/** A stretch as long as this should have this many kinds of graphics. */
+const VARIED_SECONDS = 40;
+const LEAST_KINDS = 4;
+
+interface Shown {
+  id: string;
+  kinds: SceneElement["kind"][];
+  startFrame: number;
+}
+/** The scenes that show a graphic, in the order of the video. A name on the speaker is none, and a takeaway next to a graphic only goes with it. */
+function shownScenes(edl: EdlV1): Shown[] {
+  const status = sceneStatus(edl);
+  return (edl.scenes ?? []).flatMap(({ id, elements }) => {
+    const state = status.get(id);
+    const all = elements.map(({ kind }) => kind).filter((kind) => kind !== "card");
+    const graphics = all.filter((kind) => kind !== "takeaway");
+    const kinds = graphics.length > 0 ? graphics : all;
+    return state?.active && kinds.length > 0 ? [{ id, kinds, startFrame: state.startFrame }] : [];
+  });
+}
+
+/**
+ * Why a new scene repeats what is near it, or null. The rest of the video
+ * counts too, so it does not matter in which order ideas come.
+ */
+export function repetition(edl: EdlV1, firstWordId: string): string | null {
+  const shown = shownScenes(edl);
+  const id = edl.scenes?.find((scene) => scene.firstWordId === firstWordId)?.id;
+  const at = shown.findIndex((scene) => scene.id === id);
+  const scene = shown[at];
+  if (!scene) return null;
+  const has = (index: number, kind: SceneElement["kind"]) => shown[index]?.kinds.includes(kind) ?? false;
+  for (const kind of new Set(scene.kinds)) {
+    const [before, after] = [has(at - 1, kind), has(at + 1, kind)];
+    const isThird = (before && after) || (before && has(at - 2, kind)) || (after && has(at + 2, kind));
+    if (MAY_REPEAT.includes(kind) ? isThird : before || after) {
+      return `the scene next to this one shows a "${kind}" too. Show these words with another kind of element, or leave the group out`;
+    }
+  }
+  const isNear = (other: Shown) => Math.abs(other.startFrame - scene.startFrame) < LIST_EVERY_SECONDS * FPS;
+  if (scene.kinds.includes("list") && shown.some((other) => other !== scene && other.kinds.includes("list") && isNear(other))) {
+    return `there is another "list" less than a minute away. Use steps, icons or a contrast if that is what the words say, or leave the group out`;
+  }
   return null;
+}
+
+/**
+ * The scenes that should try another kind, if a long enough stretch has too
+ * few. They may stay if the words allow nothing else.
+ */
+export function monotony(edl: EdlV1): { firstWordIds: string[]; kinds: string[] } | null {
+  const shown = shownScenes(edl);
+  const frames = placeWords(edl).at(-1)?.endFrame ?? 0;
+  const kinds = [...new Set(shown.flatMap((scene) => scene.kinds))];
+  const missing = LEAST_KINDS - kinds.length;
+  if (frames < VARIED_SECONDS * FPS || shown.length < LEAST_KINDS || missing <= 0) return null;
+  const seen = new Set<string>();
+  // The first of each kind stays.
+  const repeated = shown.filter((scene) => {
+    const isNew = scene.kinds.some((kind) => !seen.has(kind));
+    scene.kinds.forEach((kind) => seen.add(kind));
+    return !isNew;
+  });
+  const ids = new Set(repeated.slice(0, missing).map(({ id }) => id));
+  return { firstWordIds: (edl.scenes ?? []).flatMap(({ id, firstWordId }) => (ids.has(id) ? [firstWordId] : [])), kinds };
 }
 
 /** A scene that shows just what is there without it. */
@@ -450,6 +541,8 @@ export interface PlanReading {
   dropped: number;
   /** The positions of those, for a repair of only them. */
   refused: number[];
+  /** The positions of ideas that work, but should try to be more varied. They stay if nothing better comes. */
+  dull: number[];
 }
 
 export const ORDER: Record<GroupKind, number> = { cut: 0, captions: 1, scene: 2 };
@@ -469,7 +562,7 @@ export function readPlan(
   if (!answer.success) {
     const issue = answer.error.issues[0];
     const problem = parseJson(text) === undefined ? "It is not valid JSON." : `${issue?.path.join(".") || "answer"}: ${issue?.message}`;
-    return { summary: null, groups: [], footage: [], problems: [problem], dropped: 0, refused: [] };
+    return { summary: null, groups: [], footage: [], problems: [problem], dropped: 0, refused: [], dull: [] };
   }
 
   const { summary, groups: raw } = answer.data;
@@ -539,7 +632,17 @@ export function readPlan(
     groups = judgement === "loss" ? [...groups, { ...group, uncertain: true }] : next;
   }
   const added = groups.slice(others.length);
-  return { summary, groups: added, footage: footageOf(added, footage), problems, dropped: refused.length, refused };
+  const dull: number[] = [];
+  // Only once, because an answer to this may say that the words allow nothing else.
+  const applied = positions.length === 0 && others.length === 0 ? applyGroups(context, { summary, groups, footage }, firstChoice(groups)).result : null;
+  const alike = applied?.ok ? monotony(applied.edl) : null;
+  for (const { position, group } of alike ? read : []) {
+    const firstWordId = sceneOf(group)?.firstWordId;
+    if (firstWordId === undefined || !alike!.firstWordIds.includes(firstWordId) || !added.some(({ id }) => id === group.id)) continue;
+    dull.push(position);
+    problems.push(`groups.${position}: this works, but the video shows only ${alike!.kinds.join(", ")}. Show these words with a kind that is not among them, if one says it better`);
+  }
+  return { summary, groups: added, footage: footageOf(added, footage), problems, dropped: refused.length, refused, dull };
 }
 
 /** Only the clips that these ideas still show. */
@@ -556,17 +659,33 @@ export function readCorrections(text: string, context: PlanContext, first: PlanR
   const whole = readPlan(text, context);
   if (whole.summary === null) return first;
   const count = whole.groups.length + whole.refused.length;
-  if (count > first.refused.length) {
+  if (count > first.refused.length + first.dull.length) {
     // Its summary tends to be about the repair.
     return whole.groups.length >= first.groups.length ? { ...whole, summary: first.summary } : first;
   }
-  const { groups: corrected, footage: more, problems } = readPlan(text, { ...context, footage: first.footage }, first.groups, first.refused);
+  const positions = [...first.refused, ...first.dull].sort((one, other) => one - other);
+  const isDull = ({ id }: Group) => first.dull.some((position) => id === `g${position + 1}`);
+  const kept = first.groups.filter((group) => !isDull(group));
+  const { groups: corrected, footage: more, problems } = readPlan(text, { ...context, footage: first.footage }, kept, positions);
   const footage = [...first.footage, ...more];
   const numberOf = ({ id }: Group) => Number(id.slice(1));
-  const groups = [...first.groups, ...corrected].sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || numberOf(a) - numberOf(b));
-  // They were tried last, but are applied in this order.
-  if (!applyGroups(context, { summary: first.summary ?? "", groups, footage }, firstChoice(groups)).result.ok) return first;
-  return { ...first, groups, footage, problems, dropped: first.refused.length - corrected.length };
+  const inOrder = (list: readonly Group[]) => [...list].sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || numberOf(a) - numberOf(b));
+  const works = (list: readonly Group[]) => {
+    // They were tried last, but are applied in this order.
+    const { result } = applyGroups(context, { summary: first.summary ?? "", groups: [...list], footage }, firstChoice(list));
+    return result.ok && (result.edl.scenes ?? []).every(({ firstWordId }) => repetition(result.edl, firstWordId) === null);
+  };
+  // An idea that was only dull comes back if nothing took its place. Two of
+  // them may only work together, so the largest set that works counts.
+  const waiting = first.groups.filter((group) => isDull(group) && !corrected.some(({ id }) => id === group.id));
+  const sets = Array.from({ length: 2 ** waiting.length }, (_, bits) => waiting.filter((__, index) => bits & (1 << index)));
+  const groups = sets
+    .sort((one, other) => other.length - one.length)
+    .map((back) => inOrder([...kept, ...corrected, ...back]))
+    .find(works);
+  if (!groups) return first;
+  const isBack = (position: number) => groups.some(({ id }) => id === `g${position + 1}`);
+  return { ...first, groups, footage: footageOf(groups, footage), problems, dropped: positions.filter((position) => !isBack(position)).length, dull: [] };
 }
 
 const tidyAnswer = (value: unknown): unknown =>

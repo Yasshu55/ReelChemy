@@ -1,5 +1,5 @@
 import { assetIdsOf, type Scene, type SceneElement } from "@reelchemy/edl";
-import { type Box, divide, speakerSurface, type Stage } from "@reelchemy/remotion";
+import { type Box, divide, linePath, placeIcons, placeSides, planSteps, speakerSurface, type Stage } from "@reelchemy/remotion";
 
 /** Lengths of the bars. They stand for no figure. */
 const BARS = [1, 0.62, 0.38, 0.24];
@@ -34,6 +34,29 @@ function Part({ element, stage, box, picture, isOnPaper }: {
       </g>
     ));
   }
+  if (element.kind === "chat") {
+    const row = height / element.rows.length;
+    return element.rows.map(({ side }, index) => (
+      <rect key={index} x={side === "right" ? x + width * 0.35 : x} y={y + index * row + row * 0.15} width={width * 0.65} height={row * 0.7} rx={40} fill={side === "right" ? ACCENT : SHEET} stroke={INK} strokeWidth={side === "right" ? 0 : 6} />
+    ));
+  }
+  if (element.kind === "curve") {
+    return (
+      <g transform={`translate(${x + 20} ${y + height * 0.15})`}>
+        <path d={linePath(element.shape, width - 40, height * 0.7)} fill="none" stroke={ACCENT} strokeWidth={24} strokeLinecap="round" />
+        <path d={`M0 ${height * 0.72} H${width - 40}`} stroke={INK} strokeWidth={8} />
+      </g>
+    );
+  }
+  if (element.kind === "steps" || element.kind === "contrast") {
+    const places = element.kind === "steps" ? planSteps(element.form, element.rows.length, box).boxes : placeSides(box);
+    return places.map((place, index) => <rect key={index} {...place} rx={26} fill={SHEET} stroke={index === places.length - 1 ? ACCENT : INK} strokeWidth={10} />);
+  }
+  if (element.kind === "icons") {
+    return placeIcons(element.rows.length, box).map((place, index) => (
+      <circle key={index} cx={place.x + place.width / 2} cy={place.y + place.height * 0.4} r={Math.min(place.width, place.height) * 0.3} fill={ACCENT} />
+    ));
+  }
   if (element.kind === "figure") {
     return <rect x={x + width * 0.15} y={y + height * 0.3} width={width * 0.7} height={height * 0.35} rx={30} fill={ACCENT} />;
   }
@@ -48,7 +71,7 @@ function Part({ element, stage, box, picture, isOnPaper }: {
       <rect x={x} y={y} width={width} height={height} fill="#7C8B99" />
     );
   }
-  if (element.kind === "takeaway") {
+  if (element.kind === "takeaway" || element.kind === "phrase") {
     return <rect x={x + width * 0.12} y={y + height * 0.25} width={width * 0.76} height={Math.min(height * 0.5, 130)} rx={40} fill={isOnPaper ? INK : "#FFFFFF"} />;
   }
   if (element.kind === "evidence" || element.kind === "clip" || (element.kind === "asset" && element.treatment === "card")) {

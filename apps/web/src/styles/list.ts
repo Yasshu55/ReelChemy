@@ -74,7 +74,13 @@ export const STYLES: readonly Style[] = [
         "figure",
         "list",
         "card",
-        "clip"
+        "clip",
+        "phrase",
+        "contrast",
+        "steps",
+        "curve",
+        "icons",
+        "chat"
       ],
       "handwriting": true,
       "scenesPerMinute": null
@@ -333,7 +339,13 @@ export const STYLES: readonly Style[] = [
         "figure",
         "list",
         "card",
-        "clip"
+        "clip",
+        "phrase",
+        "contrast",
+        "steps",
+        "curve",
+        "icons",
+        "chat"
       ],
       "handwriting": false,
       "scenesPerMinute": 14

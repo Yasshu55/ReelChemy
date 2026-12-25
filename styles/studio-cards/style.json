@@ -52,7 +52,7 @@
   },
   "uses": {
     "layouts": ["speaker", "split", "corner", "graphic", "band"],
-    "graphics": ["asset", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip"],
+    "graphics": ["asset", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "icons", "chat"],
     "handwriting": false,
     "scenesPerMinute": 14
   }

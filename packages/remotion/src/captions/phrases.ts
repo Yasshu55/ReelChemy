@@ -34,11 +34,25 @@ export function findTies(words: readonly PlacedWord[]): boolean[] {
   });
 }
 
-/** The words that a takeaway shows in the place of the caption, in scenes that hold. */
+/** The words that a graphic writes as they are said, so that the caption would only repeat them. In scenes that hold. */
 export function takeawayWords(edl: Pick<EdlV1, "keepSegments" | "words" | "scenes" | "facts">): Set<string> {
   const status = sceneStatus(edl);
-  const shown = (edl.scenes ?? []).filter(({ id, layout }) => layout === "speaker" && status.get(id)?.active);
-  return new Set(shown.flatMap(({ elements }) => elements.flatMap((one) => (one.kind === "takeaway" ? one.wordIds : []))));
+  const shown = (edl.scenes ?? []).filter(({ id }) => status.get(id)?.active);
+  const order = new Map(edl.words.map(({ id }, index) => [id, index]));
+  return new Set(
+    shown.flatMap(({ layout, elements, reveals }) =>
+      elements.flatMap((one, element) => {
+        // A takeaway beside the speaker comes after its words, but a phrase is written word by word.
+        if (one.kind === "phrase" || (one.kind === "takeaway" && layout === "speaker")) return one.wordIds;
+        if (one.kind !== "chat") return [];
+        // A message may come later than its words. Then they need their caption.
+        return one.rows.flatMap(({ wordIds }, part) => {
+          const reveal = reveals.find((other) => other.element === element && other.part === part);
+          return reveal && order.get(reveal.wordId)! > order.get(wordIds[0]!)! ? [] : wordIds;
+        });
+      }),
+    ),
+  );
 }
 
 /** Splits where a phrase must end: cuts, sentences, scenes, takeaways and long pauses. */

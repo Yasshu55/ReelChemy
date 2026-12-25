@@ -201,6 +201,15 @@ export const RegionSchema = z
   .strictObject({ x: percent, y: percent, width: percent.min(1), height: percent.min(1) })
   .refine(({ x, y, width, height }) => x + width <= 100 && y + height <= 100, { error: "a region lies inside its picture" });
 
+/** The small pictures that the app can draw. */
+export const ICONS = [
+  "person", "people", "head", "heart", "eye", "ear", "speech", "idea", "question", "warning", "check", "cross",
+  "clock", "calendar", "money", "chart", "target", "star", "book", "phone", "computer", "work", "home", "lock", "world", "fire",
+] as const;
+/** The way a line goes. It shows a direction and no figures. */
+export const LINE_SHAPES = ["rising", "falling", "flat", "peak", "dip", "late"] as const;
+const LineShapeSchema = z.enum(LINE_SHAPES);
+
 export const SceneElementSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("asset"),
@@ -272,14 +281,55 @@ export const SceneElementSchema = z.discriminatedUnion("kind", [
     assetId: z.uuid(),
     treatment: z.enum(["photo", "full"]),
   }),
+  z.strictObject({
+    /** One line of thought, set small and large. Every word comes as it is said. */
+    kind: z.literal("phrase"),
+    version: elementVersion,
+    wordIds: WordIdsSchema.min(3).max(12),
+    bigWordIds: WordIdsSchema.max(4),
+  }),
+  z.strictObject({
+    /** Two things next to each other that the speaker sets against each other. */
+    kind: z.literal("contrast"),
+    version: elementVersion,
+    rows: z.array(z.strictObject({ wordIds: PhraseSchema, line: LineShapeSchema.nullable(), rejected: z.boolean() })).length(2),
+  }),
+  z.strictObject({
+    /** Things that lead to each other, joined by arrows. */
+    kind: z.literal("steps"),
+    version: elementVersion,
+    form: z.enum(["chain", "loop", "climb"]),
+    rows: z.array(z.strictObject({ wordIds: PhraseSchema })).min(2).max(5),
+  }),
+  z.strictObject({
+    /** How something goes over time, as a line without figures. */
+    kind: z.literal("curve"),
+    version: elementVersion,
+    shape: LineShapeSchema,
+    rows: z.array(z.strictObject({ wordIds: PhraseSchema, at: z.enum(["start", "middle", "end"]) })).min(1).max(3),
+  }),
+  z.strictObject({
+    kind: z.literal("icons"),
+    version: elementVersion,
+    rows: z.array(z.strictObject({ wordIds: PhraseSchema, icon: z.enum(ICONS) })).min(1).max(4),
+  }),
+  z.strictObject({
+    /** What people say to each other, in the words of the speaker. */
+    kind: z.literal("chat"),
+    version: elementVersion,
+    rows: z.array(z.strictObject({ wordIds: WordIdsSchema.max(16), side: z.enum(["left", "right"]) })).min(1).max(4),
+  }),
 ]);
+
+/** The phrases of an element whose parts are phrases, in order. Each comes when it is said. */
+export const rowsOf = (element: SceneElement): string[][] | null => ("rows" in element ? element.rows.map(({ wordIds }) => wordIds) : null);
 
 /** How many parts of an element can have a reveal of their own. */
 export function partsOf(element: SceneElement): number {
   if (element.kind === "comparison") return element.factIds.length + (element.result ? 1 : 0);
   // The pictures in order, then the mark of each.
   if (element.kind === "evidence") return element.pictures.length * 2;
-  return element.kind === "list" ? element.rows.length : 1;
+  return rowsOf(element)?.length ?? 1;
 }
 
 /** The files that an element draws. */
@@ -290,11 +340,10 @@ export function assetIdsOf(element: SceneElement): string[] {
 
 /** The phrases of spoken words that an element writes. */
 export function phrasesOfElement(element: SceneElement): string[][] {
-  if (element.kind === "takeaway") return [element.wordIds];
-  if (element.kind === "list") return element.rows.map(({ wordIds }) => wordIds);
+  if (element.kind === "takeaway" || element.kind === "phrase") return [element.wordIds];
   if (element.kind === "figure") return element.labelWordIds ? [element.labelWordIds] : [];
   if (element.kind === "card") return [element.wordIds, ...(element.detailWordIds ? [element.detailWordIds] : [])];
-  return [];
+  return rowsOf(element) ?? [];
 }
 
 /** Quotation marks would present the model's own words as someone's. */
@@ -364,6 +413,14 @@ function checkScene(
       refuse(["elements", index], "a full clip stands alone, in the layout cover or band");
     }
     if (scene.layout === "cover" && !isFull) refuse(["elements", index], "the cover layout shows only a full clip");
+  });
+  scene.elements.forEach((element, index) => {
+    if (element.kind === "phrase" && element.bigWordIds.some((id) => !element.wordIds.includes(id))) {
+      refuse(["elements", index, "bigWordIds"], "the large words are part of the phrase");
+    }
+    if (element.kind === "curve" && duplicateIndexes(element.rows.map(({ at }) => at)).length > 0) {
+      refuse(["elements", index, "rows"], "each place on a line has one label");
+    }
   });
   scene.elements.forEach((element, index) => {
     if (element.kind !== "comparison" || !element.result?.factId) return;

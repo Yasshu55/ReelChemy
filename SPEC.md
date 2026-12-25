@@ -257,6 +257,19 @@ export const SceneElementSchema = z.discriminatedUnion("kind", [
     wordIds: WordIds.max(6), detailWordIds: WordIds.max(6).nullable() }),
   z.strictObject({ kind: z.literal("clip"), version: z.literal(1), assetId: Uuid, // Footage or a photo
     treatment: z.enum(["photo", "full"]) }),
+  // Made of the speaker's words only. Every row comes when its words are said.
+  z.strictObject({ kind: z.literal("phrase"), version: z.literal(1),
+    wordIds: WordIds.min(3).max(12), bigWordIds: WordIds.max(4) }), // Big words are part of the phrase
+  z.strictObject({ kind: z.literal("contrast"), version: z.literal(1), // Two sides. A line shows a direction
+    rows: z.array(z.strictObject({ wordIds: WordIds.max(6), line: z.enum(LINE_SHAPES).nullable(), rejected: z.boolean() })).length(2) }),
+  z.strictObject({ kind: z.literal("steps"), version: z.literal(1), form: z.enum(["chain", "loop", "climb"]),
+    rows: z.array(z.strictObject({ wordIds: WordIds.max(6) })).min(2).max(5) }),
+  z.strictObject({ kind: z.literal("curve"), version: z.literal(1), shape: z.enum(LINE_SHAPES), // No axis, no figures
+    rows: z.array(z.strictObject({ wordIds: WordIds.max(6), at: z.enum(["start", "middle", "end"]) })).min(1).max(3) }),
+  z.strictObject({ kind: z.literal("icons"), version: z.literal(1),
+    rows: z.array(z.strictObject({ wordIds: WordIds.max(6), icon: z.enum(ICONS) })).min(1).max(4) }),
+  z.strictObject({ kind: z.literal("chat"), version: z.literal(1),
+    rows: z.array(z.strictObject({ wordIds: WordIds.max(16), side: z.enum(["left", "right"]) })).min(1).max(4) }),
 ]);
 
 export const SceneSchema = z.strictObject({
@@ -287,7 +300,7 @@ export const SceneSchema = z.strictObject({
 
 **Ranges.** A scene covers its words from first to last. Scenes are in order and share no word. In the output it starts with its first word and ends where the next visible word after its last begins, or at the end of the video. All frames come from `buildSchedule` and `placeWord`.
 
-**Reveals.** The words of a reveal, a takeaway and the framing point lie inside the scene. An element is on screen from the start of its scene. A part with a reveal appears when that word is spoken. In a comparison, parts 0 to n − 1 are the bars and part n is the result, and the result may not come before a bar. In evidence, parts 0 to n − 1 are the pictures and n to 2n − 1 their marks. In a list the parts are the rows, and a row without a reveal fills when its first word is spoken. Other kinds have only part 0, and a takeaway follows the speech by itself. It is drawn without a comma at its end. All reveals and standalone cues together play at most 12 sounds for every minute that the source has begun.
+**Reveals.** The words of a reveal, a takeaway and the framing point lie inside the scene. An element is on screen from the start of its scene. A part with a reveal appears when that word is spoken. In a comparison, parts 0 to n − 1 are the bars and part n is the result, and the result may not come before a bar. In evidence, parts 0 to n − 1 are the pictures and n to 2n − 1 their marks. In every kind with `rows` the parts are the rows, and a row without a reveal comes when its first word is spoken. Other kinds have only part 0, and a takeaway follows the speech by itself. It is drawn without a comma at its end. All reveals and standalone cues together play at most 12 sounds for every minute that the source has begun.
 
 **Layouts.** `speaker` allows only takeaways and cards. The others need at least one element, and no card. In `graphic` and `cover` the picture of the speaker is hidden and the voice goes on. `band` puts the speaker as wide as the picture below a graphic. A `full` clip stands alone, in `band` or `cover`, and `cover` shows nothing else.
 
@@ -614,7 +627,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Phrases, not word counts.** Break at cuts and sentence ends, then prefer commas. A phrase has at most `wordsPerLine` words and two lines. Never separate a figure from its unit or split a run of focus or handwriting. Avoid leaving one word alone if the phrase before it can give one up.
 - **Lettering.** Heavy sans for speech and data, with upright tabular figures. `script` uses a real connected handwriting font. If that font lacks the word's writing system, draw the sans face in the focus color instead. Never slant a font to imitate handwriting.
 - **Stable layout.** Measure the whole phrase before it appears, from the letter widths in `measure.ts`, so preview and export break lines alike. A phrase that is too wide is drawn smaller. No highlight, scale or underline may move another word or change a line break.
-- **Readable.** Warm apricot on footage, burnt orange `#D9480F` on paper. Add a soft backing where contrast with the footage is below 4.5:1. Captions stay visible in every layout, except for the words that a takeaway shows large in their place in the layout `speaker`, and clear of the face, the graphic and the outer 6 % of the picture. `positionY` applies to the speaker layout. The other layouts place the caption themselves.
+- **Readable.** Warm apricot on footage, burnt orange `#D9480F` on paper. Add a soft backing where contrast with the footage is below 4.5:1. Captions stay visible in every layout, except for words that a graphic writes as they are said: a phrase, a message of a chat that does not come later than its words, and a takeaway in the layout `speaker`. They also stay and clear of the face, the graphic and the outer 6 % of the picture. `positionY` applies to the speaker layout. The other layouts place the caption themselves.
 
 ### 7.7 Scenes
 
@@ -626,6 +639,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Crop.** Center the speaker on `speakerFocus`, in percent of the picture as it is cropped to the format. In a video with views it applies to shots of one person. Without one, use 50 % across and 35 % down, where a face is in most selfie videos. Documents without views keep this crop.
 - **Style.** Every element takes its colors and shapes from the style in the document (§4). Without one it is the original: off-white grid paper, ink, white cards and one accent. The accent is the highlight color of the user if it can be read on paper, and on the card of a style that has one. On paper, a focus in a caption is white text on a block of the accent. A style can move the places of a `Stage`, keep the speaker in a window all the time, and put every graphic on one card. That card changes its size together with the window, and what it held leaves as the move begins.
 - **Evidence.** The newest picture is large. Earlier ones step aside, small and pale, with an arrow to the next. A circle or highlight is drawn on its word. If the marked part would be too small to read on a phone, the picture moves closer to it.
+- **Graphics of words.** Text gets the largest size at which all parts of an element fit, and the same size for all parts. Parts that are not said yet show their place only faintly. Boxes and labels never lie on each other or on an arrow or a line, in any layout, format or style. A line in a contrast or a curve has no figures, because it shows a direction and measures nothing. Our icons are drawn for this app.
 - **Images.** The Player and the export load the same normalized files, named by asset ID. The editor waits for them before it plays a scene, and shows which image is missing.
 - **Asset worker.** Read the file with the byte cap and ETag, check its real type, refuse more than 40 megapixels, more than 8192 pixels on a side, or more than one frame. Write one still picture with rotation applied, metadata removed and the longer side at most 2160 pixels. Upload with `If-None-Match: *`.
 
@@ -638,6 +652,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Bounds.** Keep the input under 24000 tokens and cap the output at 8000 tokens, or at the limit of the provider if that is lower (4096 for Sarvam). Stop after 180 s, including the repair. Record tokens, cost, time, model, version and result of every call in `pipeline_runs` as `ai_plan`, also when it fails. Unknown costs stay null.
 - **Pictures of the user** are shown to the model once each, by an adapter that supports them, when a plan is asked for. The page says so where pictures are added. The answer says what the picture shows and names up to 8 spots with their place. The plan then points at a spot by its name, never by numbers. Over 3.7 MB a picture is not looked at, and can be shown but not marked. For clips from a library the model sees small stills and picks one for each, or none.
 - **Editing rules.** Remove the smallest span that fixes a stumble. Keep deliberate repetition, qualifications, numbers, names and corrections. Never cut an interpolated word. Mark a doubtful cut `uncertain`, which leaves it unselected in the review. The server also marks every cut whose words are not said again right next to it, whatever the model thinks, and refuses one that would also leave half a sentence. Emphasize at most half of the words, in phrases of at most 5. The words of a takeaway follow each other. Figures are never set in handwriting.
+- **Variety is checked, not only asked for.** The server refuses a scene that shows the same kind of element as the scene next to it (two clips or two pieces of evidence may follow each other, three may not, and a takeaway next to another graphic does not count), a second list within 60 seconds, and a graphic with something to read that is gone in less than 1.5 seconds. A picture or a clip may be shorter. The refusal goes back to the model with the reason. If a video or part of 40 seconds or more shows four or more graphics of fewer than four kinds, the model is asked once for other kinds. Those ideas stay if nothing better comes, because the speech may not allow more. Where the parts of a long video meet, a repeated scene is left out.
 - **Small slips cost no second call.** The server moves the end of a scene to the end of a clause at most 3 words away, but never past a word that the scene uses. It leaves out reveals of parts that do not exist, needs that are not needed, and a scene that shows only the speaker without movement. A scene whose only elements are takeaways gets the layout `speaker`, because beside the speaker it would be an empty page until the words are said.
 
 ### 7.9 Sound

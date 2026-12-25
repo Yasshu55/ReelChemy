@@ -44,7 +44,7 @@ const answerFor = ({ edl }: PlanContext) => {
     summary: "One part.",
     groups: [
       scene(0, {}),
-      scene(22, { returnsTo: "group:0" }),
+      scene(22, { layout: "split", elements: [{ kind: "phrase", version: 1, wordIds: ids(edl, 24, 28), bigWordIds: ids(edl, 27, 28) }], returnsTo: "group:0" }),
       { kind: "cut", reason: "Said twice.", uncertain: false, needs: [], operations: [{ op: "toggle_words_deleted", wordIds: ids(edl, 11, 22), deleted: true }] },
     ],
   });
@@ -103,7 +103,7 @@ describe("joining", () => {
     expect(plan.groups).toHaveLength(15);
     expect(new Set(plan.groups.map(({ id }) => id)).size).toBe(15);
     expect(plan.groups.slice(0, 5).every(({ kind }) => kind === "cut")).toBe(true);
-    const { problems: _, refused: __, ...stored } = plan;
+    const { problems: _, refused: __, dull: ___, ...stored } = plan;
     expect(() => PlanSchema.parse({ ...stored, footage: undefined })).not.toThrow();
   });
 

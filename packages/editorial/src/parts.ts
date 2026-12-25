@@ -1,6 +1,6 @@
 import { type EdlV1, endsSentence, FPS, placeWords } from "@reelchemy/edl";
-import { applyGroups, footageOf, ORDER, type PlanContext, type PlanReading } from "./check.ts";
-import { firstChoice, type Group, MAX_FOOTAGE, MAX_PLAN_GROUPS, MAX_REASON_LENGTH, MAX_VIDEO_FOOTAGE, withNeeds } from "./plan.ts";
+import { applyGroups, footageOf, ORDER, type PlanContext, type PlanReading, repetition } from "./check.ts";
+import { firstChoice, type Group, MAX_FOOTAGE, MAX_PLAN_GROUPS, MAX_REASON_LENGTH, MAX_VIDEO_FOOTAGE, sceneOf, withNeeds } from "./plan.ts";
 
 /*
  * A long video is planned in parts of about a minute (SPEC.md §6.7), so every
@@ -121,11 +121,14 @@ export function joinParts(context: PlanContext, readings: readonly PlanReading[]
     const sure = firstChoice(groups);
     const isDoubtful = group.uncertain || group.needs.some((need) => !sure.has(need));
     const together = withNeeds(next, isDoubtful ? new Set() : sure, group.id);
-    if (isWhole && applyGroups(context, { summary: "x", groups: next, footage }, together).result.ok) groups = next;
+    const result = isWhole ? applyGroups(context, { summary: "x", groups: next, footage }, together).result : null;
+    // Where two parts meet, each may have shown the same without knowing of the other.
+    const firstWordId = sceneOf(group)?.firstWordId;
+    if (result?.ok && (firstWordId === undefined || repetition(result.edl, firstWordId) === null)) groups = next;
     else dropped += 1;
   }
   return {
     summary: summary.length > MAX_REASON_LENGTH ? `${summary.slice(0, MAX_REASON_LENGTH - 1)}…` : summary || null,
-    groups, footage: footageOf(groups, footage), problems: [], dropped, refused: [],
+    groups, footage: footageOf(groups, footage), problems: [], dropped, refused: [], dull: [],
   };
 }

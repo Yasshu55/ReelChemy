@@ -101,6 +101,7 @@ const LAYOUT: Record<Scene["layout"], string> = {
   band: "You below, as wide as the picture.",
   cover: "Only the clip, with your voice.",
 };
+const LINE = { rising: "a rising line", falling: "a falling line", flat: "a flat line", peak: "a line that goes up and then down", dip: "a line that goes down and then up", late: "a line that stays flat and then goes up" };
 const RESULT = { difference: "the difference", sum: "the sum", ratio: "how many times as much" };
 
 const figure = ({ value, unit }: Fact) => writeFigure(value, unit ?? "").trim();
@@ -132,6 +133,14 @@ export function describeScene(
     if (element.kind === "list") {
       add("List", element.rows.map(({ wordIds, struck }) => `${said(wordIds)}${struck ? " (crossed out)" : ""}`).join(", "));
     }
+    if (element.kind === "phrase") add("Large text", `${said(element.wordIds)}, with ${said(element.bigWordIds)} larger`);
+    if (element.kind === "contrast") {
+      add("Two sides", element.rows.map(({ wordIds, line, rejected }) => `${said(wordIds)}${rejected ? " (crossed out)" : ""}${line ? `, ${LINE[line]}` : ""}`).join(" against "));
+    }
+    if (element.kind === "steps") add(element.form === "loop" ? "A circle" : "Steps", element.rows.map(({ wordIds }) => said(wordIds)).join(" → "));
+    if (element.kind === "curve") add("Line", `${LINE[element.shape]}, at ${element.rows.map(({ wordIds }) => said(wordIds)).join(" and ")}. It shows a direction and no figures.`);
+    if (element.kind === "icons") add("Drawings", element.rows.map(({ wordIds, icon }) => `${said(wordIds)} (${icon})`).join(", "));
+    if (element.kind === "chat") add("Messages", element.rows.map(({ wordIds, side }) => `${said(wordIds)}${side === "right" ? " (you)" : ""}`).join(", "));
     if (element.kind === "card") add(element.role === "name" ? "Name" : "Call to action", [element.wordIds, element.detailWordIds].flatMap((ids) => (ids ? [said(ids)] : [])).join(", "));
     if (element.kind === "clip") add("Clip", `“${imageOf(element.assetId)}”`);
     if (element.kind === "comparison") {

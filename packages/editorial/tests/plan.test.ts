@@ -91,6 +91,8 @@ const group = (kind: string, operations: object[], more: object = {}) =>
   ({ kind, reason: "Because", uncertain: false, needs: [], operations, ...more });
 const cut = (from: number, to: number) => ({ op: "toggle_words_deleted", wordIds: ids(from, to), deleted: true });
 const read = (groups: unknown[], where = context) => readPlan(JSON.stringify({ summary: "An edit", groups }), where);
+/** Another kind than the pile of paper, because no kind comes twice in a row. */
+const phrase = (from: number, to: number) => ({ elements: [{ kind: "phrase", version: 1, wordIds: ids(from, to), bigWordIds: [idOf(to)] }] });
 const comparison = { kind: "comparison", version: 1, factIds: ["fact_w_0015", "fact_w_0022"], result: { operation: "difference", factId: "fact_w_0025" } };
 
 describe("a style", () => {
@@ -293,7 +295,7 @@ describe("reading an answer", () => {
       group("scene", [scene(20, 27, { elements: [{ ...comparison, factIds: ["fact_w_0015", "fact_w_0025"], result: { operation: "sum", factId: "fact_w_0022" } }] })]),
       group("scene", [scene(28, 32, { html: "<script>" })]),
       group("captions", [scene(28, 32)]),
-      group("scene", [scene(28, 32)], { needs: [7] }),
+      group("scene", [scene(28, 32, phrase(28, 32))], { needs: [7] }),
       group("captions", [{ op: "set_word_emphasis", wordIds: [...ids(1, 4), ...ids(6, 7), ...ids(12, 16), ...ids(20, 23), ...ids(25, 27), ...ids(29, 32)], emphasis: "accent" }]),
       group("scene", [{ op: "set_speaker_focus", focus: { x: 1, y: 1 } }]),
       "nonsense",
@@ -320,7 +322,7 @@ describe("reading an answer", () => {
       expect(reading.summary, text).toBeNull();
       expect(reading.problems, text).toHaveLength(1);
     }
-    expect(read([])).toEqual({ summary: "An edit", groups: [], footage: [], problems: [], dropped: 0, refused: [] });
+    expect(read([])).toEqual({ summary: "An edit", groups: [], footage: [], problems: [], dropped: 0, refused: [], dull: [] });
   });
 
   it("never holds more than the limits of one patch", () => {
@@ -406,6 +408,85 @@ describe("what real models get wrong", () => {
   });
 });
 
+describe("variety", () => {
+  // 11 words a sentence, 5.3 seconds each.
+  const long = contextOf(videoOf(Array(16).fill("one two three four five six seven eight nine ten eleven.").join(" ")));
+  const start = (sentence: number) => sentence * 11 + 1;
+  const rows = (from: number, more: object = {}) => [{ wordIds: ids(from, from + 1), ...more }, { wordIds: ids(from + 4, from + 5), ...more }];
+  const of: Record<string, (from: number) => object> = {
+    takeaway: (from) => ({ kind: "takeaway", version: 1, wordIds: ids(from, from + 2) }),
+    phrase: (from) => ({ kind: "phrase", version: 1, wordIds: ids(from, from + 5), bigWordIds: ids(from + 1, from + 1) }),
+    list: (from) => ({ kind: "list", version: 1, style: "bullets", rows: rows(from) }),
+    steps: (from) => ({ kind: "steps", version: 1, form: "chain", rows: rows(from) }),
+    chat: (from) => ({ kind: "chat", version: 1, rows: rows(from, { side: "left" }) }),
+    icons: (from) => ({ kind: "icons", version: 1, rows: rows(from, { icon: "idea" }) }),
+    clip: () => ({ kind: "clip", version: 1, assetId: "image_1" }),
+  };
+  const show = (sentence: number, kind: string) => group("scene", [scene(start(sentence), start(sentence) + 10, { elements: [of[kind]!(start(sentence))] })]);
+  const kindsOf = (groups: readonly { operations: Plan["groups"][number]["operations"] }[]) => groups.map((one) => sceneOf(one)?.elements[0]?.kind);
+
+  it("never shows the same kind twice in a row, whatever the order of the ideas", () => {
+    const plan = read([show(0, "steps"), show(4, "steps"), show(2, "phrase"), show(6, "steps")], long);
+    expect(plan.refused).toEqual([1]);
+    expect(plan.problems[0]).toMatch(/shows a "steps" too/);
+    expect(read([show(0, "steps"), show(2, "phrase"), show(4, "steps")], long).problems).toEqual([]);
+  });
+
+  it("does not count a takeaway that only goes with another graphic", () => {
+    const both = group("scene", [scene(1, 11, { elements: [of.steps!(1), of.takeaway!(7)] })]);
+    expect(read([both, show(2, "takeaway")], long).problems).toEqual([]);
+    expect(read([show(0, "takeaway"), show(2, "takeaway")], long).refused).toEqual([1]);
+    expect(read([both, show(2, "steps")], long).refused).toEqual([1]);
+  });
+
+  it("allows two clips in a row, and not three", () => {
+    const plan = read([show(0, "clip"), show(2, "clip"), show(4, "clip"), show(6, "phrase")], long);
+    expect(plan.refused).toEqual([2]);
+  });
+
+  it("refuses words that are gone before anyone can read them, but not a picture", () => {
+    // Three words are 1.2 seconds.
+    expect(read([group("scene", [scene(1, 3, phrase(1, 3))])], long).problems).toEqual([expect.stringMatching(/less than 1.5 seconds/)]);
+    expect(read([group("scene", [scene(1, 3)])], long).problems).toEqual([]);
+    const words = scene(1, 3, { layout: "speaker", framing: { move: "push_in", wordId: null }, elements: [{ kind: "takeaway", version: 1, wordIds: ids(1, 2) }] });
+    expect(read([group("scene", [words])], long).problems).toEqual([]);
+  });
+
+  it("allows one list in a minute", () => {
+    const plan = read([show(0, "list"), show(2, "phrase"), show(4, "list"), show(6, "steps"), show(15, "list")], long);
+    expect(plan.refused).toEqual([2]);
+    expect(plan.problems[0]).toMatch(/less than a minute/);
+  });
+
+  it("asks once for more kinds, and keeps the idea if none comes", () => {
+    const answer = [show(0, "takeaway"), show(2, "phrase"), show(4, "takeaway"), show(6, "phrase"), show(8, "takeaway")];
+    const first = read(answer, long);
+    expect(first).toMatchObject({ dropped: 0, refused: [], dull: [2, 3] });
+    expect(first.groups).toHaveLength(5);
+    expect(first.problems[0]).toMatch(/^groups\.2: this works, but the video shows only takeaway, phrase/);
+    const correct = (groups: unknown[]) => readCorrections(JSON.stringify({ summary: "Fixed", groups }), long, first);
+    const better = correct([show(4, "chat"), show(6, "icons")]);
+    expect(kindsOf(better.groups)).toEqual(["takeaway", "phrase", "chat", "icons", "takeaway"]);
+    expect(better).toMatchObject({ dropped: 0, problems: [] });
+    expect(kindsOf(correct([show(4, "chat")]).groups)).toEqual(["takeaway", "phrase", "chat", "phrase", "takeaway"]);
+    expect(kindsOf(correct([]).groups)).toEqual(["takeaway", "phrase", "takeaway", "phrase", "takeaway"]);
+    // Four kinds, or a short video, are fine as they are.
+    expect(read([show(0, "takeaway"), show(2, "phrase"), show(4, "chat"), show(6, "icons"), show(8, "phrase")], long).dull).toEqual([]);
+  });
+
+  it("finds the words of every row, and puts a graphic beside the speaker and not on the face", () => {
+    const { groups, problems } = read([group("scene", [scene(19, 27, { layout: "speaker", elements: [
+      { kind: "contrast", rows: [{ says: "forty minutes", wordIds: ["w_0012"] }, { says: "ten minutes", wordIds: ["w_0022"], rejected: true }] },
+    ] })])]);
+    expect(problems).toEqual([expect.stringMatching(/outside the scene/)]);
+    expect(groups).toEqual([]);
+    const fixed = read([group("scene", [scene(12, 27, { layout: "speaker", elements: [
+      { kind: "contrast", rows: [{ says: "forty minutes", wordIds: ["w_0012"] }, { says: "ten minutes", wordIds: ["w_0022"], rejected: true }] },
+    ] })])]);
+    expect(sceneOf(fixed.groups[0]!)).toMatchObject({ layout: "split", elements: [{ rows: [{ wordIds: ids(15, 16), line: null, rejected: false }, { wordIds: ids(22, 23), rejected: true }] }] });
+  });
+});
+
 describe("cuts", () => {
   const uncertain = (from: number, to: number, where = context) => read([group("cut", [cut(from, to)])], where).groups[0]?.uncertain;
 
@@ -455,7 +536,7 @@ describe("an accepted part of a plan", () => {
     groups: read([
       group("cut", [cut(8, 11)]),
       group("scene", [scene(1, 4)]),
-      group("scene", [scene(12, 18)]),
+      group("scene", [scene(12, 18, phrase(12, 18))]),
       group("scene", [scene(28, 32, { returnsTo: "group:1" })]),
     ]).groups,
   };

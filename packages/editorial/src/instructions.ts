@@ -18,7 +18,7 @@ import type { PartPlace } from "./parts.ts";
  * each pipeline run stores the version it was made with.
  */
 
-export const EDITORIAL_VERSION = "director-5";
+export const EDITORIAL_VERSION = "director-6";
 
 /** Typed by the schema, so a new layout or element cannot go undescribed. */
 const LAYOUTS: Record<Scene["layout"], string> = {
@@ -35,9 +35,15 @@ const ELEMENTS: Record<SceneElement["kind"], string> = {
   paper_stack: "a drawn pile of blank paper. Only for paperwork, documents or a pile of work, when no image fits.",
   comparison: "bars with a common scale that starts at zero, from 2 to 4 facts with the same unit. The labels come from the facts. \"result\" computes a difference (first minus last), sum or ratio (first divided by last). Give its factId if the speaker says the result too. Parts: one for each fact in order, then one for the result.",
   figure: 'one fact, very large, counting up. "labelWordIds" are 1 to 6 spoken words that say what it is, or null. "grid": true adds a hundred squares with the share filled in, only for a percentage. For a single strong number that has no partner to compare it with.',
-  list: 'the things a speaker names one after another, or steps in order: 2 to 6 rows, each with 1 to 6 spoken words. The rows are empty at first and fill as they are said, without needing a reveal. "style" is "numbers" for steps and rankings, otherwise "bullets". Bullets are ticks, so never use them under a heading that says no. "struck": true crosses a row out, for something the speaker rejects. Parts: the rows in order.',
+  list: 'a real list that the speaker counts off: 2 to 6 rows, each with 1 to 6 spoken words. "style" is "numbers" for rankings, otherwise "bullets". Bullets are ticks, so never use them under a heading that says no. "struck": true crosses a row out, for something the speaker rejects.',
   card: 'on the speaker, near the bottom. "role": "name" for who the speaker is, on the words that say it, with "detailWordIds" for what they do, or null. "role": "action" for a call to action at the end, such as the words "follow for more".',
   clip: 'moving footage or a photo that shows what is talked about. Either "assetId" names an image of the user, or "search" asks a library for a clip: 2 to 5 plain English words for something that a camera can film, such as "man running on road" or "hands typing on laptop". Never search for an idea such as "success". "named": true only for a certain person, place or product, with its name as the search. It illustrates and never proves, so no clip may look like the user\'s own figures, posts or results. In the layout band or cover it fills its area and stands alone. In the others it is a photo taped to the paper.',
+  phrase: '3 to 12 spoken words that follow each other, set small and large, each as it is said. "bigWordIds" are the 1 to 4 of them that carry the thought. It stands in place of the caption. For a line with a turn, such as "you are not lazy, you are tired".',
+  contrast: 'two cards for two things the speaker sets against each other: should and want, before and now, what people think and what is true. Two rows with 1 to 6 words each. "rejected": true crosses out the side that the speaker calls wrong. "line" draws how each side goes ("rising", "falling", "flat", "peak", "dip", "late") only if the speaker says so, otherwise null.',
+  steps: 'things that lead to each other, joined by arrows: 2 to 5 rows. "form" is "chain" for a cause and its effects or steps in order, "loop" if the last leads back to the first, "climb" if each is better or higher than the one before.',
+  curve: 'how something goes over time, as one drawn line without figures. "shape" is "rising", "falling", "flat", "peak" (up, then down), "dip" (down, then up) or "late" (long flat, then steep). 1 to 3 rows name its points, each "at" another of "start", "middle", "end".',
+  icons: '1 to 4 things that are named, each a small drawing with 1 to 6 words. For things and not for steps. "icon" is the drawing that fits the words.',
+  chat: 'what people say to each other or to themselves, as message bubbles: 1 to 4 rows with up to 16 words, exactly as spoken. "side" is "left" for others and "right" for the speaker. Not for what the speaker explains to the viewer. The caption leaves these words out.',
   takeaway: "1 to 6 spoken words that follow each other, written large. For a phrase that makes sense alone, usually 2 to 5 words. It has one part. Alone it uses the layout \"speaker\". The other layouts need something to look at.",
 };
 const MOVES: Record<Scene["framing"]["move"], string> = {
@@ -91,7 +97,7 @@ function answerSchema() {
         jsonSchema.properties = { says: { type: "string" }, ...jsonSchema.properties };
         jsonSchema.required = ["says", ...(jsonSchema.required ?? [])];
       }
-      for (const name of ["label", "detail"]) {
+      for (const name of ["label", "detail", "big"]) {
         const { [`${name}WordIds`]: ids, ...rest } = jsonSchema.properties ?? {};
         if (!ids || !jsonSchema.required) continue;
         jsonSchema.properties = { ...rest, [`${name}Says`]: { type: ["string", "null"] }, [`${name}WordIds`]: ids };
@@ -320,12 +326,23 @@ Read the whole speech. Find the promise, the support and the payoff. Decide what
 - A scene covers the words from firstWordId to lastWordId, both included. Start and end where a thought does. It lasts as long as those words take, so give a graphic at least 6 words, better 10 or more. Never use removed words.
 - Scenes may not overlap. Words without a scene show the speaker alone, which is right for a personal line and wrong for half a minute.
 - The first two seconds decide whether anyone stays. Let something happen on the first sentence: the strongest evidence, a clip in the layout band, or its strongest phrase as a takeaway.
-- Keep the picture alive: something new every 2 to 5 seconds, which is a scene, a reveal in it, or the return to the person. Never the same layout for more than two scenes in a row, and never the same kind of element for the whole video.
+- Keep the picture alive: something new every 2 to 5 seconds, which is a scene, a reveal in it, or the return to the person. Never the same layout for more than two scenes in a row.
 - The person is the center. Never hide the person for more than 4 seconds, and come back to the person for the payoff.
-- For every thought, choose the first of these that fits: 1. The user's image that proves it: evidence, with a mark on the exact spot that is named. Every image of the user that fits the words belongs in the video. 2. Figures: comparison for two or more, figure for one. 3. Things that are counted off: list. 4. Something that can be filmed: a clip. 5. A strong phrase: takeaway. 6. Only the speaker, perhaps with a movement.
+- What is being said decides the graphic. Ask what the words do, then take the kind that draws exactly that:
+  - it claims something that an image of the user proves: evidence, with a mark on the exact spot that is named. Every image of the user that fits the words belongs in the video.
+  - it gives figures: comparison for two or more, figure for one.
+  - it sets two things against each other: contrast. It turns a line around: phrase.
+  - one thing causes or follows another: steps. It goes round in circles: steps as a loop.
+  - it changes over time: curve.
+  - it repeats what somebody said, asked or thought: chat. A question to the viewer is a phrase.
+  - it names a few things: icons. It counts off a list: list.
+  - it can be filmed: a clip.
+  - it is one strong phrase: takeaway. It is personal: only the speaker, perhaps with a movement.
+- Variety is checked, and what breaks it is refused: never the same kind of element in two scenes that follow each other, except clips and evidence, of which two may follow each other. At most one list in a minute. A minute of video has at least four kinds of elements if the words allow it.
+- In elements with "rows", each row comes when its words are said, without needing a reveal. Its parts are the rows in order. Take the few words that carry the meaning, not the whole sentence.
 - A reveal comes on the very word that names the thing, so that the eye and the ear get it together.
 - A scene with the layout "speaker" needs a movement or a takeaway. Without them it shows nothing new, so leave those words without a scene.
-- A video without facts and images can still have good scenes: lists, clips, a takeaway for its strongest phrases, and a movement for a personal line.
+- A video without facts and images can still have many kinds of good scenes.
 - Layouts, as they are in a "vertical" video. In a "horizontal" one the graphic is on the left where it says above, and the speaker is on the right:
 ${list(LAYOUTS)}
 - Elements, all with "version": 1:
@@ -349,7 +366,7 @@ ${list(MOVES)}
 - If the video is good as it is, answer with an empty "groups" list and say so in "summary".
 
 # Mistakes to avoid
-- A chart for figures that are not in "facts", or in different units.
+- A chart for figures that are not in "facts", or in different units. A curve, a loop or a contrast that the speaker does not describe.
 - Cutting "Every single week." because it is short, or the second half of a comparison because it sounds like the first.
 - Calling the opening a false start when nothing in it is said again.
 - Emphasis on whole sentences or every noun, handwriting everywhere, a sound on every reveal.

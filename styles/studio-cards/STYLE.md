@@ -8,7 +8,8 @@ A calm studio. A white card at the top holds one idea, the caption stands below 
 - Every card with a chart or a list has a short heading that names the topic, such as "Jobs by 2032" without the figure.
 - Use the layout "speaker" for the introduction, for a personal line and for the ending, with a name card or a call to action.
 - A percentage is a figure with "grid": true. One change between two amounts is a comparison with its result.
-- Change what the card shows from one idea to the next: a figure, then an image, then bars, then a list.
+- Change what the card shows from one idea to the next: a figure, then an image, then a curve, then a chat.
+- What people ask or answer is a chat, and not a list. How something develops is a curve.
 - Keep emphasis to one or two words. It is a colored block here, so it is loud.
 
 ## Never

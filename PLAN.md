@@ -116,7 +116,7 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
 
 ### Studio
 
-Approved by the owner on 2026-12-25, for S1 to S3. The plan is [docs/studio-plan.md](docs/studio-plan.md).
+Approved by the owner on 2026-12-25, for S1 to S4. The plan is [docs/studio-plan.md](docs/studio-plan.md).
 
 - [x] **S1 Formats.** Vertical and horizontal videos, chosen by the upload or the user, and changed in the editor at any time. Check with `pnpm exec vitest run packages tests/run.test.ts tests/ingest-worker.test.ts`.
   - Status: stills of every layout were rendered in 1920x1080 and looked at. Not tried yet: a whole horizontal video through the real services.
@@ -136,6 +136,16 @@ Approved by the owner on 2026-12-25, for S1 to S3. The plan is [docs/studio-plan
   - Files: styles/*, scripts/{styles,dev}.ts, workers/media-worker/scripts/style-preview.ts, E/{style,schema,compiler,patcher,format}.ts, R/{theme,style-check}.ts, R/scenes/*, R/captions/*, packages/editorial/src/{instructions,check}.ts, W/styles/*, W/components/StylePicker.tsx, W/db/{schema,runs}.ts, W/lib/{ingest,run,edits,proposals,start-client}.ts, W/lib/llm/director.ts, W/app/dashboard/StartBox.tsx, W/app/editor/[id]/{Controls,Sample,Idea}.tsx.
   - Schema: migration 0009, a column `style` in `edit_runs`. Env: none. The Modal worker must be deployed again once, if one is used. A new folder later needs no new worker.
   - Open: a style cannot bring a font yet. Studio Cards uses ours, where its reference has a small typewriter font and an italic serif. The speaker's head does not rise out of the window before S5. The curve, the chat and the table of two columns from the reference belong to S4.
+
+- [x] **S4 Graphics and variety.** Six new kinds of graphic, made of the speaker's words, and rules against repetition that the server enforces. Check with `pnpm exec vitest run packages apps`.
+  - New: `phrase` (small and large words), `contrast` (two sides, one may be crossed out), `steps` (a chain, a loop or a climb), `curve`, `icons` and `chat`.
+  - Status: all unit tests pass (709 in packages and apps, 474 in tests). Offline browser tests: 35 passed in a full run and four in tests/auto-edit.spec.ts failed, because two of the new rules were too strict. After the fix all four pass; the others were not run again. Not tried: a vendor's own API, and the real services.
+  - Checked with a real model on 2026-12-25: a podcast of 3 minutes with two speakers, from `Raw-Clips`, which is not in the repository. Four plans through the local AI tool took about 80 s each. The first minute had four or five kinds of graphic in all of them, with no figures or images to use. Stills of every scene of two plans, and most of a third, were looked at, in both styles and both formats.
+  - Fixed after looking at them: a takeaway beside the speaker was tiny in horizontal Studio Cards. Three steps had very small text in a vertical video. A chat stood in the caption a second time. Some scenes were over in 1.3 seconds. The model used chats for plain statements.
+  - Files: E/{schema,style}.ts, R/scenes/{Phrase,Contrast,Steps,Curve,Icons,Chat,SceneLayer}.tsx, R/scenes/{shapes,icons,words,element}.ts, R/captions/phrases.ts, packages/editorial/src/{instructions,check,parts}.ts, W/lib/review.ts, W/app/editor/[id]/Sample.tsx, styles/*.
+  - Schema: migrations none, the new kinds are in the EDL. Env: none. The Modal worker must be deployed again, if one is used.
+  - A project keeps the copy of its style. In a project made before with Studio Cards, choose the style again to allow the new kinds.
+  - Open: the model often cuts a word that its own scene uses. The second request repairs most of these, and some scenes are lost. Horizontal videos mostly get the layout `split`.
 
 ### Complete the reference workflows
 
