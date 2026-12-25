@@ -76,6 +76,8 @@ export function runProcess(file: string, args: string[], options: RunOptions): P
     const stop = (code: ProcessErrorCode) => {
       failure ??= code;
       child.kill("SIGKILL");
+      // On Linux, output that is left paused would keep "close" from ever coming.
+      child.stdout.resume();
     };
     if (input === undefined || typeof input === "string") child.stdin.end(input ?? "");
     else {
@@ -94,6 +96,7 @@ export function runProcess(file: string, args: string[], options: RunOptions): P
     let taken = Promise.resolve();
     child.stdout.on("data", (chunk: Buffer) => {
       if (onOutput) {
+        if (failure) return;
         child.stdout.pause();
         // In a row, because Node.js resumes the output by itself when the program ends.
         taken = taken.then(async () => {

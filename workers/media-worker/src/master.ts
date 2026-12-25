@@ -36,13 +36,15 @@ const COLORS: Record<VideoColor, string[]> = {
     "zscale=transfer=bt709:matrix=bt709:range=limited",
   ],
 };
-const pictureOf = (color: VideoColor) => [
+const pictureOf = (color: VideoColor, frames: number) => [
   ...COLORS[color],
   "setsar=1",
   // Starting at zero repeats the first frame if the picture begins late.
   "fps=fps=30:start_time=0",
-  // Repeats the last frame if the sound is longer. -frames:v sets the end.
+  // Repeats the last frame if the sound is longer. The end must be set here too:
+  // with -frames:v alone, FFmpeg 6.1 repeats it for ever.
   "tpad=stop=-1:stop_mode=clone",
+  `trim=end_frame=${frames}`,
   "format=yuv420p",
   "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709",
 ].join(",");
@@ -104,7 +106,7 @@ export async function createMaster(
     "asplit=2",
   ].join(",");
   const graph = [
-    `[0:${video.index}]${pictureOf(video.color)}[picture]`,
+    `[0:${video.index}]${pictureOf(video.color, frames)}[picture]`,
     `[0:${audio.index}]${sound}[sound][copy]`,
     `[copy]aresample=${SPEECH_RATE},aformat=sample_fmts=s16:channel_layouts=mono[speech]`,
   ].join(";");
