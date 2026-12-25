@@ -1,5 +1,6 @@
-import { buildSchedule, type EdlV1, FORMATS, formatOf, type Scene, sceneStatus, type VideoFormat } from "@reelchemy/edl";
+import { buildSchedule, type EdlV1, FORMATS, formatOf, type Scene, sceneStatus, STYLE_LAYOUTS, type StyleBox, type VideoFormat } from "@reelchemy/edl";
 import { Easing } from "remotion";
+import { ORIGINAL, type Theme } from "../theme.ts";
 
 /*
  * Where everything is at a frame (SPEC.md §7.7). All of it is worked out from
@@ -35,6 +36,8 @@ export interface LayoutPlan {
   /** The window of the speaker, with the radius of its corners. */
   speaker: Box & { radius: number };
   graphic: Box;
+  /** The card behind the graphic, if the style has one. */
+  panel: (Box & { radius: number }) | null;
   /** Null where the caption lies on footage. Then the user chooses. */
   caption: { center: number; height: number } | null;
 }
@@ -42,6 +45,7 @@ export interface LayoutPlan {
 /** Everything about a place that depends on the format. */
 export interface Stage {
   format: VideoFormat;
+  theme: Theme;
   width: number;
   height: number;
   layouts: Record<Layout, LayoutPlan>;
@@ -56,8 +60,11 @@ export interface Stage {
 const upright = sharesOf(FORMATS.vertical);
 const wide = sharesOf(FORMATS.horizontal);
 
+/** The usual places. A style may move them. */
+type Places = Omit<Stage, "theme" | "layouts"> & { layouts: Record<Layout, Omit<LayoutPlan, "panel">> };
+
 /** Measured on the reference videos, then moved clear of the captions. */
-const VERTICAL: Stage = {
+const VERTICAL: Places = {
   format: "vertical",
   ...FORMATS.vertical,
   layouts: {
@@ -89,7 +96,7 @@ const VERTICAL: Stage = {
 };
 
 /** The same layouts for a wide picture. The graphic is beside the speaker, not above. */
-const HORIZONTAL: Stage = {
+const HORIZONTAL: Places = {
   format: "horizontal",
   ...FORMATS.horizontal,
   layouts: {
@@ -118,8 +125,60 @@ const HORIZONTAL: Stage = {
   cardArea: (captionY) => (captionY <= 70 ? wide(5, 79, 60, 95) : wide(5, 8, 60, 24)),
 };
 
-export const STAGES: Record<VideoFormat, Stage> = { vertical: VERTICAL, horizontal: HORIZONTAL };
-export const stageOf = (meta: Pick<EdlV1["meta"], "width" | "height">): Stage => STAGES[formatOf(meta)];
+const PLACES: Record<VideoFormat, Places> = { vertical: VERTICAL, horizontal: HORIZONTAL };
+
+function buildStage(format: VideoFormat, theme: Theme): Stage {
+  const usual = PLACES[format];
+  const share = sharesOf(FORMATS[format]);
+  const at = (box: StyleBox) => share(...box);
+  const changes = theme.layouts[format];
+  const { panel } = theme.graphics;
+  const planOf = (layout: Layout): LayoutPlan => {
+    const [plan, change] = [usual.layouts[layout], changes[layout]];
+    const speaker = change?.speaker ? { ...at(change.speaker), radius: 44 } : plan.speaker;
+    // A window from edge to edge has no corners.
+    const isWindow = speaker.x > 0 && speaker.x + speaker.width < usual.width;
+    const edge = change?.graphic ? at(change.graphic) : plan.graphic;
+    const hasPanel = panel !== null && layout !== "speaker" && layout !== "cover";
+    const inset = hasPanel ? panel.padding : 0;
+    return {
+      speaker: { ...speaker, radius: isWindow ? (theme.window.radius ?? speaker.radius) : plan.speaker.radius },
+      graphic: { x: edge.x + inset, y: edge.y + inset, width: edge.width - 2 * inset, height: edge.height - 2 * inset },
+      panel: hasPanel ? { ...edge, radius: panel.radius } : null,
+      caption: change?.caption ?? plan.caption,
+    };
+  };
+  const layouts = Object.fromEntries(STYLE_LAYOUTS.map((layout) => [layout, planOf(layout)])) as Record<Layout, LayoutPlan>;
+  const card = changes.speaker?.card;
+  return {
+    ...usual,
+    theme,
+    layouts,
+    bandArea: layouts.band.panel ?? usual.bandArea,
+    cardArea: card ? () => at(card) : usual.cardArea,
+  };
+}
+
+export const STAGES: Record<VideoFormat, Stage> = {
+  vertical: buildStage("vertical", ORIGINAL),
+  horizontal: buildStage("horizontal", ORIGINAL),
+};
+const built = new WeakMap<Theme, Partial<Record<VideoFormat, Stage>>>();
+
+/** Where everything goes in a format and a style. */
+export function stageOf(meta: Pick<EdlV1["meta"], "width" | "height">, theme: Theme = ORIGINAL): Stage {
+  const format = formatOf(meta);
+  if (theme === ORIGINAL) return STAGES[format];
+  const stages = built.get(theme) ?? {};
+  built.set(theme, stages);
+  return (stages[format] ??= buildStage(format, theme));
+}
+
+/** Whether the speaker fills the picture between scenes, or stays in a window on the paper. */
+export const speakerFills = ({ layouts: { speaker }, width, height }: Stage) =>
+  speaker.speaker.x <= 0 && speaker.speaker.y <= 0 && speaker.speaker.width >= width && speaker.speaker.height >= height;
+/** What lies behind a text of the speaker layout. */
+export const speakerSurface = ({ layouts }: Stage) => (layouts.speaker.caption ? ("paper" as const) : ("footage" as const));
 
 /** A stretch of the video with one layout. Together they cover all of it. */
 export interface Shot {
@@ -135,7 +194,7 @@ export interface Shot {
 /** The shots of one video, with the stage they play on. */
 export type Shots = readonly Shot[] & { stage: Stage };
 
-export type StageEdl = Pick<EdlV1, "meta" | "keepSegments" | "words" | "facts" | "scenes">;
+export type StageEdl = Pick<EdlV1, "meta" | "keepSegments" | "words" | "facts" | "scenes" | "style">;
 
 /** Every shot in order. A scene that no longer holds leaves the speaker. */
 export function getShots(edl: StageEdl): Shots {
@@ -155,7 +214,7 @@ export function getShots(edl: StageEdl): Shots {
     shots.push({ startFrame, endFrame, layout: scene.layout, scene, framingFrame, revealFrames });
   }
   fill(durationInFrames);
-  return Object.assign(shots, { stage: stageOf(edl.meta) });
+  return Object.assign(shots, { stage: stageOf(edl.meta, edl.style) });
 }
 
 export const shotIndexAt = (shots: readonly Shot[], frame: number) =>
@@ -245,6 +304,29 @@ export function cameraAt(shots: Shots, frame: number): Camera {
       radius: mix(from.window.radius, goal.window.radius),
     },
     zoom: mix(from.zoom, goal.zoom),
+  };
+}
+
+/** The card behind the graphics. It grows from one layout into the next, like the window. */
+export function panelAt(shots: Shots, frame: number): (NonNullable<LayoutPlan["panel"]> & { opacity: number }) | null {
+  const { layouts } = shots.stage;
+  const { index, since, isMoving } = movingInto(shots, frame);
+  const shot = shots[index];
+  if (!shot || !shots.stage.theme.graphics.panel) return null;
+  const goal = layouts[shot.layout].panel;
+  if (!isMoving) return goal && { ...goal, opacity: 1 };
+  const moved = glide((frame - since + 1) / MOVE_FRAMES);
+  const from = panelAt(shots, since - 1);
+  if (!from) return goal && { ...goal, opacity: moved };
+  if (!goal) return { ...from, opacity: from.opacity * (1 - moved) };
+  const mix = (a: number, b: number) => a + (b - a) * moved;
+  return {
+    x: mix(from.x, goal.x),
+    y: mix(from.y, goal.y),
+    width: mix(from.width, goal.width),
+    height: mix(from.height, goal.height),
+    radius: goal.radius,
+    opacity: mix(from.opacity, 1),
   };
 }
 

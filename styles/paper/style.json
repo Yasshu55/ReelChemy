@@ -1,0 +1,37 @@
+{
+  "id": "paper",
+  "name": "Paper",
+  "description": "Warm grid paper with hand-drawn rings and arrows. The speaker fills the picture.",
+  "colors": {
+    "paper": "#FAF7F1",
+    "grid": "#F2EDE3",
+    "sheet": "#FFFFFF",
+    "line": "#E4DDD0",
+    "ink": "#1A1714",
+    "muted": "#6F6557",
+    "accent": "#D9480F",
+    "bar": "#1A1714",
+    "marker": "#FFE66B"
+  },
+  "background": { "pattern": "grid", "size": 54 },
+  "captions": {
+    "preset": "signature",
+    "textColor": "#FFFFFF",
+    "highlightColor": "#F5A742",
+    "uppercase": false,
+    "blockRadius": 0,
+    "vertical": { "positionY": 72, "fontSize": 84, "wordsPerLine": 4 },
+    "horizontal": { "positionY": 85, "fontSize": 60, "wordsPerLine": 5 }
+  },
+  "graphics": {
+    "panel": null,
+    "heading": "capitals",
+    "rows": "cards",
+    "share": "squares",
+    "figure": "accent",
+    "card": "bar",
+    "marks": "drawn"
+  },
+  "motion": { "tilt": 1, "rise": 1 },
+  "uses": { "handwriting": true, "scenesPerMinute": null }
+}

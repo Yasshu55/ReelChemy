@@ -1,3 +1,4 @@
+import type { Theme } from "../theme.ts";
 import type { Box } from "./stage.ts";
 
 /** What every element of a scene gets. */
@@ -12,4 +13,5 @@ export interface ElementProps {
   isReturning: boolean;
   /** The color of the style, readable on paper. */
   accent: string;
+  theme: Theme;
 }

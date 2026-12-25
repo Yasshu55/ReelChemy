@@ -14,6 +14,7 @@ import { fakeEnv } from "../apps/web/tests/fixtures.ts";
 import { ingestTools } from "../apps/web/tests/ingest.ts";
 import { createTestDb } from "../apps/web/tests/pglite.ts";
 import { failed, renderTools } from "../apps/web/tests/render.ts";
+import { findStyle } from "../apps/web/src/styles/index.ts";
 import { LOOK_SYSTEM, PICK_SYSTEM } from "../packages/editorial/src/index.ts";
 import { assetIdsOf, compileInitialEdl } from "../packages/edl/src/index.ts";
 import { STOCK_HOSTS as WORKER_HOSTS } from "../workers/media-worker/src/clip.ts";
@@ -91,9 +92,10 @@ const viewOf = async (project: Project) => (await tools.show(project)).body;
 
 const shots = [{ startMs: 0, endMs: DURATION_MS, faces: [{ x: 30, y: 25, width: 30, height: 20 }] }];
 /** An uploaded project with a request, then its finished ingest. */
-async function processed(choice: object = { mode: "full" }, { withPicture = false, picture = { width: 1_080, height: 1_920 } } = {}) {
+async function processed(choice: object = { mode: "full" }, { withPicture = false, picture = { width: 1_080, height: 1_920 }, storedStyle = "" } = {}) {
   const project = await newProject();
   expect(await request(project, choice)).toBe(200);
+  if (storedStyle) await db.update(editRuns).set({ style: storedStyle }).where(eq(editRuns.projectId, project.id));
   const job = await ingest.startJob(project);
   const analysis = { sourceDurationMs: DURATION_MS, silences };
   expect(
@@ -162,7 +164,7 @@ describe("the request", () => {
     const edls = await Promise.all((["gentle", "tight"] as const).map(async (pace) => {
       const project = await processed({ mode: "captions", pace });
       const [version] = await versionsOf(project.id);
-      expect(version!.edlJson).toEqual(compileInitialEdl(words, { sourceDurationMs: DURATION_MS, silences }, pace, { picture: { width: 1_080, height: 1_920 }, shots }));
+      expect(version!.edlJson).toEqual(compileInitialEdl(words, { sourceDurationMs: DURATION_MS, silences }, pace, { picture: { width: 1_080, height: 1_920 }, shots, style: findStyle("paper") }));
       return version!.edlJson.keepSegments;
     }));
     expect(edls[0]).not.toEqual(edls[1]);
@@ -176,6 +178,23 @@ describe("the request", () => {
       expect(version!.edlJson.meta).toMatchObject({ width: size[0], height: size[1], picture });
     }
     expect(await request(await newProject(), { mode: "captions", format: "square" })).toBe(400);
+  });
+
+  it("copies the chosen style into the video, and its rules go to the AI alone", async () => {
+    const project = await processed({ mode: "full", style: "studio-cards" });
+    const [version] = await versionsOf(project.id);
+    expect(version!.edlJson.style).toEqual(findStyle("studio-cards"));
+    await driveRun(context, project.id);
+    const question = asked.at(-1)!.messages[0]!.content;
+    expect(question).toContain("# Studio Cards");
+    expect(question).toContain("Use only these layouts: speaker, split, corner, graphic, band.");
+    expect(question).not.toContain("# Paper");
+    expect(await request(await newProject(), { mode: "captions", style: "gone" })).toBe(400);
+  });
+
+  it("starts with Paper if the folder of the style is gone by the time the video is read", async () => {
+    const [version] = await versionsOf((await processed({ mode: "captions" }, { storedStyle: "gone" })).id);
+    expect(version!.edlJson.style?.id).toBe("paper");
   });
 });
 

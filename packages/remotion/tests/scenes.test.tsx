@@ -16,9 +16,10 @@ import { textWidth } from "../src/measure.ts";
 import { countTo, writeFigure } from "../src/scenes/figures.ts";
 import { Graphics } from "../src/scenes/SceneLayer.tsx";
 import { arrive, type Box, cameraAt, getShots, placePicture, STAGES, surfaceAt } from "../src/scenes/stage.ts";
-import { ACCENT, contrast, INK, PAPER, textColors } from "../src/theme.ts";
+import { contrast, ORIGINAL, textColors } from "../src/theme.ts";
 import { planLines } from "../src/typeset.ts";
 
+const { accent: ACCENT, ink: INK, paper: PAPER } = ORIGINAL.colors;
 const { width: WIDTH, height: HEIGHT, layouts: LAYOUTS } = STAGES.vertical;
 
 // The pauses between the phrases, as the detector hears them.

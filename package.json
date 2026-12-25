@@ -11,6 +11,8 @@
     "dev": "node scripts/dev.ts",
     "build": "pnpm --filter @reelchemy/web build",
     "doctor": "node scripts/doctor.ts",
+    "styles:check": "node scripts/styles.ts",
+    "styles:preview": "node workers/media-worker/scripts/style-preview.ts",
     "sync-assets": "node scripts/sync-assets.ts",
     "test": "vitest run",
     "test:e2e": "playwright test",

@@ -3,12 +3,14 @@
 import { useRouter } from "next/navigation";
 import { type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { IMAGE_TYPES, isImageType, MAX_DESCRIPTION_LENGTH, MAX_IMAGES } from "@/lib/asset-rules";
+import { StylePicker } from "@/components/StylePicker";
 import { describeFailure } from "@/lib/ingest-client";
 import { MAX_PROMPT_LENGTH } from "@/lib/limits";
 import { sessionClient } from "@/lib/session-client";
 import { checkPicture, createStart, type StartChoice, type StartPicture } from "@/lib/start-client";
 import { putWithProgress, readVideoDuration, type UploadError } from "@/lib/upload-client";
 import { ACCEPTED_FILES } from "@/lib/upload-rules";
+import { DEFAULT_STYLE } from "@/styles";
 
 const MESSAGES: Record<UploadError, string> = {
   cancelled: "Upload cancelled.",
@@ -27,7 +29,7 @@ type State =
   | { step: "failed"; error: UploadError }
   | { step: "done"; name: string; problem: string | null; lostPictures: string[] };
 
-const FIRST_CHOICE: Omit<StartChoice, "wish"> = { mode: "full", model: "sonnet", pace: "gentle", format: "auto", footage: true };
+const FIRST_CHOICE: Omit<StartChoice, "wish"> = { mode: "full", model: "sonnet", pace: "gentle", format: "auto", style: DEFAULT_STYLE, footage: true };
 const quiet = "rounded-lg border border-edge px-3 py-1.5 text-sm hover:bg-raised disabled:opacity-50";
 
 /** One box for everything: the video, pictures, a wish and a few choices. */
@@ -234,6 +236,12 @@ export function StartBox() {
             {video ? "Pictures can prove what you say, for example screenshots." : "Or drop files here. MP4, MOV or WebM, up to 5 minutes and 500 MB."}
           </span>
         </div>
+
+        <fieldset className="flex min-w-0 flex-col gap-2 border-t border-line pt-4">
+          <legend className="sr-only">Style</legend>
+          <span aria-hidden className="text-sm text-muted">Style</span>
+          <StylePicker name="new-style" value={choice.style} onChoose={(style) => set({ style })} />
+        </fieldset>
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-4 text-sm">
           <Choice label="Edit" value={choice.mode} onChange={(mode) => set({ mode })} options={{ full: "Full edit", captions: "Captions only" }} />

@@ -8,6 +8,7 @@ import { findProject } from "../db/projects";
 import { approveProposal, dismissProposal, findProposal, finishPlan } from "../db/proposals";
 import { claimRun, type EditRun, findRun, isIdle, moveRun, restartRun, saveRun } from "../db/runs";
 import { RUN_FORMATS, RUN_MODELS, RUN_MODES, RUN_PACES } from "../db/schema";
+import { DEFAULT_STYLE, findStyle } from "../styles";
 import { requireAuth } from "./auth";
 import { startFootage, waitForAssets } from "./footage";
 import { HttpError, readJson } from "./http";
@@ -38,6 +39,7 @@ const ChoiceSchema = z.strictObject({
   model: z.enum(RUN_MODELS).default("sonnet"),
   pace: z.enum(RUN_PACES).default("gentle"),
   format: z.enum(RUN_FORMATS).default("auto"),
+  style: z.string().refine((id) => findStyle(id) !== undefined, { error: "unknown style" }).default(DEFAULT_STYLE),
   footage: z.boolean().default(true),
   wish: z.string().trim().max(MAX_PROMPT_LENGTH).optional(),
 });
@@ -74,7 +76,7 @@ export async function retryRun(request: Request, id: string, context: RunContext
 }
 
 /** What the browser sees of a run. */
-export type RunView = Pick<EditRun, "mode" | "model" | "pace" | "format" | "footage" | "step" | "note" | "errorCode" | "renderJobId"> & {
+export type RunView = Pick<EditRun, "mode" | "model" | "pace" | "format" | "style" | "footage" | "step" | "note" | "errorCode" | "renderJobId"> & {
   /** Cuts that the plan was not sure about. They were not made. */
   leftOut: Pick<Group, "id" | "reason" | "operations">[];
 };
@@ -82,12 +84,12 @@ export type RunView = Pick<EditRun, "mode" | "model" | "pace" | "format" | "foot
 export async function readRun({ db }: AuthContext, userId: string, projectId: string): Promise<{ view: RunView; canGoOn: boolean } | null> {
   const run = await findRun(db, userId, projectId);
   if (!run) return null;
-  const { mode, model, pace, format, footage, step, note, errorCode, renderJobId, proposalId } = run;
+  const { mode, model, pace, format, style, footage, step, note, errorCode, renderJobId, proposalId } = run;
   const proposal = proposalId ? await findProposal(db, userId, projectId, { id: proposalId }) : null;
   const leftOut = (proposal?.status === "approved" ? (proposal.planJson?.groups ?? []) : [])
     .filter(({ kind, uncertain, needs }) => kind === "cut" && uncertain && needs.length === 0)
     .map(({ id, reason, operations }) => ({ id, reason, operations }));
-  return { view: { mode, model, pace, format, footage, step, note, errorCode, renderJobId, leftOut }, canGoOn: isIdle(run) };
+  return { view: { mode, model, pace, format, style, footage, step, note, errorCode, renderJobId, leftOut }, canGoOn: isIdle(run) };
 }
 
 /** Another process has taken over, so this one stops without a trace. */

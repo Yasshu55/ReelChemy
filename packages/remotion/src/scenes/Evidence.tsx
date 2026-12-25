@@ -1,6 +1,5 @@
 import type { SceneElement } from "@reelchemy/edl";
 import { Img } from "remotion";
-import { HIGHLIGHT, SHEET } from "../theme.ts";
 import { Stroke } from "./Drawn.tsx";
 import type { ElementProps } from "./element.ts";
 import type { AssetFile, AssetFiles } from "./Picture.tsx";
@@ -75,12 +74,13 @@ export function placeOf(index: number, newest: number, box: Box, isWide: boolean
  * ones step aside. A part is marked on the word that names it, and the picture
  * comes closer if that part would be too small to read.
  */
-export function Evidence({ element, files, partFrames, box, frame, endFrame, isReturning, accent }: ElementProps & {
+export function Evidence({ element, files, partFrames, box, frame, endFrame, isReturning, accent, theme }: ElementProps & {
   element: Element;
   files: AssetFiles | undefined;
   /** The pictures in order, then the mark of each. */
   partFrames: readonly number[];
 }) {
+  const isDrawn = theme.graphics.marks === "drawn";
   const count = element.pictures.length;
   const area = { x: box.x + 10, y: box.y + 10, width: box.width - 20, height: box.height - 20 };
   const loaded = element.pictures.map(({ assetId }) => files?.[assetId]);
@@ -137,9 +137,9 @@ export function Evidence({ element, files, partFrames, box, frame, endFrame, isR
               width: card.width,
               height: card.height,
               opacity,
-              transform: isNewest ? `translateY(${(1 - opacity) * 60}px)` : "none",
+              transform: isNewest ? `translateY(${(1 - opacity) * 60 * theme.motion.rise}px)` : "none",
               borderRadius: 22,
-              backgroundColor: SHEET,
+              backgroundColor: theme.colors.sheet,
               boxShadow: isNewest ? "0 20px 54px rgba(40, 32, 18, 0.3)" : "0 8px 22px rgba(40, 32, 18, 0.18)",
             }}
           >
@@ -149,19 +149,19 @@ export function Evidence({ element, files, partFrames, box, frame, endFrame, isR
                 style={{ position: "absolute", left: 0, top: 0, width: file.width, height: file.height, maxWidth: "none", transformOrigin: "0 0", transform: `translate(${x}px, ${y}px) scale(${scale})` }}
               />
               {region && mark.as === "highlight" && (
-                <div style={{ position: "absolute", left: region.x - 8, top: region.y - 4, width: (region.width + 16) * drawn, height: region.height + 8, backgroundColor: HIGHLIGHT, mixBlendMode: "multiply" }} />
+                <div style={{ position: "absolute", left: region.x - 8, top: region.y - 4, width: (region.width + 16) * drawn, height: region.height + 8, backgroundColor: theme.colors.marker, mixBlendMode: "multiply" }} />
               )}
               <div style={{ position: "absolute", inset: 0, backgroundColor: "#FFFFFF", opacity: 0.42 * dim }} />
             </div>
             {region && mark.as === "circle" && (
               <svg aria-hidden width={card.width} height={card.height} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
-                <Stroke path={ring(region)} drawn={drawn} color={accent} width={isNewest ? 11 : 11 - 5 * dim} />
+                <Stroke path={isDrawn ? ring(region) : frameOf(region)} drawn={drawn} color={accent} width={isNewest ? 11 : 11 - 5 * dim} />
               </svg>
             )}
           </div>
         );
       })}
-      {from && to && (
+      {isDrawn && from && to && (
         <svg aria-hidden style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }} width={1} height={1}>
           <Arrow from={from} to={to} isWide={isWideAt(newest)} drawn={isReturning ? 1 : arrive(frame, partFrames[newest]! + 6, 10, endFrame)} color={accent} />
         </svg>
@@ -180,6 +180,12 @@ function ring({ x, y, width, height }: Box): string {
     `C ${cx - rx * 0.9} ${cy + ry * 1.1}, ${cx + rx * 0.5} ${cy + ry * 1.22}, ${cx + rx * 0.98} ${cy + ry * 0.36}`,
     `C ${cx + rx * 1.24} ${cy - ry * 0.4}, ${cx + rx * 0.5} ${cy - ry * 1.16}, ${cx - rx * 0.2} ${cy - ry * 1.02}`,
   ].join(" ");
+}
+
+/** A plain frame round a part. */
+function frameOf({ x, y, width, height }: Box): string {
+  const [left, top, right, bottom, r] = [x - 14, y - 12, x + width + 14, y + height + 12, 16];
+  return `M${left + r} ${top} H ${right - r} Q ${right} ${top}, ${right} ${top + r} V ${bottom - r} Q ${right} ${bottom}, ${right - r} ${bottom} H ${left + r} Q ${left} ${bottom}, ${left} ${bottom - r} V ${top + r} Q ${left} ${top}, ${left + r} ${top}`;
 }
 
 /** From the earlier picture to the newest, across the edge between them. */

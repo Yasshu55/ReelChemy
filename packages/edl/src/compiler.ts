@@ -1,5 +1,6 @@
 import { chooseEmphasis } from "./emphasis.ts";
-import { FORMATS, INITIAL_PLACE, type VideoFormat } from "./format.ts";
+import { FORMATS, type VideoFormat } from "./format.ts";
+import { initialCaptions, ORIGINAL_STYLE, type Style } from "./style.ts";
 import {
   type Analysis,
   AnalysisSchema,
@@ -162,14 +163,6 @@ function toCaptionText(text: string): string {
     .trim();
 }
 
-/** The look of a new project. The schema's defaults belong to older ones. */
-const INITIAL_STYLE: Omit<CaptionStyle, keyof (typeof INITIAL_PLACE)["vertical"]> = {
-  preset: "signature",
-  textColor: "#FFFFFF",
-  highlightColor: "#F5A742",
-  uppercase: false,
-};
-
 /**
  * Builds the first EDL from repaired words and detector output. Measured
  * fillers start deleted. Fillers with estimated times never do, because the
@@ -181,7 +174,7 @@ export function compileInitialEdl(
   transcript: readonly TranscriptWord[],
   evidence: Analysis,
   pace: Pace = "tight",
-  { format = "vertical", picture, shots }: { format?: VideoFormat; picture?: EdlV1["meta"]["picture"]; shots?: readonly SeenShot[] | undefined } = {},
+  { format = "vertical", picture, shots, style }: { format?: VideoFormat; style?: Style | undefined; picture?: EdlV1["meta"]["picture"]; shots?: readonly SeenShot[] | undefined } = {},
 ): EdlV1 {
   const analysis = AnalysisSchema.parse(evidence);
   const settings = {
@@ -218,7 +211,8 @@ export function compileInitialEdl(
       ...word,
       emphasis: emphasis.get(word.id) ?? "none",
     })),
-    captionStyle: { ...INITIAL_STYLE, ...INITIAL_PLACE[format] },
+    captionStyle: initialCaptions(style ?? ORIGINAL_STYLE, format),
+    ...(style ? { style } : {}),
     ...(picture && shots?.length ? { views: shots.map((shot) => ({ id: `view_${shot.startMs}`, ...shot, show: "all" })) } : {}),
   });
 }

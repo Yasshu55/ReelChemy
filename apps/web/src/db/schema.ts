@@ -281,6 +281,8 @@ export const editRuns = pgTable(
     model: text({ enum: RUN_MODELS }).notNull(),
     pace: text({ enum: RUN_PACES }).notNull(),
     format: text({ enum: RUN_FORMATS }).notNull().default("auto"),
+    /** The folder in styles/. It can be gone later, so nothing here checks it. */
+    style: text().notNull().default("paper"),
     /** Whether clips from public libraries may be shown. */
     footage: boolean().notNull(),
     wish: text(),

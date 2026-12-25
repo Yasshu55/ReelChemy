@@ -6,4 +6,5 @@ export * from "./normalize.ts";
 export * from "./patcher.ts";
 export * from "./scenes.ts";
 export * from "./schema.ts";
+export * from "./style.ts";
 export * from "./timeline.ts";

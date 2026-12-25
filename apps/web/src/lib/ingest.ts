@@ -15,6 +15,7 @@ import {
   startAttempt,
 } from "../db/projects";
 import { findRunCut } from "../db/runs";
+import { DEFAULT_STYLE, findStyle } from "../styles";
 import { requireAuth } from "./auth";
 import type { WebEnv } from "./env";
 import { HttpError, readJson } from "./http";
@@ -281,10 +282,10 @@ export async function receiveIngestEvent(
     throw new HttpError(400, "invalid_event");
   }
   // Without a run there was no choice, for example after an upload by script.
-  const { pace, format } = (await findRunCut(db, project.id)) ?? { pace: "gentle", format: "auto" };
+  const { pace, format, style } = (await findRunCut(db, project.id)) ?? { pace: "gentle", format: "auto", style: DEFAULT_STYLE };
   let edl;
   try {
-    edl = compileInitialEdl(transcript.words, analysis, pace, { format: format === "auto" ? formatOf(picture) : format, picture, shots });
+    edl = compileInitialEdl(transcript.words, analysis, pace, { format: format === "auto" ? formatOf(picture) : format, picture, shots, style: findStyle(style) ?? findStyle(DEFAULT_STYLE) });
   } catch {
     throw new HttpError(400, "invalid_event");
   }

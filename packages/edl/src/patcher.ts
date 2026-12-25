@@ -1,6 +1,7 @@
 import { deriveKeepSegments } from "./compiler.ts";
 import { extractFacts } from "./facts.ts";
-import { FORMATS, formatOf, moveCaptions } from "./format.ts";
+import { FORMATS, formatOf } from "./format.ts";
+import { initialCaptions, moveCaptions, ORIGINAL_STYLE, type Style } from "./style.ts";
 import { sceneStatus } from "./scenes.ts";
 import {
   type Analysis,
@@ -39,6 +40,7 @@ export type PatchErrorCode =
   | "unknown_gap"
   /** No such shot, or nobody there to show. */
   | "unknown_view"
+  | "unknown_style"
   /** The speaker does not give this figure, or no longer. */
   | "unknown_fact"
   /** The project has no such image that is ready. */
@@ -72,6 +74,8 @@ export interface PatchContext {
   requestedBy?: "user" | "director";
   /** The images of the project that are ready. Without a list there are none. */
   assetIds?: readonly string[];
+  /** The styles that can be chosen. Without a list there are none. */
+  styles?: readonly Style[];
   /**
    * In a partly accepted proposal, the position of each operation in the whole
    * of it. Added items then get the same IDs whatever was skipped.
@@ -103,7 +107,7 @@ class PatchRejection extends Error {
 }
 
 function unknownId(
-  kind: "word" | "segment" | "overlay" | "sfx" | "scene" | "gap" | "fact" | "asset" | "view",
+  kind: "word" | "segment" | "overlay" | "sfx" | "scene" | "gap" | "fact" | "asset" | "view" | "style",
   id: string,
   operationIndex: number | null = null,
 ): PatchRejection {
@@ -175,6 +179,7 @@ function putScene(edl: EdlV1, scene: Scene): EdlV1 {
 interface OperationContext {
   analysis: Analysis;
   requestedBy: PatchContext["requestedBy"];
+  styles: readonly Style[];
   newId: (kind: "overlay" | "sfx" | "scene") => string;
   /** The scene that an earlier operation added, or null if it was skipped. */
   addedScene: (reference: string) => string | null;
@@ -184,7 +189,7 @@ interface OperationContext {
 function applyOperation(
   edl: EdlV1,
   operation: EdlOperation,
-  { analysis, requestedBy, newId, addedScene }: OperationContext,
+  { analysis, requestedBy, styles, newId, addedScene }: OperationContext,
 ): EdlV1 {
   switch (operation.op) {
     case "update_caption_style":
@@ -296,11 +301,25 @@ function applyOperation(
         throw new PatchRejection("not_allowed", null, "only the user can choose the format");
       }
       const { format } = operation;
+      const style = edl.style ?? ORIGINAL_STYLE;
       return {
         ...edl,
         meta: { ...edl.meta, ...FORMATS[format] },
-        captionStyle: moveCaptions(edl.captionStyle, formatOf(edl.meta), format),
+        captionStyle: moveCaptions(edl.captionStyle, initialCaptions(style, formatOf(edl.meta)), initialCaptions(style, format)),
       };
+    }
+
+    case "set_style": {
+      if (requestedBy === "director") {
+        throw new PatchRejection("not_allowed", null, "only the user can choose the style");
+      }
+      const style = styles.find(({ id }) => id === operation.styleId);
+      if (!style) throw unknownId("style", operation.styleId);
+      const format = formatOf(edl.meta);
+      const { preset, textColor, highlightColor, uppercase, ...place } = initialCaptions(style, format);
+      // A style decides how captions look. A size or place that the user set stays.
+      const moved = moveCaptions(edl.captionStyle, initialCaptions(edl.style ?? ORIGINAL_STYLE, format), place);
+      return { ...edl, style, captionStyle: { ...moved, preset, textColor, highlightColor, uppercase } };
     }
 
     case "set_view": {
@@ -433,7 +452,7 @@ export function applyPatch(
   patch: unknown,
   analysis: Analysis,
   requestId: string,
-  { requestedBy, assetIds = [], operationIndexes }: PatchContext = {},
+  { requestedBy, assetIds = [], styles = [], operationIndexes }: PatchContext = {},
 ): ApplyPatchResult {
   if (requestId.trim() === "") {
     return reject("invalid_request", "request id is blank");
@@ -481,6 +500,7 @@ export function applyPatch(
       next = applyOperation(next, operation, {
         analysis,
         requestedBy,
+        styles,
         newId: (kind) => newId(kind, index),
         addedScene,
       });

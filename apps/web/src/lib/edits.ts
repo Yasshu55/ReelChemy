@@ -19,6 +19,7 @@ import type { Tracer } from "./llm/tracing";
 import { requireOrigin } from "./origin";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
+import { STYLES } from "../styles";
 import { recordModelRun } from "./telemetry";
 
 /**
@@ -78,6 +79,7 @@ export async function saveManualEdit(
   const assets = await listAssets(db, userId, projectId);
   const result = applyPatch(base.edl, patch, base.analysis, requestId, {
     requestedBy: "user",
+    styles: STYLES,
     assetIds: assets.filter(({ status }) => status === "ready").map((asset) => asset.id),
   });
   if (!result.ok) {

@@ -63,6 +63,7 @@ A production-grade, browser-based AI video editor for talking-head videos, verti
 ├── PLAN.md                        # Generated atomic task checklist (tracked per layer)
 ├── package.json                   # pnpm workspaces
 ├── pnpm-workspace.yaml
+├── styles/                        # One folder for each look of a video, see "Styles" in §4
 ├── packages/
 │   ├── edl/                       # ZERO runtime dependencies except zod
 │   │   ├── src/
@@ -212,6 +213,7 @@ export const EdlV1Schema = z.strictObject({
   facts: z.array(FactSchema).max(100).optional(),
   scenes: z.array(SceneSchema).max(80).optional(),
   views: z.array(ViewSchema).max(600).optional(),   // ordered, no overlap. See "People"
+  style: StyleSchema.optional(),                    // a copy of the chosen folder. See "Styles"
 });
 ```
 
@@ -315,6 +317,7 @@ The following table defines the allowed fields after the literal `op` discrimina
 | set_gap_protected | gapId, protected boolean |
 | set_speaker_focus | focus with x and y, or null. Manual edits only |
 | set_format | format, `vertical` or `horizontal`. Manual edits only. Captions that are still where a new project puts them move to their place in the other format |
+| set_style | styleId, a folder in `styles/`. Manual edits only. The server adds the settings, never the request. Replaces the caption preset, colors and capitals. A size or place that the user set stays |
 | set_view | viewIds, show. Manual edits only. `show` must name a face that every one of these shots has |
 | add_scene | scene matching Scene without id |
 | update_scene | id, patch with a nonempty subset of Scene fields except id |
@@ -323,6 +326,25 @@ The following table defines the allowed fields after the literal `op` discrimina
 Chat edits (§6.4) keep the operations up to `set_silence_threshold`, plus `set_word_lettering`. Only proposals and manual edits may use the others. An ID `gap_{startMs}_{endMs}` names a silence of the analysis, and the reducer copies its bounds. In `add_scene`, `returnsTo` may also be `op:{index}` for an earlier `add_scene` of the same patch. The reducer stores the resulting ID, or null if that scene was not accepted.
 
 Apply field constraints without defaults on partial updates. A color change must preserve preset and size. Add operations derive IDs deterministically from the request ID and operation index. Only the reducer may copy an active segment's ID and source bounds into manualCuts. Resolve restoration against stored cuts even after resegmentation. Derive keepSegments from analysis and edits, with stable IDs based on source bounds. No client or model may supply absolute times.
+
+### Styles
+A style is a folder, and nothing in the code knows its name:
+
+```text
+styles/studio-cards/
+  style.json     colors, captions, graphics, motion, layouts, what the AI may use (`StyleSchema` in packages/edl/src/style.ts)
+  STYLE.md       the editing rules for the AI, with a part "## Never"
+  beats.json     what the references do, moment by moment, in our own words
+  preview.jpg    drawn by `pnpm styles:preview <id>`
+```
+
+- `pnpm styles:check` checks every folder and writes `apps/web/src/styles/{list,guides}.ts`, which are in the repository. `pnpm dev` and `pnpm build` run it too. A bad folder stops a build. In development the app then keeps its last list.
+- It refuses text that cannot be read (ink 7 : 1, muted 4.5 : 1, accent and bars 3 : 1), and layouts in which the graphic, the caption and the speaker overlap or leave the picture, in either format.
+- Every field of `style.json` except `id` and `name` has a default. All defaults together are the look of documents from before there were styles, so a document without `style` is drawn as it always was. Never change a default. Give a new field a default that changes nothing.
+- A document keeps a whole copy of its style. A changed or removed folder therefore changes no video that exists, and the worker needs no folder. To use the new settings, the user chooses the style again.
+- `styles/paper` must exist. New projects start with it if nothing else is chosen.
+- The AI gets the rules and beats of the chosen style only, at most 6,000 letters, after the video and before the wish. `uses` limits the layouts, the elements and handwriting, and answers that break it are refused.
+- Reference videos are never in a folder, in the repository or in the app.
 
 ### Integrity checks in `applyPatch(edl, patch, analysis, requestId, context)`
 
@@ -407,7 +429,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 
 12. **`edit_runs`** (The automatic edit of §6.9, at most one per project)
    - `id` (uuid PK — also the request ID of its proposal, version and export), `projectId` (uuid unique), `userId` (uuid)
-   - `mode` (`full | captions`), `model` (`sonnet | opus`), `pace` (`gentle | tight`), `format` (`auto | vertical | horizontal`), `footage` (boolean), `wish` (text nullable)
+   - `mode` (`full | captions`), `model` (`sonnet | opus`), `pace` (`gentle | tight`), `format` (`auto | vertical | horizontal`), `style` (the ID of a folder, not checked by the database), `footage` (boolean), `wish` (text nullable)
    - `step` (`waiting | pictures | planning | clips | saving | export | rendering | failed`), `leaseUntil` (timestamptz nullable), `attempts` (int)
    - `note` (text nullable — why the video has captions only), `errorCode` (text nullable), `proposalId` and `renderJobId` (uuid nullable), `createdAt`, `updatedAt`
 
@@ -526,7 +548,7 @@ Only the automatic edit searches. A scene of the plan names a clip by a search p
 
 From the upload to the finished MP4 without a click. There is no approval, because the edit can be undone and changed afterwards.
 
-- `POST /api/projects/[id]/run` — {mode, model?, pace?, format?, footage?, wish?}. `format` is `auto` by default: horizontal if the upload is wider than high, otherwise vertical. Stores what the user wants, before the ingest starts. Can be sent again until the video was read, then `already_started`.
+- `POST /api/projects/[id]/run` — {mode, model?, pace?, format?, style?, footage?, wish?}. An unknown `style` is refused. If its folder is gone when the video has been read, the video gets `paper`. `format` is `auto` by default: horizontal if the upload is wider than high, otherwise vertical. Stores what the user wants, before the ingest starts. Can be sent again until the video was read, then `already_started`.
 - `POST /api/projects/[id]/run/retry` — Goes on after a failure under a new ID. A plan that was applied is not made again, only the export.
 - `GET /api/projects/[id]` returns the run with its step, its note, its export and the doubtful cuts that were left out.
 
@@ -602,7 +624,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Formats.** Everything that depends on the shape of the picture is in one `Stage` in `stage.ts`. In a horizontal video the graphic is beside the speaker, not above. The scenes stay the same when the format changes.
 - **Movement.** Layout changes take 10 frames. They start 7 frames before the first word of the scene, so the caption finds its place clear, and a finished phrase leaves before the move. `push_in` grows the picture by 5 % over the scene. `punch_in` grows it by 8 % within 6 frames of its word. Every element holds still for at least 12 frames before it leaves. A `full` clip that comes within 15 frames of the start of its scene is there from the start of the move, so no empty page shows.
 - **Crop.** Center the speaker on `speakerFocus`, in percent of the picture as it is cropped to the format. In a video with views it applies to shots of one person. Without one, use 50 % across and 35 % down, where a face is in most selfie videos. Documents without views keep this crop.
-- **Style.** `packages/remotion/src/theme.ts` holds the one default style: off-white grid paper, ink, white cards and one accent. The accent is the highlight color of the user if it can be read on paper. On paper, a focus in a caption is white text on a block of the accent.
+- **Style.** Every element takes its colors and shapes from the style in the document (§4). Without one it is the original: off-white grid paper, ink, white cards and one accent. The accent is the highlight color of the user if it can be read on paper, and on the card of a style that has one. On paper, a focus in a caption is white text on a block of the accent. A style can move the places of a `Stage`, keep the speaker in a window all the time, and put every graphic on one card. That card changes its size together with the window, and what it held leaves as the move begins.
 - **Evidence.** The newest picture is large. Earlier ones step aside, small and pale, with an arrow to the next. A circle or highlight is drawn on its word. If the marked part would be too small to read on a phone, the picture moves closer to it.
 - **Images.** The Player and the export load the same normalized files, named by asset ID. The editor waits for them before it plays a scene, and shows which image is missing.
 - **Asset worker.** Read the file with the byte cap and ETag, check its real type, refuse more than 40 megapixels, more than 8192 pixels on a side, or more than one frame. Write one still picture with rotation applied, metadata removed and the longer side at most 2160 pixels. Upload with `If-None-Match: *`.

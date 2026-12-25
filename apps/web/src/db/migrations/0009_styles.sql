@@ -1,0 +1,1 @@
+ALTER TABLE "edit_runs" ADD COLUMN "style" text DEFAULT 'paper' NOT NULL;

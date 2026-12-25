@@ -22,13 +22,19 @@ export interface Placement {
 const speakerHeight = ({ positionY }: CaptionStyle, stage: Stage) =>
   Math.min(420, 2 * (Math.min(positionY, 100 - positionY) - MARGIN) * (stage.height / 100));
 
-export const speakerPlacement = (style: CaptionStyle, stage: Stage): Placement => ({
+/** Where the user put the captions, on the picture. */
+const chosenPlacement = (style: CaptionStyle, stage: Stage): Placement => ({
   center: style.positionY,
   height: speakerHeight(style, stage),
   left: MARGIN,
   right: MARGIN,
   surface: "footage",
 });
+/** The same between scenes, unless the style has a place on the paper for them. */
+export const speakerPlacement = (style: CaptionStyle, stage: Stage): Placement => {
+  const { caption } = stage.layouts.speaker;
+  return { ...chosenPlacement(style, stage), ...(caption ? { ...caption, surface: "paper" } : {}) };
+};
 export const spaceFor = (style: CaptionStyle, stage: Stage, { left, right, height }: Placement): Space => ({
   fontSize: style.fontSize,
   width: ((100 - left - right) / 100) * stage.width * PLANNED_SHARE,
@@ -46,15 +52,16 @@ export function placeCaption(shots: Shots, frame: number, style: CaptionStyle, l
   const { stage } = shots;
   const index = shotIndexAt(shots, frame);
   const layout = shots[index]?.layout ?? "speaker";
+  const chosen = chosenPlacement(style, stage);
+  const own = stage.layouts[layout].caption;
   // The face is lower here, so the caption has to be lower too, also if the face is about to move there.
   // On paper it stays, because white letters cannot be read there before the picture has arrived.
-  if (!stage.layouts[layout].caption && shots[movingInto(shots, lastFrame).index]?.layout === "band") {
+  if (!own && !stage.layouts.band.caption && shots[movingInto(shots, lastFrame).index]?.layout === "band") {
     const { center, left, right } = stage.bandCaption;
-    return { ...speakerPlacement({ ...style, positionY: Math.max(style.positionY, center) }, stage), left, right };
+    return { ...chosenPlacement({ ...style, positionY: Math.max(style.positionY, center) }, stage), left, right };
   }
-  if (layout === "cover" || layout === "band") return speakerPlacement(style, stage);
-  const beside = speakerPlacement(style, stage);
-  const { center, height } = stage.layouts[layout].caption ?? beside;
+  if (!own && (layout === "cover" || layout === "band")) return chosen;
+  const { center, height } = own ?? chosen;
   const surface = surfaceAt(cameraAt(shots, frame), stage.width / 2, (center / 100) * stage.height);
-  return { ...beside, center, height, surface };
+  return { ...chosen, center, height, surface };
 }

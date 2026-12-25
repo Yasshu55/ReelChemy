@@ -18,6 +18,7 @@ import {
   readCorrections,
   readPlan,
   sceneOf,
+  stylePart,
   SYSTEM,
   withNames,
 } from "@reelchemy/editorial";
@@ -111,8 +112,8 @@ export const planTime = (context: PlanContext) => (divideVideo(context).length >
 
 /** Plans the video, or one part of it. */
 function planPart(llm: LlmProvider, context: PlanContext, wish: string | null, endsAt?: number) {
-  const { edl, analysis, images, place } = context;
-  const question = askForPlan(describeVideo(edl, analysis, images), wish, context.newClipId !== undefined, place);
+  const { edl, analysis, images, place, guide } = context;
+  const question = askForPlan(describeVideo(edl, analysis, images), wish, context.newClipId !== undefined, place, stylePart(edl.style, guide));
   return converse(llm, question, (text) => readPlan(text, context), (text, first) => readCorrections(text, context, first), endsAt);
 }
 
@@ -173,7 +174,7 @@ export async function requestAnotherIdea(
 ): Promise<PlanResult<Group>> {
   // The rest of a long video would not fit, and does not matter here.
   const context = partWith(divideVideo(whole), sceneOf(group)?.firstWordId);
-  const { edl, analysis, images } = context;
+  const { edl, analysis, images, guide } = context;
   const isNear = (one: Group) => {
     const scene = sceneOf(one);
     const ids = scene ? [scene.firstWordId] : one.operations.flatMap((operation) => ("wordIds" in operation ? operation.wordIds : []));
@@ -181,7 +182,7 @@ export async function requestAnotherIdea(
   };
   const near = plan.groups.filter(isNear);
   const shown = near.map(({ id, kind, reason, operations }) => ({ id, kind, reason, operations }));
-  const question = askForAnotherIdea(describeVideo(edl, analysis, images), withNames(shown, images), group.id, wish);
+  const question = askForAnotherIdea(describeVideo(edl, analysis, images), withNames(shown, images), group.id, wish, stylePart(edl.style, guide));
   const others = near.filter(({ id }) => id !== group.id);
   const result = await converse(llm, question, (text) => {
     const reading = readPlan(text, context, others);

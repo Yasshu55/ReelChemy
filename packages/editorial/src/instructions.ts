@@ -1,4 +1,4 @@
-import { EdlOperationSchema, type Scene, type SceneElement, SfxTypeSchema } from "@reelchemy/edl";
+import { EdlOperationSchema, STYLE_GRAPHICS, STYLE_LAYOUTS, type Style, type Scene, type SceneElement, SfxTypeSchema } from "@reelchemy/edl";
 import { z } from "zod";
 import {
   GROUP_OPERATIONS,
@@ -18,7 +18,7 @@ import type { PartPlace } from "./parts.ts";
  * each pipeline run stores the version it was made with.
  */
 
-export const EDITORIAL_VERSION = "director-4";
+export const EDITORIAL_VERSION = "director-5";
 
 /** Typed by the schema, so a new layout or element cannot go undescribed. */
 const LAYOUTS: Record<Scene["layout"], string> = {
@@ -383,16 +383,31 @@ const limitsOf = ({ facts, images }: { facts: readonly unknown[]; images: readon
 
 type Video = Parameters<typeof limitsOf>[0];
 
+/** The rules of the chosen style, and of no other. They come from its folder and not from the user. */
+export function stylePart(style: Style | undefined, guide: string | undefined): string {
+  if (!style && !guide) return "";
+  const { layouts, graphics, handwriting, scenesPerMinute } = style?.uses ?? {};
+  const only = (name: string, allowed: readonly string[] | undefined, all: readonly string[]) =>
+    allowed && allowed.length < all.length ? [`Use only these ${name}: ${allowed.join(", ")}.`] : [];
+  const limits = [
+    ...only("layouts", layouts, STYLE_LAYOUTS),
+    ...only("kinds of elements", graphics, STYLE_GRAPHICS),
+    ...(handwriting === false ? ["Use no handwriting."] : []),
+    ...(scenesPerMinute ? [`At most ${scenesPerMinute} scenes in a minute.`] : []),
+  ];
+  return `\n\nThe style of this video. Where it differs from the general rules, the style counts.\n${[guide, ...limits].filter(Boolean).join("\n")}`;
+}
+
 /** Tells the model that it sees only a part, and what is said around it. */
 const placePart = ({ index, count, before, after, clips }: PartPlace) =>
   `\n\nThis is part ${index + 1} of ${count} of one longer video. The other parts are planned separately, so use only the words of this part. The first and the last scene must also fit next to them.${index > 0 ? ' The video opened earlier, so use no "hook" here.' : ""}${index < count - 1 ? " The video goes on after this part, so do not end it like a video." : ""} At most ${clips} searches for clips and five sounds in this part. For understanding only, what is said around it:\n${JSON.stringify({ before, after })}`;
 
-export const askForPlan = (video: Video, wish: string | null, canSearch = false, place?: PartPlace) =>
-  `The video:\n${JSON.stringify(video)}\n\nSuggest the edit. Write the JSON on one line, without indentation.${limitsOf(video, canSearch)}${place ? placePart(place) : ""}${wishPart(wish)}`;
+export const askForPlan = (video: Video, wish: string | null, canSearch = false, place?: PartPlace, style = "") =>
+  `The video:\n${JSON.stringify(video)}\n\nSuggest the edit. Write the JSON on one line, without indentation.${limitsOf(video, canSearch)}${place ? placePart(place) : ""}${style}${wishPart(wish)}`;
 
 /** Asks for one other scene in place of the group with this ID. */
-export const askForAnotherIdea = (video: Video, plan: object, groupId: string, wish: string | null) =>
-  `The video:\n${JSON.stringify(video)}\n\nYour plan so far:\n${JSON.stringify(plan)}\n\nThe user wants another idea in place of group ${groupId}. The other groups stay as they are, so do not use their words. Give a clearly different treatment of the same words, in another layout or with other elements. Answer in the same format, with only that one group of kind "scene".${limitsOf(video, false)}${wishPart(wish)}`;
+export const askForAnotherIdea = (video: Video, plan: object, groupId: string, wish: string | null, style = "") =>
+  `The video:\n${JSON.stringify(video)}\n\nYour plan so far:\n${JSON.stringify(plan)}\n\nThe user wants another idea in place of group ${groupId}. The other groups stay as they are, so do not use their words. Give a clearly different treatment of the same words, in another layout or with other elements. Answer in the same format, with only that one group of kind "scene".${limitsOf(video, false)}${style}${wishPart(wish)}`;
 
 /** Asks only for the ideas that were refused. The others are kept. */
 export const askForCorrections = (problems: string) =>

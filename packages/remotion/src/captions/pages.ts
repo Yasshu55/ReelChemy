@@ -43,7 +43,7 @@ function groupByCount(edl: PhraseEdl): PlacedWord[][] {
 export function getCaptionPages(edl: PhraseEdl): CaptionPage[] {
   const { ranges } = buildSchedule(edl.keepSegments);
   const isSignature = edl.captionStyle.preset === "signature";
-  const groups = isSignature ? groupPhrases(edl, speakerSpace(edl.captionStyle, stageOf(edl.meta))) : groupByCount(edl);
+  const groups = isSignature ? groupPhrases(edl, speakerSpace(edl.captionStyle, stageOf(edl.meta, edl.style))) : groupByCount(edl);
   // Gone before the picture moves over it.
   const moves = isSignature ? layoutMoves(getShots(edl)) : [];
   const large = takeawayWords(edl);
@@ -87,4 +87,6 @@ export interface CaptionWordProps {
   surface?: Surface;
   /** Signature: the length of the line under a written run, on its last word. */
   underline?: number | null;
+  /** Signature: the corners of the block behind a focus. */
+  blockRadius?: string;
 }

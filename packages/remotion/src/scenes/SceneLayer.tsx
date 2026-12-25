@@ -13,7 +13,7 @@ import { List } from "./List.tsx";
 import { Paper } from "./Paper.tsx";
 import { PaperStack } from "./PaperStack.tsx";
 import { type AssetFiles, Picture } from "./Picture.tsx";
-import { type Box, cameraAt, leaveFrame, MOVE_FRAMES, movingInto, opensOnFootage, type Shot, shotIndexAt, type Shots, type Stage } from "./stage.ts";
+import { type Box, cameraAt, leaveFrame, MOVE_FRAMES, movingInto, opensOnFootage, panelAt, type Shot, shotIndexAt, type Shots, speakerFills, speakerSurface, type Stage } from "./stage.ts";
 import { Takeaway } from "./Takeaway.tsx";
 import { Heading, HEADING_HEIGHT } from "./Heading.tsx";
 
@@ -56,7 +56,10 @@ function returns(element: SceneElement, scene: Scene, scenes: readonly Scene[]):
 
 function Elements({ shot, stage, scene, edl, assets, frame, leavesAt }: SceneProps & { frame: number; leavesAt: number }) {
   const starts = useMemo(() => new Map(placeWords(edl).map(({ word, startFrame }) => [word.id, { ...word, startFrame }])), [edl]);
+  const { theme, layouts } = stage;
   const isPaper = shot.layout !== "speaker";
+  const surface = isPaper ? "paper" : speakerSurface(stage);
+  const { panel } = layouts[shot.layout];
   const area = { ...stage.layouts[shot.layout].graphic };
   if (scene.heading !== null) {
     area.y += HEADING_HEIGHT;
@@ -64,7 +67,7 @@ function Elements({ shot, stage, scene, edl, assets, frame, leavesAt }: ScenePro
   }
   const boxes = divide(area, scene.elements);
   const wordsOf = (ids: readonly string[] | null) => (ids ?? []).flatMap((id) => starts.get(id) ?? []);
-  const accent = textColors(edl.captionStyle, "paper").focus;
+  const accent = textColors(edl.captionStyle, "paper", theme).focus;
   const isNamed = scene.elements.some(({ kind }) => kind === "takeaway");
   /** A part without a reveal is there from the start. */
   const partFrame = (element: number, part: number) => {
@@ -81,7 +84,7 @@ function Elements({ shot, stage, scene, edl, assets, frame, leavesAt }: ScenePro
   return (
     <>
       {scene.heading !== null && (
-        <Heading text={scene.heading} surface={isPaper ? "paper" : "footage"} box={stage.layouts[shot.layout].graphic} frame={frame} startFrame={shot.startFrame} endFrame={shot.endFrame} />
+        <Heading text={scene.heading} surface={surface} theme={theme} box={stage.layouts[shot.layout].graphic} frame={frame} startFrame={shot.startFrame} endFrame={shot.endFrame} />
       )}
       {scene.elements.map((element, index) => {
         const props: ElementProps = {
@@ -91,6 +94,7 @@ function Elements({ shot, stage, scene, edl, assets, frame, leavesAt }: ScenePro
           endFrame: shot.endFrame,
           isReturning: returns(element, scene, edl.scenes ?? []),
           accent,
+          theme,
         };
         switch (element.kind) {
           case "paper_stack":
@@ -110,7 +114,7 @@ function Elements({ shot, stage, scene, edl, assets, frame, leavesAt }: ScenePro
           case "clip": {
             const isBand = shot.layout === "band" && element.treatment === "full";
             const isOpening = index === 0 && opensOnFootage(shot);
-            return <Clip key={index} {...props} {...(isBand ? { box: stage.bandArea } : {})} {...(isOpening ? { isReturning: true, startFrame: Math.max(0, shot.startFrame - MOVE_FRAMES) } : {})} element={element} file={assets?.[element.assetId]} />;
+            return <Clip key={index} {...props} {...(isBand ? { box: stage.bandArea, radius: panel?.radius ?? 0 } : {})} {...(isOpening ? { isReturning: true, startFrame: Math.max(0, shot.startFrame - MOVE_FRAMES) } : {})} element={element} file={assets?.[element.assetId]} />;
           }
           case "takeaway": {
             // The next caption needs the same place.
@@ -125,7 +129,7 @@ function Elements({ shot, stage, scene, edl, assets, frame, leavesAt }: ScenePro
                 {...(isPaper ? {} : { box: captionArea(edl.captionStyle, stage), endFrame })}
                 words={wordsOf(element.wordIds)}
                 style={edl.captionStyle}
-                surface={isPaper ? "paper" : "footage"}
+                surface={surface}
               />
             );
           }
@@ -161,7 +165,7 @@ export function Graphics({ shots, edl, assets, on, frame }: LayerProps & { frame
   const shot = shots[index];
   if (!shot) return null;
   const isPaper = ({ layout }: Shot) => layout !== "speaker";
-  const { index: goal, isMoving } = movingInto(shots, frame);
+  const { index: goal, isMoving, since } = movingInto(shots, frame);
   // While the window moves, what it uncovers or covers is still behind it.
   const before = index > 0 && (isMoving || frame < shot.startFrame + LEAVE_FRAMES) ? shots[index - 1] : undefined;
   const shown = [goal === index ? before : undefined, shot].filter(
@@ -175,12 +179,35 @@ export function Graphics({ shots, edl, assets, on, frame }: LayerProps & { frame
 
   // Uncovered graphics must make room at once, covered ones just wait.
   const isCovered = on === "paper" && !isPaper(shot);
-  const left = isCovered ? 1 : Math.max(0, 1 - (frame - shot.startFrame + 1) / LEAVE_FRAMES);
+  const fade = (from: number) => Math.max(0, 1 - (frame - from + 1) / LEAVE_FRAMES);
+  // A window or a card that changes its size would cut through what is still there. A
+  // speaker who fills the picture covers the graphics instead, so those can wait.
+  const { theme } = stage;
+  const goesEarly = (from: Shot, to: Shot) =>
+    from.layout !== to.layout && (on === "paper" && isPaper(to) ? theme.graphics.panel !== null : !speakerFills(stage));
+  const left = before && goesEarly(before, shot) ? 0 : isCovered ? 1 : fade(shot.startFrame);
+  const leaving = goal !== index && goesEarly(shot, shots[goal]!) ? fade(since) : 1;
+  const panel = on === "paper" ? panelAt(shots, frame) : null;
   return (
     <>
-      {on === "paper" && <Paper />}
+      {on === "paper" && <Paper theme={theme} />}
+      {panel && (
+        <div
+          style={{
+            position: "absolute",
+            left: panel.x,
+            top: panel.y,
+            width: panel.width,
+            height: panel.height,
+            borderRadius: panel.radius,
+            backgroundColor: theme.colors.sheet,
+            boxShadow: "0 16px 44px rgba(40, 36, 24, 0.16)",
+            opacity: panel.opacity,
+          }}
+        />
+      )}
       {shown.map((one) => {
-        const opacity = one === shot ? 1 : left;
+        const opacity = one === shot ? leaving : left;
         if (!one.scene || opacity === 0) return null;
         return (
           <div key={one.scene.id} style={{ position: "absolute", inset: 0, opacity }}>

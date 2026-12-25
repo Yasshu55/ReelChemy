@@ -1,16 +1,8 @@
-/**
- * The default style: off-white paper, ink and a single accent, which the user
- * can change. Marks are drawn by hand and always point at something.
- */
-export const PAPER = "#FAF7F1";
-export const GRID = "#F2EDE3";
-export const SHEET = "#FFFFFF";
-export const LINE = "#E4DDD0";
-export const INK = "#1A1714";
-export const MUTED = "#6F6557";
-export const ACCENT = "#D9480F";
-/** Of a marker pen. It lies over print, so it multiplies. */
-export const HIGHLIGHT = "#FFE66B";
+import { ORIGINAL_STYLE, type Style } from "@reelchemy/edl";
+
+/** What a style decides about a picture (SPEC.md §4). Without one it is the original look. */
+export type Theme = Style;
+export const ORIGINAL: Theme = ORIGINAL_STYLE;
 
 /** WCAG luminance of a #RRGGBB color, from 0 to 1. */
 export function luminance(color: string): number {
@@ -31,10 +23,13 @@ export function contrast(a: string, b: string): number {
 export type Surface = "footage" | "paper";
 
 /** The colors the user chose, replaced on paper where they would not show. */
-export function textColors(style: { textColor: string; highlightColor: string }, surface: Surface) {
+export function textColors(style: { textColor: string; highlightColor: string }, surface: Surface, { colors, graphics }: Theme = ORIGINAL) {
   if (surface === "footage") return { text: style.textColor, focus: style.highlightColor };
-  const text = contrast(style.textColor, PAPER) >= 4.5 ? style.textColor : INK;
+  // With a panel, a text lies on the card or beside it.
+  const grounds = graphics.panel ? [colors.paper, colors.sheet] : [colors.paper];
+  const reads = (color: string, least: number) => grounds.every((ground) => contrast(color, ground) >= least);
+  const text = reads(style.textColor, 4.5) ? style.textColor : colors.ink;
   // Large, heavy text needs 3 : 1.
-  const focus = contrast(style.highlightColor, PAPER) >= 3 ? style.highlightColor : ACCENT;
+  const focus = reads(style.highlightColor, 3) ? style.highlightColor : colors.accent;
   return { text, focus };
 }

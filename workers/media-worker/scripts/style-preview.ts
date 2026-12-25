@@ -1,0 +1,84 @@
+// Draws the preview of a style folder with the real composition, from the test
+// clip whose speaker is drawn. Run it after a change of style.json:
+//   pnpm styles:preview studio-cards
+import { readFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import path from "node:path";
+import { applyPatch, compileInitialEdl, sceneStatus, StyleSchema } from "@reelchemy/edl";
+import { openBrowser, renderStill, selectComposition } from "@remotion/renderer";
+import { ingestInvoices, words } from "../../../tests/fixtures/invoices.ts";
+import { findRenderBrowser, makeBundle } from "../../../tests/fixtures/render-browser.ts";
+import { BUNDLE_DIRECTORY } from "../src/render.ts";
+
+const folders = path.resolve(import.meta.dirname, "../../../styles");
+const names = process.argv.slice(2);
+if (names.length === 0) throw new Error("Name a style, for example: pnpm styles:preview studio-cards");
+
+const [{ analysis, master }] = await Promise.all([ingestInvoices(), makeBundle()]);
+const server = createServer((_, response) => {
+  response.writeHead(200, { "content-type": "video/mp4", "content-length": master.length, "access-control-allow-origin": "*" });
+  response.end(master);
+});
+await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/master.mp4`;
+const browserExecutable = findRenderBrowser().RENDER_BROWSER_PATH;
+if (!browserExecutable) throw new Error("There is no browser to draw with. Run: pnpm exec playwright install chromium");
+const browser = await openBrowser("chrome", { browserExecutable, chromeMode: "headless-shell" });
+try {
+  for (const name of names) {
+    const style = StyleSchema.parse(JSON.parse(await readFile(path.join(folders, name, "style.json"), "utf8")));
+    const first = compileInitialEdl(words, analysis, "tight", { style });
+    /** The words of a phrase, the last time it is said. */
+    const idsOf = (phrase: string) => {
+      const said = phrase.split(" ");
+      const at = words.findLastIndex((_, index) => said.every((text, step) => words[index + step]?.text === text));
+      return words.slice(at, at + said.length).map(({ id }) => id);
+    };
+    const facts = [idsOf("forty")[0]!, idsOf("ten")[0]!].map((id) => `fact_${id}`);
+    const patched = applyPatch(
+      first,
+      {
+        summary: "preview",
+        operations: [
+          { op: "set_word_emphasis", wordIds: idsOf("ten minutes."), emphasis: "accent" },
+          {
+            op: "add_scene",
+            scene: {
+              firstWordId: idsOf("it took me")[0],
+              lastWordId: idsOf("ten minutes.")[1],
+              purpose: "preview",
+              layout: "split",
+              framing: { move: "hold", wordId: null },
+              heading: "Time per batch",
+              elements: [{ kind: "comparison", version: 1, factIds: facts, result: null }],
+              reveals: [],
+              returnsTo: null,
+            },
+          },
+        ],
+      },
+      analysis,
+      "preview",
+    );
+    if (!patched.ok) throw new Error(patched.error.message);
+    const { edl } = patched;
+    const [scene] = sceneStatus(edl).values();
+    if (!scene?.active) throw new Error("The scene of the preview is gone.");
+    const shared = {
+      serveUrl: BUNDLE_DIRECTORY,
+      inputProps: { edl, videoUrl: url, audioUrl: url, assets: {} },
+      browserExecutable,
+      chromeMode: "headless-shell" as const,
+      puppeteerInstance: browser,
+      logLevel: "error" as const,
+    };
+    const composition = await selectComposition({ ...shared, id: "TalkingHead" });
+    await renderStill({ ...shared, composition, frame: scene.endFrame - 9, output: path.join(folders, name, "preview.jpg"), imageFormat: "jpeg", jpegQuality: 82, scale: 1 / 3 });
+    console.log(`styles/${name}/preview.jpg`);
+  }
+} finally {
+  await browser.close({ silent: true });
+  server.closeAllConnections();
+  server.close();
+}

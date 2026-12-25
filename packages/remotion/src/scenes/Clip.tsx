@@ -23,9 +23,11 @@ function Film({ url, durationMs, from, until }: { url: string; durationMs: numbe
 const TAPE = "rgba(244, 224, 160, 0.86)";
 
 /** Footage or a photo, taped to the paper or filling its whole area. */
-export function Clip({ element, file, box, frame, startFrame, endFrame, isReturning }: ElementProps & {
+export function Clip({ element, file, box, frame, startFrame, endFrame, isReturning, theme, radius = 0 }: ElementProps & {
   element: Extract<SceneElement, { kind: "clip" }>;
   file: AssetFile | undefined;
+  /** Of its corners, where it fills a card. */
+  radius?: number;
 }) {
   if (!file) return null;
   const shown = isReturning ? 1 : arrive(frame, startFrame, 8, endFrame);
@@ -40,7 +42,7 @@ export function Clip({ element, file, box, frame, startFrame, endFrame, isReturn
   if (element.treatment === "full") {
     // Before its word the paper shows. Then it wipes in from the side.
     return (
-      <div style={{ position: "absolute", left: box.x, top: box.y, width: box.width, height: box.height, overflow: "hidden", clipPath: shown < 1 ? `inset(0 ${(1 - shown) * 100}% 0 0)` : "none" }}>
+      <div style={{ position: "absolute", left: box.x, top: box.y, width: box.width, height: box.height, overflow: "hidden", borderRadius: radius, clipPath: shown < 1 ? `inset(0 ${(1 - shown) * 100}% 0 0)` : "none" }}>
         {inner}
       </div>
     );
@@ -63,11 +65,12 @@ export function Clip({ element, file, box, frame, startFrame, endFrame, isReturn
         backgroundColor: "#FFFFFF",
         boxShadow: "0 18px 44px rgba(40, 32, 18, 0.26)",
         opacity: Math.min(1, shown * 2),
-        transform: `translateY(${(1 - shown) * 70}px) rotate(${-2.2 * shown}deg)`,
+        transform: `translateY(${(1 - shown) * 70 * theme.motion.rise}px) rotate(${-2.2 * theme.motion.tilt * shown}deg)`,
       }}
     >
       <div style={{ width: "100%", height: "100%", overflow: "hidden", borderRadius: 3 }}>{inner}</div>
-      <div style={{ position: "absolute", left: width * 0.36, top: -edge - 30, width: width * 0.24, height: 48, backgroundColor: TAPE, transform: "rotate(2deg)" }} />
+      {/* Tape holds what lies crooked. */}
+      {theme.motion.tilt > 0 && <div style={{ position: "absolute", left: width * 0.36, top: -edge - 30, width: width * 0.24, height: 48, backgroundColor: TAPE, transform: "rotate(2deg)" }} />}
     </div>
   );
 }

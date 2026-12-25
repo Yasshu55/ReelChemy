@@ -1,5 +1,4 @@
 import type { CSSProperties, ReactNode } from "react";
-import { INK, SHEET } from "../theme.ts";
 import { Stroke } from "./Drawn.tsx";
 import type { ElementProps } from "./element.ts";
 import { arrive } from "./stage.ts";
@@ -21,18 +20,18 @@ const SHEET_AREA = 325 * 420;
 const TEXT = [
   [86, 112], [105, 154], [124, 84], [194, 240], [218, 240], [242, 240], [266, 240], [290, 240], [342, 126], [361, 100],
 ] as const;
-const block = (left: number, top: number, width: number, height: number, opacity = 1): CSSProperties => ({
-  position: "absolute", left, top, width, height, opacity, borderRadius: height / 3, backgroundColor: INK,
+const block = (color: string, left: number, top: number, width: number, height: number, opacity = 1): CSSProperties => ({
+  position: "absolute", left, top, width, height, opacity, borderRadius: height / 3, backgroundColor: color,
 });
 
-function BlankPage() {
+function BlankPage({ ink }: { ink: string }) {
   return (
     <>
-      <div style={block(36, 40, 126, 24)} />
+      <div style={block(ink, 36, 40, 126, 24)} />
       {TEXT.map(([top, width]) => (
-        <div key={top} style={block(36, top, width, 7, 0.26)} />
+        <div key={top} style={block(ink, 36, top, width, 7, 0.26)} />
       ))}
-      <div style={block(222, 344, 64, 17, 0.6)} />
+      <div style={block(ink, 222, 344, 64, 17, 0.6)} />
     </>
   );
 }
@@ -48,6 +47,7 @@ export function PaperStack({
   endFrame,
   isReturning,
   accent,
+  theme,
   picture,
   aspect = 270 / 350,
 }: ElementProps & { picture?: ReactNode; aspect?: number }) {
@@ -69,7 +69,7 @@ export function PaperStack({
         height: HEIGHT,
         opacity: landed,
         transformOrigin: "0 0",
-        transform: `translateY(${(landed - 1) * 60}px) scale(${scale})`,
+        transform: `translateY(${(landed - 1) * 60 * theme.motion.rise}px) scale(${scale})`,
       }}
     >
       {SHEETS.map((sheet, index) => {
@@ -88,14 +88,14 @@ export function PaperStack({
               overflow: "visible",
               border: "1.5px solid #D9CBB2",
               borderRadius: 6,
-              backgroundColor: isTop ? SHEET : index % 2 ? "#F4EADA" : "#EFE3CF",
+              backgroundColor: isTop ? theme.colors.sheet : index % 2 ? "#F4EADA" : "#EFE3CF",
               boxShadow: isTop ? "4px 9px 22px rgba(74, 52, 16, 0.22)" : "3px 6px 12px rgba(74, 52, 16, 0.12)",
               transform: `translate(${sheet.x * moved}px, ${sheet.y * moved}px) rotate(${8 + (sheet.turn - 8) * moved}deg) scale(${fit})`,
             }}
           >
             {isTop && (
               <>
-                {picture ?? <BlankPage />}
+                {picture ?? <BlankPage ink={theme.colors.ink} />}
                 {/* The clip. */}
                 <svg width={40} height={80} style={{ position: "absolute", right: 26, top: -24, overflow: "visible" }}>
                   <path d="M8 8 v50 a12 12 0 0 0 24 0 v-42 a8.5 8.5 0 0 0 -17 0 v36" fill="none" stroke={accent} strokeWidth={5.5} strokeLinecap="round" />
@@ -106,12 +106,12 @@ export function PaperStack({
         );
       }).reverse()}
       <svg width={WIDTH} height={HEIGHT} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
-        <Stroke
+        {theme.graphics.marks === "drawn" && <Stroke
           path="M604 84 C 726 112, 700 246, 474 350 C 290 434, 44 484, 30 408 C 20 350, 100 302, 184 272"
           drawn={since(16, 10)}
           color={accent}
           width={8}
-        />
+        />}
       </svg>
     </div>
   );

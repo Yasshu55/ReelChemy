@@ -116,7 +116,7 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
 
 ### Studio
 
-Approved by the owner on 2026-12-25, for S1 and S2. The plan is [docs/studio-plan.md](docs/studio-plan.md).
+Approved by the owner on 2026-12-25, for S1 to S3. The plan is [docs/studio-plan.md](docs/studio-plan.md).
 
 - [x] **S1 Formats.** Vertical and horizontal videos, chosen by the upload or the user, and changed in the editor at any time. Check with `pnpm exec vitest run packages tests/run.test.ts tests/ingest-worker.test.ts`.
   - Status: stills of every layout were rendered in 1920x1080 and looked at. Not tried yet: a whole horizontal video through the real services.
@@ -130,6 +130,12 @@ Approved by the owner on 2026-12-25, for S1 and S2. The plan is [docs/studio-pla
   - Schema: migrations none, the views are in the EDL. Env: none. No new dependency: the usual runtime for the model is 300 MB, and ours is about 250 lines. About 8 s for a 16 s clip on this computer.
   - Older projects keep their crop until the video is uploaded again.
   - Open: "Follow the speaker" from the plan is not there, because nothing knows yet who is speaking. Someone who moves far, or a camera that pans, is followed in steps and not smoothly. If the face then does not fit the crop, the whole picture is shown.
+
+- [x] **S3 Style folders.** A folder in `styles/` is all it takes to add, change or remove a look. Paper and Studio Cards. Check with `pnpm styles:check`, `pnpm exec vitest run packages tests/run.test.ts` and `pnpm exec playwright test tests/styles.spec.ts`.
+  - Status: all unit tests pass. Of the offline browser tests 38 passed in one run. One in tests/auto-edit.spec.ts failed while the computer was also rendering stills, because the stand-in model answered before the test clicked "Cancel". Alone it passed three times out of three. The dashboard test makes a finished MP4 in Studio Cards. Stills of Studio Cards were looked at in both formats, with every layout and most kinds of graphic. Paper is drawn exactly as before, which a test checks. Not tried: a real model with the new rules, and the real services.
+  - Files: styles/*, scripts/{styles,dev}.ts, workers/media-worker/scripts/style-preview.ts, E/{style,schema,compiler,patcher,format}.ts, R/{theme,style-check}.ts, R/scenes/*, R/captions/*, packages/editorial/src/{instructions,check}.ts, W/styles/*, W/components/StylePicker.tsx, W/db/{schema,runs}.ts, W/lib/{ingest,run,edits,proposals,start-client}.ts, W/lib/llm/director.ts, W/app/dashboard/StartBox.tsx, W/app/editor/[id]/{Controls,Sample,Idea}.tsx.
+  - Schema: migration 0009, a column `style` in `edit_runs`. Env: none. The Modal worker must be deployed again once, if one is used. A new folder later needs no new worker.
+  - Open: a style cannot bring a font yet. Studio Cards uses ours, where its reference has a small typewriter font and an italic serif. The speaker's head does not rise out of the window before S5. The curve, the chat and the table of two columns from the reference belong to S4.
 
 ### Complete the reference workflows
 

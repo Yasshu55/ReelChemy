@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { mentionsNumber } from "./facts.ts";
 import { FORMATS, VIDEO_FORMATS } from "./format.ts";
+import { STYLE_ID, STYLE_LAYOUTS, StyleSchema } from "./style.ts";
 
 /*
  * Contracts from SPEC.md §4. Absolute times are integer milliseconds on the
@@ -311,7 +312,7 @@ const sceneFields = {
   firstWordId: IdSchema,
   lastWordId: IdSchema,
   purpose: z.string().trim().min(1).max(120),
-  layout: z.enum(["speaker", "split", "corner", "graphic", "band", "cover"]),
+  layout: z.enum(STYLE_LAYOUTS),
   framing: z.strictObject({
     move: z.enum(["hold", "push_in", "punch_in"]),
     /** Where the move starts. Null means at once. */
@@ -491,6 +492,8 @@ export const EdlV1Schema = z
     keepSegments: z.array(KeepSegmentSchema).min(1),
     words: z.array(WordTokenSchema),
     captionStyle: CaptionStyleSchema,
+    /** A copy of the chosen style folder. Missing in older documents. */
+    style: StyleSchema.optional(),
     overlays: z.array(TitleOverlaySchema).max(8).default([]),
     sfx: z.array(SfxCueSchema).max(MAX_SOUNDS).default([]),
     // Auto Edit. Without defaults, so an older document stays exactly itself.
@@ -731,6 +734,8 @@ export const EdlOperationSchema = z.discriminatedUnion("op", [
     focus: FocusPointSchema.nullable(),
   }),
   z.strictObject({ op: z.literal("set_format"), format: z.enum(VIDEO_FORMATS) }),
+  /** Names a style. Its settings come from the server. */
+  z.strictObject({ op: z.literal("set_style"), styleId: z.string().regex(STYLE_ID).max(40) }),
   z.strictObject({
     op: z.literal("set_view"),
     viewIds: z.array(IdSchema).min(1).max(MAX_SHOTS).refine(isUnique, { error: "view ids must be unique" }),

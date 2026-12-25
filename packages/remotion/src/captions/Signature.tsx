@@ -41,6 +41,7 @@ export function Signature({
   highlightColor,
   surface = "footage",
   underline = null,
+  blockRadius,
 }: CaptionWordProps) {
   const isScript = faceOf(word) === "script";
   // On paper a focus is a block of color. On footage that would hide too much.
@@ -61,6 +62,7 @@ export function Signature({
               // The shadows reach the next word of the same focus.
               backgroundColor: highlightColor,
               boxShadow: `0.12em 0 0 ${highlightColor}, -0.12em 0 0 ${highlightColor}`,
+              ...(blockRadius ? { borderRadius: blockRadius } : {}),
             }
           : {}),
         ...(grown === 1 ? {} : { transform: `scale(${grown})` }),

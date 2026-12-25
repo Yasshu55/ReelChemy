@@ -1,0 +1,11 @@
+[
+  { "reference": "Style-2, video 1", "from": 0, "to": 3, "said": "a claim about how many people saw two posts", "shown": "both posts as cards with the counts marked, then the total as one large number" },
+  { "reference": "Style-2, video 1", "from": 6, "to": 11, "said": "who the speaker is", "shown": "no graphic, a larger window, and a white name card over its lower edge" },
+  { "reference": "Style-2, video 1", "from": 12, "to": 17, "said": "why timing is hard", "shown": "a card whose curve is drawn during the sentence, with one point named on the last words" },
+  { "reference": "Style-2, video 1", "from": 24, "to": 32, "said": "which topics are taken and which are free", "shown": "a list that fills row by row, with the two that matter filled in green at the end" },
+  { "reference": "Style-2, video 1", "from": 45, "to": 53, "said": "where to find the link", "shown": "the larger window again, with a call to action over its lower edge" },
+  { "reference": "Style-2, video 2", "from": 0, "to": 5, "said": "a share of a hundred", "shown": "the number counts up while the grid beside it fills" },
+  { "reference": "Style-2, video 2", "from": 6, "to": 11, "said": "where the figures come from", "shown": "the cover of the report, and its title is marked on the words that name it" },
+  { "reference": "Style-2, video 2", "from": 12, "to": 23, "said": "two amounts and what is left of them", "shown": "one bar for each amount as it is said, then the difference large on the next card" },
+  { "reference": "Style-2, video 2", "from": 33, "to": 41, "said": "a ranking of ten skills", "shown": "all rows at once in small type, then the rows that belong together are tinted" }
+]

@@ -1,0 +1,342 @@
+// Made from the folders in styles/ by `pnpm styles:check`. Do not edit.
+import type { Style } from "@reelchemy/edl";
+
+export const STYLES: readonly Style[] = [
+  {
+    "id": "paper",
+    "name": "Paper",
+    "description": "Warm grid paper with hand-drawn rings and arrows. The speaker fills the picture.",
+    "colors": {
+      "paper": "#FAF7F1",
+      "grid": "#F2EDE3",
+      "sheet": "#FFFFFF",
+      "line": "#E4DDD0",
+      "ink": "#1A1714",
+      "muted": "#6F6557",
+      "accent": "#D9480F",
+      "bar": "#1A1714",
+      "marker": "#FFE66B"
+    },
+    "background": {
+      "pattern": "grid",
+      "size": 54
+    },
+    "captions": {
+      "preset": "signature",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#F5A742",
+      "uppercase": false,
+      "blockRadius": 0,
+      "vertical": {
+        "positionY": 72,
+        "fontSize": 84,
+        "wordsPerLine": 4
+      },
+      "horizontal": {
+        "positionY": 85,
+        "fontSize": 60,
+        "wordsPerLine": 5
+      }
+    },
+    "graphics": {
+      "panel": null,
+      "heading": "capitals",
+      "rows": "cards",
+      "share": "squares",
+      "figure": "accent",
+      "card": "bar",
+      "marks": "drawn"
+    },
+    "motion": {
+      "tilt": 1,
+      "rise": 1
+    },
+    "window": {},
+    "layouts": {
+      "vertical": {},
+      "horizontal": {}
+    },
+    "uses": {
+      "layouts": [
+        "speaker",
+        "split",
+        "corner",
+        "graphic",
+        "band",
+        "cover"
+      ],
+      "graphics": [
+        "asset",
+        "paper_stack",
+        "comparison",
+        "takeaway",
+        "evidence",
+        "figure",
+        "list",
+        "card",
+        "clip"
+      ],
+      "handwriting": true,
+      "scenesPerMinute": null
+    }
+  },
+  {
+    "id": "studio-cards",
+    "name": "Studio Cards",
+    "description": "One clean white card for each idea, on a calm sage background. The speaker stays in a window.",
+    "colors": {
+      "paper": "#EAEBE1",
+      "grid": "#E3E4D9",
+      "sheet": "#FFFFFF",
+      "line": "#E2DED3",
+      "ink": "#1A1B18",
+      "muted": "#6B6A60",
+      "accent": "#CB6238",
+      "bar": "#5E6B5C",
+      "marker": "#F2E07A"
+    },
+    "background": {
+      "pattern": "grid",
+      "size": 90
+    },
+    "captions": {
+      "preset": "signature",
+      "textColor": "#FFFFFF",
+      "highlightColor": "#CB6238",
+      "uppercase": false,
+      "blockRadius": 0.16,
+      "vertical": {
+        "fontSize": 74
+      },
+      "horizontal": {
+        "fontSize": 60
+      }
+    },
+    "graphics": {
+      "panel": {
+        "radius": 26,
+        "padding": 46
+      },
+      "heading": "pill",
+      "rows": "lines",
+      "share": "dots",
+      "figure": "ink",
+      "card": "plain",
+      "marks": "clean"
+    },
+    "motion": {
+      "tilt": 0,
+      "rise": 0.6
+    },
+    "window": {
+      "radius": 40
+    },
+    "layouts": {
+      "vertical": {
+        "speaker": {
+          "speaker": [
+            11,
+            27,
+            89,
+            67
+          ],
+          "graphic": [
+            8,
+            6,
+            92,
+            11
+          ],
+          "caption": {
+            "center": 19,
+            "height": 200
+          },
+          "card": [
+            15,
+            61.5,
+            85,
+            71
+          ]
+        },
+        "split": {
+          "speaker": [
+            19,
+            56.5,
+            81,
+            88
+          ],
+          "graphic": [
+            6,
+            5.5,
+            94,
+            42.5
+          ],
+          "caption": {
+            "center": 49.5,
+            "height": 200
+          }
+        },
+        "corner": {
+          "speaker": [
+            31,
+            69.5,
+            69,
+            91
+          ],
+          "graphic": [
+            6,
+            5.5,
+            94,
+            57
+          ],
+          "caption": {
+            "center": 63.2,
+            "height": 180
+          }
+        },
+        "graphic": {
+          "graphic": [
+            6,
+            7,
+            94,
+            70
+          ],
+          "caption": {
+            "center": 78,
+            "height": 220
+          }
+        },
+        "band": {
+          "speaker": [
+            19,
+            56.5,
+            81,
+            88
+          ],
+          "graphic": [
+            6,
+            5.5,
+            94,
+            42.5
+          ],
+          "caption": {
+            "center": 49.5,
+            "height": 200
+          }
+        }
+      },
+      "horizontal": {
+        "speaker": {
+          "speaker": [
+            17,
+            5.5,
+            83,
+            76
+          ],
+          "graphic": [
+            4,
+            6,
+            16.5,
+            14
+          ],
+          "caption": {
+            "center": 88,
+            "height": 170
+          },
+          "card": [
+            32,
+            66,
+            68,
+            80
+          ]
+        },
+        "split": {
+          "speaker": [
+            60,
+            14,
+            95.5,
+            72
+          ],
+          "graphic": [
+            4.5,
+            7,
+            57,
+            78
+          ],
+          "caption": {
+            "center": 88,
+            "height": 170
+          }
+        },
+        "corner": {
+          "speaker": [
+            74,
+            24,
+            95.5,
+            62
+          ],
+          "graphic": [
+            4.5,
+            7,
+            71.5,
+            78
+          ],
+          "caption": {
+            "center": 88,
+            "height": 170
+          }
+        },
+        "graphic": {
+          "graphic": [
+            12,
+            6,
+            88,
+            78
+          ],
+          "caption": {
+            "center": 88,
+            "height": 170
+          }
+        },
+        "band": {
+          "speaker": [
+            60,
+            14,
+            95.5,
+            72
+          ],
+          "graphic": [
+            4.5,
+            7,
+            57,
+            78
+          ],
+          "caption": {
+            "center": 88,
+            "height": 170
+          }
+        }
+      }
+    },
+    "uses": {
+      "layouts": [
+        "speaker",
+        "split",
+        "corner",
+        "graphic",
+        "band"
+      ],
+      "graphics": [
+        "asset",
+        "comparison",
+        "takeaway",
+        "evidence",
+        "figure",
+        "list",
+        "card",
+        "clip"
+      ],
+      "handwriting": false,
+      "scenesPerMinute": 14
+    }
+  }
+];

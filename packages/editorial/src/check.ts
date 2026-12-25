@@ -56,6 +56,8 @@ export interface PlanContext {
   footage?: readonly Footage[];
   /** Set if this is only a part of a longer video. */
   place?: PartPlace;
+  /** The rules of the style, for the model. What it may use is in the document. */
+  guide?: string | undefined;
 }
 
 /** Applies some groups of a plan the way an approval does. */
@@ -372,6 +374,12 @@ function sceneObjection(group: Pick<Group, "operations">, after: EdlV1): string 
   const heard = placeWords(after).map(({ word }) => word.id);
   const scene = sceneOf(group);
   if (!scene) return null;
+  const uses = after.style?.uses;
+  if (uses && !uses.layouts.includes(scene.layout)) {
+    return `the style of this video has no layout "${scene.layout}". Use one of these: ${uses.layouts.join(", ")}`;
+  }
+  const foreign = scene.elements.find(({ kind }) => uses && !uses.graphics.includes(kind));
+  if (foreign) return `the style of this video has no element "${foreign.kind}". Use one of these: ${uses!.graphics.join(", ")}`;
   for (const phrase of scene.elements.flatMap(phrasesOfElement)) {
     const first = heard.indexOf(phrase[0]!);
     if (phrase.some((id, index) => heard[first + index] !== id)) {
@@ -394,11 +402,12 @@ function isIdle({ kind, operations }: Pick<Group, "kind" | "operations">): boole
   return scene.layout === "speaker" && scene.framing.move === "hold" && scene.elements.length === 0 && scene.heading === null;
 }
 
-/** Handwriting makes figures hard to read, so they stay upright. */
+/** Handwriting makes figures hard to read, so they stay upright. Some styles have none at all. */
 function uprightFigures(operations: readonly EdlOperation[], edl: EdlV1): EdlOperation[] {
   const figures = new Set(edl.words.filter(({ text }) => mentionsNumber(text)).map(({ id }) => id));
   return operations.flatMap((operation) => {
     if (operation.op !== "set_word_lettering" || operation.lettering !== "script") return [operation];
+    if (edl.style?.uses.handwriting === false) return [];
     const wordIds = operation.wordIds.filter((id) => !figures.has(id));
     return wordIds.length > 0 ? [{ ...operation, wordIds }] : [];
   });
@@ -414,6 +423,7 @@ const ADVICE: Partial<Record<PatchErrorCode, string>> = {
   unknown_scene: "There is no such scene.",
   unknown_gap: "There is no such pause.",
   unknown_view: "There is no such shot.",
+  unknown_style: "There is no such style.",
   user_choice: "The user chose this. Leave it.",
   zero_frames: "This would remove the whole video.",
 };

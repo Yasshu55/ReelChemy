@@ -9,7 +9,9 @@ import {
   MIN_SILENCE_THRESHOLD_MS,
   type VideoFormat,
 } from "@reelchemy/edl";
+import { StylePicker } from "@/components/StylePicker";
 import type { EditStore } from "@/lib/edit-store";
+import { DEFAULT_STYLE, findStyle } from "@/styles";
 import { heading, panel } from "./styles";
 import { useDraft } from "./useDraft";
 
@@ -37,8 +39,17 @@ export function Controls({ edl, store }: { edl: EdlV1; store: EditStore }) {
   const [format, chooseFormat] = useDraft(formatOf(edl.meta), (value) =>
     store.edit("Change format", { op: "set_format", format: value }),
   );
+  const [look, chooseLook] = useDraft(edl.style?.id ?? DEFAULT_STYLE, (value) =>
+    store.edit("Change style", { op: "set_style", styleId: value }),
+  );
+  /** Then the user's place counts only where a clip or the speaker fills the picture. */
+  const placesCaptions = edl.style?.layouts[formatOf(edl.meta)].speaker?.caption !== undefined;
   return (
     <section aria-label="Style and pauses" className={`${panel} flex flex-col gap-5`}>
+      <fieldset className="flex flex-col gap-2">
+        <legend className={`${heading} mb-2`}>Style</legend>
+        <StylePicker name="style" value={look} removed={findStyle(look) ? undefined : edl.style?.name} onChoose={chooseLook} />
+      </fieldset>
       <Options legend="Format" name="format" options={FORMAT_NAMES} value={format} onChoose={chooseFormat} />
       <Options legend="Caption style" name="preset" options={PRESETS} value={preset} onChoose={choosePreset} />
       <div className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
@@ -90,6 +101,7 @@ export function Controls({ edl, store }: { edl: EdlV1; store: EditStore }) {
           />
         </label>
       </div>
+      {placesCaptions && <p className="text-sm text-muted">This style has its own place for captions, so the position hardly changes them.</p>}
       <div className="flex flex-col gap-2">
         <h2 className={heading}>Pauses</h2>
         <Setting

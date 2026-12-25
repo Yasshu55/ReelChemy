@@ -6,7 +6,7 @@ import { editRuns, projects } from "./schema";
 // run only by a project whose job they were signed for.
 
 export type EditRun = typeof editRuns.$inferSelect;
-export type RunChoice = Pick<EditRun, "mode" | "model" | "pace" | "format" | "footage" | "wish">;
+export type RunChoice = Pick<EditRun, "mode" | "model" | "pace" | "format" | "style" | "footage" | "wish">;
 /** The steps in which the server has something to do. */
 const ACTIVE = ["waiting", "pictures", "planning", "clips", "saving", "export"] as const;
 /** Longer than any step may take. After it, another process may go on. */
@@ -18,12 +18,12 @@ const LEASE_MS = 480_000;
  */
 export async function saveRun(db: Db, { userId, projectId }: { userId: string; projectId: string }, choice: RunChoice): Promise<boolean> {
   const { rows } = await db.execute(sql`
-    insert into edit_runs as r (id, project_id, user_id, mode, model, pace, format, footage, wish)
-      select ${crypto.randomUUID()}::uuid, p.id, p.user_id, ${choice.mode}, ${choice.model}, ${choice.pace}, ${choice.format}, ${choice.footage}::boolean, ${choice.wish}
+    insert into edit_runs as r (id, project_id, user_id, mode, model, pace, format, style, footage, wish)
+      select ${crypto.randomUUID()}::uuid, p.id, p.user_id, ${choice.mode}, ${choice.model}, ${choice.pace}, ${choice.format}, ${choice.style}, ${choice.footage}::boolean, ${choice.wish}
         from projects p
         where p.id = ${projectId}::uuid and p.user_id = ${userId}::uuid and p.status in ('uploading', 'ingesting', 'failed')
       on conflict (project_id) do update
-        set mode = excluded.mode, model = excluded.model, pace = excluded.pace, format = excluded.format, footage = excluded.footage,
+        set mode = excluded.mode, model = excluded.model, pace = excluded.pace, format = excluded.format, style = excluded.style, footage = excluded.footage,
             wish = excluded.wish, updated_at = now()
         where r.step = 'waiting' and r.lease_until is null
       returning r.id`);
@@ -36,8 +36,8 @@ export async function findRun(db: Db, userId: string, projectId: string): Promis
 }
 
 /** For the worker's report, whose signature was checked. */
-export async function findRunCut(db: Db, projectId: string): Promise<Pick<EditRun, "pace" | "format"> | null> {
-  const [found] = await db.select({ pace: editRuns.pace, format: editRuns.format }).from(editRuns).where(eq(editRuns.projectId, projectId));
+export async function findRunCut(db: Db, projectId: string): Promise<Pick<EditRun, "pace" | "format" | "style"> | null> {
+  const [found] = await db.select({ pace: editRuns.pace, format: editRuns.format, style: editRuns.style }).from(editRuns).where(eq(editRuns.projectId, projectId));
   return found ?? null;
 }
 

@@ -1,7 +1,6 @@
 import { type Fact, readComparison, type SceneElement } from "@reelchemy/edl";
 import { DESIGN_FONT } from "../fonts.ts";
 import { SANS_SPACING, textWidth } from "../measure.ts";
-import { INK, MUTED } from "../theme.ts";
 import { Stroke } from "./Drawn.tsx";
 import type { ElementProps } from "./element.ts";
 import { countTo, writeFigure } from "./figures.ts";
@@ -38,6 +37,7 @@ export function Comparison({
   endFrame,
   isReturning,
   accent,
+  theme,
 }: ElementProps & {
   element: Element;
   facts: readonly Fact[];
@@ -49,6 +49,7 @@ export function Comparison({
   const reading = readComparison(element, facts);
   if (!reading.ok) return null;
   const { bars, unit, result } = reading;
+  const { ink: INK, muted: MUTED } = theme.colors;
   const units = comparisonUnits(element);
   const size = Math.min(box.height / units, MAX_UNIT);
   const top = (box.height - units * size) / 2;
@@ -94,7 +95,7 @@ export function Comparison({
       {bars.map((bar, index) => {
         const share = shareOf(index);
         if (share === 0) return null;
-        const color = index === last ? accent : INK;
+        const color = index === last ? accent : theme.colors.bar;
         return (
           <div key={bar.id} style={{ position: "absolute", top: index * ROW * size, left: 0, right: 0 }}>
             <div style={{ height: LABEL * size, fontSize: labelSize, lineHeight: `${LABEL * size}px`, color }}>
@@ -126,7 +127,7 @@ export function Comparison({
       })}
       {result !== null && resultShare > 0 && (
         <>
-          <svg aria-hidden width={box.width} height={units * size} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
+          {theme.graphics.marks === "drawn" ? <svg aria-hidden width={box.width} height={units * size} style={{ position: "absolute", left: 0, top: 0, overflow: "visible" }}>
             <Stroke
               path={`M${start.x} ${start.y} C ${bend} ${start.y}, ${bend} ${(start.y + end.y) / 2}, ${end.x} ${end.y}`}
               drawn={Math.min(1, resultShare * 1.25)}
@@ -139,7 +140,9 @@ export function Comparison({
               color={accent}
               width={size * 0.085}
             />
-          </svg>
+          </svg> : (
+            <div style={{ position: "absolute", left: 0, top: resultTop + size * 0.25, width: box.width * Math.min(1, resultShare * 1.25), height: 3, backgroundColor: theme.colors.line }} />
+          )}
           <div
             style={{
               position: "absolute",

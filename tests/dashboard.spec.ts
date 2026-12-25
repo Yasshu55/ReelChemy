@@ -56,6 +56,7 @@ test("turns a video, a picture and a wish into a finished MP4", async ({ page })
   await box(page).locator('input[type="file"]').last().setInputFiles([imageFile]);
   await box(page).getByRole("textbox", { name: /shows$/ }).fill("My unpaid invoices");
   await box(page).getByRole("textbox", { name: "What you want" }).fill("Keep it calm");
+  await box(page).getByRole("radio", { name: "Studio Cards" }).check({ force: true });
   await page.screenshot({ path: test.info().outputPath("box.png"), fullPage: true });
   await create.click();
   await expect(box(page).getByRole("status")).toContainText("Processing has started.", { timeout: 60_000 });
@@ -73,9 +74,11 @@ test("turns a video, a picture and a wish into a finished MP4", async ({ page })
   const project = await read(page, id);
   expect(project.versions).toHaveLength(2);
   expect(project.assets).toMatchObject([{ description: "My unpaid invoices", status: "ready" }]);
-  expect(project.run).toMatchObject({ mode: "full", note: null });
+  expect(project.run).toMatchObject({ mode: "full", style: "studio-cards", note: null });
+  expect(project.current!.edl.style).toMatchObject({ id: "studio-cards", name: "Studio Cards" });
   const { asked } = (await (await fetch(`${STAND_IN}/control`)).json()) as { asked: unknown[] };
   expect(JSON.stringify(asked)).toContain("Keep it calm");
+  expect(JSON.stringify(asked)).toContain("# Studio Cards");
 
   const folder = await mkdtemp(path.join(os.tmpdir(), "reelchemy-dashboard-"));
   try {

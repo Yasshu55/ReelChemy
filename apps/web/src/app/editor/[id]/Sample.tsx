@@ -1,5 +1,5 @@
 import { assetIdsOf, type Scene, type SceneElement } from "@reelchemy/edl";
-import { ACCENT, type Box, divide, GRID, INK, PAPER, SHEET, type Stage } from "@reelchemy/remotion";
+import { type Box, divide, speakerSurface, type Stage } from "@reelchemy/remotion";
 
 /** Lengths of the bars. They stand for no figure. */
 const BARS = [1, 0.62, 0.38, 0.24];
@@ -12,13 +12,14 @@ function Part({ element, stage, box, picture, isOnPaper }: {
   isOnPaper: boolean;
 }) {
   const { x, y, width, height } = box;
+  const { accent: ACCENT, bar: BAR, ink: INK, sheet: SHEET } = stage.theme.colors;
   if (element.kind === "comparison") {
     const rows = element.factIds.length + (element.result ? 1 : 0);
     const row = height / rows;
     return (
       <>
         {element.factIds.map((id, index) => (
-          <rect key={id} x={x} y={y + index * row + row * 0.35} width={width * BARS[index]!} height={row * 0.35} rx={14} fill={index === element.factIds.length - 1 ? ACCENT : INK} />
+          <rect key={id} x={x} y={y + index * row + row * 0.35} width={width * BARS[index]!} height={row * 0.35} rx={14} fill={index === element.factIds.length - 1 ? ACCENT : BAR} />
         ))}
         {element.result && <rect x={x} y={y + (rows - 1) * row + row * 0.3} width={width * 0.5} height={row * 0.5} rx={24} fill={INK} />}
       </>
@@ -84,8 +85,9 @@ export function Sample({ scene, stage, pictures }: {
   pictures: Record<string, { url: string; durationMs?: number }>;
 }) {
   const { width: WIDTH, height: HEIGHT, format } = stage;
-  const { speaker, graphic, caption } = stage.layouts[scene.layout];
-  const isOnPaper = scene.layout !== "speaker";
+  const { speaker, graphic, panel, caption } = stage.layouts[scene.layout];
+  const { paper: PAPER, grid: GRID, ink: INK, sheet: SHEET } = stage.theme.colors;
+  const isOnPaper = scene.layout !== "speaker" || speakerSurface(stage) === "paper";
   const boxes = divide(graphic, scene.elements);
   const { x, y, width, height, radius } = speaker;
   const middle = x + width / 2;
@@ -94,6 +96,7 @@ export function Sample({ scene, stage, pictures }: {
     <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label="Example of the layout" className={`${format === "horizontal" ? "w-32" : "w-20"} shrink-0 self-start rounded-lg`}>
       <rect width={WIDTH} height={HEIGHT} fill={PAPER} />
       <path d={[1, 2, 3].map((n) => `M0 ${(HEIGHT * n) / 4}H${WIDTH}M${(WIDTH * n) / 4} 0V${HEIGHT}`).join("")} stroke={GRID} strokeWidth={8} />
+      {panel && <rect x={panel.x} y={panel.y} width={panel.width} height={panel.height} rx={panel.radius} fill={SHEET} stroke={GRID} strokeWidth={8} />}
       <svg x={x} y={y} width={width} height={height} viewBox={`${x} ${y} ${width} ${height}`}>
         <rect x={x} y={y} width={width} height={height} rx={radius} fill="#404040" />
         <circle cx={middle} cy={y + height * 0.38} r={head} fill="#A3A3A3" />

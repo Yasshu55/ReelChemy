@@ -19,6 +19,7 @@ export function Takeaway({
   box,
   frame,
   endFrame,
+  theme,
 }: ElementProps & {
   words: readonly (WordToken & { startFrame: number })[];
   style: CaptionStyle;
@@ -28,7 +29,7 @@ export function Takeaway({
   const words = spoken.map((word, index) =>
     index === spoken.length - 1 ? { ...word, text: word.text.replace(/(?<=.)[,;:]$/u, "") } : word,
   );
-  const colors = textColors(style, surface);
+  const colors = textColors(style, surface, theme);
   const space = { fontSize: SIZE, width: box.width * 0.98, height: box.height, uppercase: style.uppercase };
   const lines = planLines(words, space);
   const underline = underlineWidth(words, lines);

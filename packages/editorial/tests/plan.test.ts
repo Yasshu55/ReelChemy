@@ -3,11 +3,14 @@ import {
   compileInitialEdl,
   type EdlV1,
   normalizeWords,
+  ORIGINAL_STYLE,
+  StyleSchema,
   type TranscriptWord,
 } from "@reelchemy/edl";
 import { describe, expect, it } from "vitest";
 import {
   applyGroups,
+  askForPlan,
   changeScene,
   describeVideo,
   EVIDENCE_EXAMPLE,
@@ -21,6 +24,7 @@ import {
   readCorrections,
   readPlan,
   RUBRIC,
+  stylePart,
   SYSTEM,
   sceneOf,
   toPatch,
@@ -88,6 +92,30 @@ const group = (kind: string, operations: object[], more: object = {}) =>
 const cut = (from: number, to: number) => ({ op: "toggle_words_deleted", wordIds: ids(from, to), deleted: true });
 const read = (groups: unknown[], where = context) => readPlan(JSON.stringify({ summary: "An edit", groups }), where);
 const comparison = { kind: "comparison", version: 1, factIds: ["fact_w_0015", "fact_w_0022"], result: { operation: "difference", factId: "fact_w_0025" } };
+
+describe("a style", () => {
+  const style = StyleSchema.parse({ id: "calm", name: "Calm", uses: { layouts: ["speaker", "split"], graphics: ["takeaway", "comparison"], handwriting: false, scenesPerMinute: 6 } });
+  const styled = { ...context, edl: { ...context.edl, style } };
+
+  it("tells the model its own rules and limits, before the wish", () => {
+    const part = stylePart(style, "# Calm\nNever shout.");
+    expect(part).toContain("# Calm\nNever shout.\nUse only these layouts: speaker, split.\nUse only these kinds of elements: takeaway, comparison.\nUse no handwriting.\nAt most 6 scenes in a minute.");
+    const video = describeVideo(styled.edl, styled.analysis, []);
+    expect(askForPlan(video, "Calm", false, undefined, part)).toMatch(/At most 6 scenes in a minute\.\n\nThe user's wish for this edit:\nCalm$/);
+    expect(stylePart(ORIGINAL_STYLE, undefined).trim()).toBe("The style of this video. Where it differs from the general rules, the style counts.");
+    expect(stylePart(undefined, undefined)).toBe("");
+  });
+
+  it("refuses what it does not have, and writes nothing by hand", () => {
+    const { groups, problems } = read([
+      group("captions", [{ op: "set_word_lettering", wordIds: ids(1, 2), lettering: "script" }, { op: "set_word_emphasis", wordIds: ids(3, 4), emphasis: "accent" }]),
+      group("scene", [scene(1, 7)]),
+      group("scene", [scene(8, 26, { layout: "corner", elements: [comparison] })]),
+    ], styled);
+    expect(groups.map(({ kind, operations }) => [kind, operations.length])).toEqual([["captions", 1]]);
+    expect(problems.join("\n")).toMatch(/has no element "paper_stack"[^]*has no layout "corner"\. Use one of these: speaker, split/);
+  });
+});
 
 describe("the instructions", () => {
   it("shows an example that works", () => {

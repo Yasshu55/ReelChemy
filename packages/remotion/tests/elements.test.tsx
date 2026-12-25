@@ -10,8 +10,9 @@ import { Clip } from "../src/scenes/Clip.tsx";
 import { placeOf } from "../src/scenes/Evidence.tsx";
 import { captionArea, Graphics } from "../src/scenes/SceneLayer.tsx";
 import { cameraAt, getShots, type Shot, STAGES } from "../src/scenes/stage.ts";
-import { ACCENT, HIGHLIGHT } from "../src/theme.ts";
+import { ORIGINAL } from "../src/theme.ts";
 
+const { accent: ACCENT, marker: HIGHLIGHT } = ORIGINAL.colors;
 const { width: WIDTH, height: HEIGHT, layouts: LAYOUTS, bandArea: BAND_AREA } = STAGES.vertical;
 
 // Outside a video these need the browser. Only what they are given matters.
@@ -170,7 +171,7 @@ describe("a clip", () => {
     return [...(element.type === type ? [element] : []), ...find(inner, type)];
   };
   const clipOf = (assetId: string, box = BAND_AREA) =>
-    Clip({ element: { kind: "clip", version: 1, assetId, treatment: "full" }, file: files[assetId], box, frame: 130, startFrame: 100, endFrame: 190, isReturning: false, accent: ACCENT });
+    Clip({ element: { kind: "clip", version: 1, assetId, treatment: "full" }, file: files[assetId], box, frame: 130, startFrame: 100, endFrame: 190, isReturning: false, accent: ACCENT, theme: ORIGINAL });
 
   it("fills the scene with silent film, from its start again if it is short", () => {
     const parts = find(clipOf(film), Sequence).map(({ props }) => [props.from, props.durationInFrames]);

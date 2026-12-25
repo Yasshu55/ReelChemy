@@ -7,7 +7,7 @@ import { createUpload, type PutOptions, type UploadError } from "./upload-client
 
 type ApiFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
-export type StartChoice = Pick<RunView, "mode" | "model" | "pace" | "format" | "footage"> & { wish: string };
+export type StartChoice = Pick<RunView, "mode" | "model" | "pace" | "format" | "style" | "footage"> & { wish: string };
 export interface StartPicture {
   id: string;
   file: File;

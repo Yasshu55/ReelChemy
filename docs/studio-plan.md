@@ -1,6 +1,6 @@
 # ReelChemy Studio: styles, people and horizontal video
 
-**Draft of 25 December 2026, waiting for the owner's yes.** Nothing here is built. After approval, the contracts go into SPEC.md and the tickets into PLAN.md.
+**Approved on 25 December 2026. S1, S2 and S3 are built.** The contracts are in SPEC.md, and what was done is in PLAN.md under "Studio".
 
 ## 1. What we are building
 

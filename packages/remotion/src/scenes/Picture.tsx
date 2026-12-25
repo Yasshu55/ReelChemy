@@ -1,6 +1,5 @@
 import type { SceneElement } from "@reelchemy/edl";
 import { Img } from "remotion";
-import { SHEET } from "../theme.ts";
 import type { ElementProps } from "./element.ts";
 import { PaperStack } from "./PaperStack.tsx";
 import { arrive } from "./stage.ts";
@@ -26,7 +25,7 @@ export function Picture({
   /** Undefined while it is missing. The editor says so, and an export refuses. */
   file: AssetFile | undefined;
 }) {
-  const { box, frame, startFrame, endFrame } = props;
+  const { box, frame, startFrame, endFrame, theme: { colors, motion } } = props;
   if (element.treatment === "stack") {
     return (
       <PaperStack
@@ -56,10 +55,10 @@ export function Picture({
         boxSizing: "border-box",
         padding: edge,
         borderRadius: 24,
-        backgroundColor: SHEET,
+        backgroundColor: colors.sheet,
         boxShadow: "0 18px 48px rgba(68, 48, 20, 0.22)",
         opacity: shown,
-        transform: `translateY(${(1 - shown) * 60}px) rotate(${-1.5 * shown}deg)`,
+        transform: `translateY(${(1 - shown) * 60 * motion.rise}px) rotate(${-1.5 * motion.tilt * shown}deg)`,
       }}
     >
       <Img src={file.url} style={{ display: "block", width, height, borderRadius: 12 }} />

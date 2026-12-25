@@ -43,10 +43,15 @@ export function Caption({
   const { surface } = placement;
   const activeIndex = page.words.findLastIndex((w) => w.startFrame <= frame);
   // The outline of Bold Pop reads on paper as it is.
-  const colors = textColors(style, style.preset === "bold-pop" ? "footage" : surface);
+  const colors = textColors(style, style.preset === "bold-pop" ? "footage" : surface, stage.theme);
   const lines = isSignature
     ? planLines(page.words, spaceFor(style, stage, placement), (index) => page.tied?.[index] ?? false)
     : null;
+  const { blockRadius } = stage.theme.captions;
+  const corners = (before: boolean, after: boolean) => [before, after, after, before].map((isJoined) => (isJoined ? "0" : `${blockRadius}em`)).join(" ");
+  /** Words of one focus on one line share a block, so only its ends are round. */
+  const joins = (index: number) =>
+    index !== lines?.secondLineAt && [index - 1, index].every((at) => page.words[at] && page.words[at].emphasis !== "none");
   const underline = lines && underlineWidth(page.words, lines);
   return (
     <div
@@ -78,6 +83,7 @@ export function Caption({
               textColor={colors.text}
               highlightColor={colors.focus}
               surface={surface}
+              {...(blockRadius > 0 ? { blockRadius: corners(joins(index), joins(index + 1)) } : {})}
               {...(index === page.words.length - 1 ? { underline } : {})}
             />
           </span>

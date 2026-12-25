@@ -20,13 +20,3 @@ export const INITIAL_PLACE: Record<VideoFormat, Pick<CaptionStyle, "positionY" |
   vertical: { positionY: 72, fontSize: 84, wordsPerLine: 4 },
   horizontal: { positionY: 85, fontSize: 60, wordsPerLine: 5 },
 };
-
-/** Moves what the user left as it was to its place in the other format. */
-export function moveCaptions(style: CaptionStyle, from: VideoFormat, to: VideoFormat): CaptionStyle {
-  const [before, after] = [INITIAL_PLACE[from], INITIAL_PLACE[to]];
-  const moved = { ...style };
-  for (const field of ["positionY", "fontSize", "wordsPerLine"] as const) {
-    if (style[field] === before[field]) moved[field] = after[field];
-  }
-  return moved;
-}

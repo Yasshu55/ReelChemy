@@ -1,10 +1,10 @@
 export * from "./audio-track.ts";
 export * from "./captions/pages.ts";
 export * from "./splice.ts";
+export { findStyleProblems } from "./style-check.ts";
 export * from "./TalkingHeadComp.tsx";
 export { loadDesignFonts, usesDesignFonts } from "./fonts.ts";
 export type { AssetFile, AssetFiles } from "./scenes/Picture.tsx";
 export { writeFigure } from "./scenes/figures.ts";
 export { divide } from "./scenes/SceneLayer.tsx";
-export { ACCENT, GRID, INK, PAPER, SHEET } from "./theme.ts";
-export { type Box, type Stage, stageOf } from "./scenes/stage.ts";
+export { type Box, speakerSurface, type Stage, stageOf } from "./scenes/stage.ts";
