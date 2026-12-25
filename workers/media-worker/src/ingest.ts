@@ -36,6 +36,8 @@ type IngestInput = z.infer<typeof InputSchema>;
 type IngestResult = {
   durationMs: number;
   frames: number;
+  /** The size of the master. */
+  picture: { width: number; height: number };
   playbackKey: string;
   audioKey: string;
   analysis: Analysis;
@@ -116,6 +118,7 @@ async function ingest(
     return {
       durationMs,
       frames: master.frames,
+      picture: master.picture,
       playbackKey,
       audioKey,
       analysis,

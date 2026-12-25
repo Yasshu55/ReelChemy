@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Caption } from "../src/captions/CaptionLayer.tsx";
 import { readableOn } from "../src/captions/HighlightBox.tsx";
-import { getCaptionPages, pageAt } from "../src/index.ts";
+import { getCaptionPages, pageAt, stageOf } from "../src/index.ts";
 
 type Word = [text: string, startMs: number, endMs: number, changes?: Partial<WordToken>];
 type Options = Partial<EdlV1["captionStyle"]> & { keeps?: [number, number][] };
@@ -44,7 +44,7 @@ function drawnAt(edl: EdlV1, frame: number) {
   const page = pageAt(getCaptionPages(edl), frame);
   if (!page) return null;
   const html = renderToStaticMarkup(
-    <Caption page={page} frame={frame} style={edl.captionStyle} />,
+    <Caption page={page} frame={frame} style={edl.captionStyle} stage={stageOf(edl.meta)} />,
   );
   const parts = html.split(/(?=<span style="font-size)/).slice(1);
   return {

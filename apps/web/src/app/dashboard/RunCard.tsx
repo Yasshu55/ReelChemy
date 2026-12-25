@@ -1,5 +1,6 @@
 "use client";
 
+import { formatOf } from "@reelchemy/edl";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { startProcessing } from "@/lib/ingest-client";
@@ -97,13 +98,15 @@ export function RunCard({ projectId }: { projectId: string }) {
   const { project } = seen;
   const { steps, percent, failure, note, videoUrl } = progress;
   const credits = videoUrl ? creditsOf(project) : [];
+  const meta = project.current?.edl.meta;
+  const isWide = meta ? formatOf(meta) === "horizontal" : project.run?.format === "horizontal";
   const copy = async () => {
     await navigator.clipboard.writeText(credits.map(({ credit }) => credit).join("\n")).catch(() => undefined);
     setCopied(true);
   };
   return (
     <section aria-label="Your video" className="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-sm sm:flex-row">
-      <div className="aspect-9/16 w-full max-w-64 shrink-0 self-center overflow-hidden rounded-xl bg-raised sm:self-start">
+      <div className={`${isWide ? "aspect-16/9 max-w-md" : "aspect-9/16 max-w-64"} w-full shrink-0 self-center overflow-hidden rounded-xl bg-raised sm:self-start`}>
         {videoUrl ? (
           <video
             controls

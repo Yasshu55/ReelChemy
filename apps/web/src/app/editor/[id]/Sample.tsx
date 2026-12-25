@@ -1,11 +1,12 @@
 import { assetIdsOf, type Scene, type SceneElement } from "@reelchemy/edl";
-import { ACCENT, BAND_AREA, type Box, divide, GRID, HEIGHT, INK, LAYOUTS, PAPER, SHEET, WIDTH } from "@reelchemy/remotion";
+import { ACCENT, type Box, divide, GRID, INK, PAPER, SHEET, type Stage } from "@reelchemy/remotion";
 
 /** Lengths of the bars. They stand for no figure. */
 const BARS = [1, 0.62, 0.38, 0.24];
 
-function Part({ element, box, picture, isOnPaper }: {
+function Part({ element, stage, box, picture, isOnPaper }: {
   element: SceneElement;
+  stage: Stage;
   box: Box;
   picture: string | undefined;
   isOnPaper: boolean;
@@ -36,7 +37,8 @@ function Part({ element, box, picture, isOnPaper }: {
     return <rect x={x + width * 0.15} y={y + height * 0.3} width={width * 0.7} height={height * 0.35} rx={30} fill={ACCENT} />;
   }
   if (element.kind === "card") {
-    return <rect x={WIDTH * 0.08} y={HEIGHT * 0.84} width={WIDTH * 0.62} height={HEIGHT * 0.07} rx={30} fill={element.role === "action" ? ACCENT : "#FFFFFF"} />;
+    const area = stage.cardArea(72);
+    return <rect x={area.x} y={area.y} width={area.width * 0.7} height={area.height * 0.75} rx={30} fill={element.role === "action" ? ACCENT : "#FFFFFF"} />;
   }
   if (element.kind === "clip" && element.treatment === "full") {
     return picture ? (
@@ -75,21 +77,23 @@ const stillOf = (picture: { url: string; durationMs?: number } | undefined) =>
  * How a scene divides the picture: the real layout with stand-in shapes. The
  * real graphic is made only after the user said yes (SPEC.md §6.7).
  */
-export function Sample({ scene, pictures }: {
+export function Sample({ scene, stage, pictures }: {
   scene: Omit<Scene, "id">;
+  stage: Stage;
   /** Those in memory. A clip has a length, and gets a stand-in shape. */
   pictures: Record<string, { url: string; durationMs?: number }>;
 }) {
-  const { speaker, graphic, caption } = LAYOUTS[scene.layout];
+  const { width: WIDTH, height: HEIGHT, format } = stage;
+  const { speaker, graphic, caption } = stage.layouts[scene.layout];
   const isOnPaper = scene.layout !== "speaker";
   const boxes = divide(graphic, scene.elements);
   const { x, y, width, height, radius } = speaker;
   const middle = x + width / 2;
   const head = width * 0.17;
   return (
-    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label="Example of the layout" className="w-20 shrink-0 self-start rounded-lg">
+    <svg viewBox={`0 0 ${WIDTH} ${HEIGHT}`} role="img" aria-label="Example of the layout" className={`${format === "horizontal" ? "w-32" : "w-20"} shrink-0 self-start rounded-lg`}>
       <rect width={WIDTH} height={HEIGHT} fill={PAPER} />
-      <path d={`M0 480H${WIDTH}M0 960H${WIDTH}M0 1440H${WIDTH}M360 0V${HEIGHT}M720 0V${HEIGHT}`} stroke={GRID} strokeWidth={8} />
+      <path d={[1, 2, 3].map((n) => `M0 ${(HEIGHT * n) / 4}H${WIDTH}M${(WIDTH * n) / 4} 0V${HEIGHT}`).join("")} stroke={GRID} strokeWidth={8} />
       <svg x={x} y={y} width={width} height={height} viewBox={`${x} ${y} ${width} ${height}`}>
         <rect x={x} y={y} width={width} height={height} rx={radius} fill="#404040" />
         <circle cx={middle} cy={y + height * 0.38} r={head} fill="#A3A3A3" />
@@ -99,12 +103,13 @@ export function Sample({ scene, pictures }: {
         <Part
           key={index}
           element={element}
-          box={element.kind === "clip" && element.treatment === "full" && scene.layout === "band" ? BAND_AREA : boxes[index]!}
+          stage={stage}
+          box={element.kind === "clip" && element.treatment === "full" && scene.layout === "band" ? stage.bandArea : boxes[index]!}
           picture={stillOf(pictures[assetIdsOf(element).at(-1) ?? ""])}
           isOnPaper={isOnPaper}
         />
       ))}
-      <rect x={WIDTH * 0.25} y={((caption?.center ?? 72) / 100) * HEIGHT - 28} width={WIDTH * 0.5} height={56} rx={28} fill={isOnPaper ? INK : "#FFFFFF"} />
+      <rect x={WIDTH * 0.25} y={((caption?.center ?? (format === "horizontal" ? 85 : 72)) / 100) * HEIGHT - 28} width={WIDTH * 0.5} height={56} rx={28} fill={isOnPaper ? INK : "#FFFFFF"} />
     </svg>
   );
 }

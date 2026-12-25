@@ -217,6 +217,7 @@ export function success(
     latencyMs: 5_000,
     durationMs: 3_000,
     frames: 90,
+    picture: { width: 1080, height: 1920 },
     ...mediaKeys(job.projectId, job.jobId),
     analysis: {
       sourceDurationMs: 3_000,

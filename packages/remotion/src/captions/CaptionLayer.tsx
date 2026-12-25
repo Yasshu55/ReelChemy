@@ -2,7 +2,7 @@ import type { CaptionPreset, CaptionStyle, EdlV1 } from "@reelchemy/edl";
 import { type ComponentType, Fragment, useMemo } from "react";
 import { useCurrentFrame } from "remotion";
 import { FONT_FAMILY } from "../fonts.ts";
-import type { Shot } from "../scenes/stage.ts";
+import type { Shots, Stage } from "../scenes/stage.ts";
 import { textColors } from "../theme.ts";
 import { planLines, underlineWidth } from "../typeset.ts";
 import { BoldPop } from "./BoldPop.tsx";
@@ -14,7 +14,7 @@ import {
   getCaptionPages,
   pageAt,
 } from "./pages.ts";
-import { MARGIN, placeCaption, type Placement, spaceFor, speakerPlacement } from "./placement.ts";
+import { placeCaption, type Placement, spaceFor, speakerPlacement } from "./placement.ts";
 import { Signature } from "./Signature.tsx";
 
 const PRESETS: Record<CaptionPreset, ComponentType<CaptionWordProps>> = {
@@ -29,11 +29,13 @@ export function Caption({
   page,
   frame,
   style,
-  placement = speakerPlacement(style),
+  stage,
+  placement = speakerPlacement(style, stage),
 }: {
   page: CaptionPage;
   frame: number;
   style: CaptionStyle;
+  stage: Stage;
   placement?: Placement;
 }) {
   const Word = PRESETS[style.preset];
@@ -43,7 +45,7 @@ export function Caption({
   // The outline of Bold Pop reads on paper as it is.
   const colors = textColors(style, style.preset === "bold-pop" ? "footage" : surface);
   const lines = isSignature
-    ? planLines(page.words, spaceFor(style, placement.height), (index) => page.tied?.[index] ?? false)
+    ? planLines(page.words, spaceFor(style, stage, placement), (index) => page.tied?.[index] ?? false)
     : null;
   const underline = lines && underlineWidth(page.words, lines);
   return (
@@ -52,8 +54,8 @@ export function Caption({
       style={{
         position: "absolute",
         top: `${placement.center}%`,
-        left: `${MARGIN}%`,
-        right: `${MARGIN}%`,
+        left: `${placement.left}%`,
+        right: `${placement.right}%`,
         transform: "translateY(-50%)",
         textAlign: "center",
         fontFamily: FONT_FAMILY,
@@ -85,11 +87,11 @@ export function Caption({
   );
 }
 
-export function CaptionLayer({ edl, shots }: { edl: EdlV1; shots: readonly Shot[] }) {
+export function CaptionLayer({ edl, shots }: { edl: EdlV1; shots: Shots }) {
   const frame = useCurrentFrame();
   const pages = useMemo(() => getCaptionPages(edl), [edl]);
   const page = pageAt(pages, frame);
   if (!page) return null;
   const placement = placeCaption(shots, frame, edl.captionStyle, page.endFrame - 1);
-  return <Caption page={page} frame={frame} style={edl.captionStyle} placement={placement} />;
+  return <Caption page={page} frame={frame} style={edl.captionStyle} stage={shots.stage} placement={placement} />;
 }

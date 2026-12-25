@@ -1,0 +1,2 @@
+ALTER TABLE "edit_runs" ADD COLUMN "format" text DEFAULT 'auto' NOT NULL;--> statement-breakpoint
+ALTER TABLE "edit_runs" ADD CONSTRAINT "edit_runs_format_check" CHECK ("edit_runs"."format" in ('auto', 'vertical', 'horizontal'));

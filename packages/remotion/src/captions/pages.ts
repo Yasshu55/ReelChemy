@@ -1,5 +1,5 @@
 import { buildSchedule, type PlacedWord, placeWords, type WordToken } from "@reelchemy/edl";
-import { getShots, layoutMoves } from "../scenes/stage.ts";
+import { getShots, layoutMoves, stageOf } from "../scenes/stage.ts";
 import { speakerSpace } from "./placement.ts";
 import { findTies, groupPhrases, type PhraseEdl, takeawayWords } from "./phrases.ts";
 import type { Surface } from "../theme.ts";
@@ -43,7 +43,7 @@ function groupByCount(edl: PhraseEdl): PlacedWord[][] {
 export function getCaptionPages(edl: PhraseEdl): CaptionPage[] {
   const { ranges } = buildSchedule(edl.keepSegments);
   const isSignature = edl.captionStyle.preset === "signature";
-  const groups = isSignature ? groupPhrases(edl, speakerSpace(edl.captionStyle)) : groupByCount(edl);
+  const groups = isSignature ? groupPhrases(edl, speakerSpace(edl.captionStyle, stageOf(edl.meta))) : groupByCount(edl);
   // Gone before the picture moves over it.
   const moves = isSignature ? layoutMoves(getShots(edl)) : [];
   const large = takeawayWords(edl);

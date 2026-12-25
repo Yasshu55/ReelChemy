@@ -7,7 +7,7 @@ import { type CaptionPreset, type EdlV1, EdlV1Schema } from "@reelchemy/edl";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Caption } from "../src/captions/CaptionLayer.tsx";
-import { getCaptionPages, getVideoMetadata, pageAt } from "../src/index.ts";
+import { getCaptionPages, getVideoMetadata, pageAt, stageOf } from "../src/index.ts";
 
 const text = readFileSync(new URL("../../../tests/fixtures/legacy-edl.json", import.meta.url), "utf8");
 const saved = JSON.parse(text) as EdlV1;
@@ -17,7 +17,7 @@ const { durationInFrames } = getVideoMetadata(saved);
 const draw = (preset: CaptionPreset, frame: number) => {
   const page = pageAt(pages, frame);
   const style = { ...saved.captionStyle, preset };
-  return page ? renderToStaticMarkup(<Caption page={page} frame={frame} style={style} />) : "";
+  return page ? renderToStaticMarkup(<Caption page={page} frame={frame} style={style} stage={stageOf(saved.meta)} />) : "";
 };
 const startOf = (wordId: string) =>
   pages.flatMap((page) => page.words).find(({ id }) => id === wordId)!.startFrame;

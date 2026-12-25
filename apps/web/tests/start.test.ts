@@ -5,7 +5,7 @@ import type { ExportState } from "../src/lib/render-client.ts";
 import { creditsOf, describeRun } from "../src/lib/run-progress.ts";
 import { createStart, type StartChoice } from "../src/lib/start-client.ts";
 
-const choice: StartChoice = { mode: "full", model: "opus", pace: "gentle", footage: false, wish: " " };
+const choice: StartChoice = { mode: "full", model: "opus", pace: "gentle", format: "auto", footage: false, wish: " " };
 const picture = (name: string, note = "", size = 4) => ({ id: name, note, file: new File([new Uint8Array(size)], name, { type: "image/png" }) });
 
 function start(changes: Partial<StartChoice> = {}, pictures = [picture("IMG_1.png"), picture("b.png", "  After  ")]) {
@@ -41,7 +41,7 @@ describe("the start", () => {
     const paths = calls.map(({ path }) => path);
     expect(paths.slice(0, 2)).toEqual(["presign", "run"]);
     expect(paths.at(-1)).toBe("ingest");
-    expect(calls[1]!.body).toEqual({ mode: "full", model: "opus", pace: "gentle", footage: false, wish: "Calm" });
+    expect(calls[1]!.body).toEqual({ mode: "full", model: "opus", pace: "gentle", format: "auto", footage: false, wish: "Calm" });
     // A picture without a note is named by its file.
     expect(calls.filter(({ path }) => path === "assets").map(({ body }) => body.description)).toEqual(["IMG_1", "After"]);
   });
@@ -79,7 +79,7 @@ describe("the start", () => {
 describe("the progress", () => {
   type Run = NonNullable<Project["run"]>;
   const run = (changes: Partial<Run> = {}): Run => ({
-    mode: "full", model: "sonnet", pace: "gentle", footage: true, step: "waiting", note: null, errorCode: null, renderJobId: null, leftOut: [], ...changes,
+    mode: "full", model: "sonnet", pace: "gentle", format: "auto", footage: true, step: "waiting", note: null, errorCode: null, renderJobId: null, leftOut: [], ...changes,
   });
   const at = (changes: Partial<Run>, render: ExportState | null = null, status: Project["status"] = "ready") =>
     describeRun({ status, errorCode: null, run: run(changes) }, render);

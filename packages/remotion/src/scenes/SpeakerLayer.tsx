@@ -1,7 +1,7 @@
 import type { EdlV1 } from "@reelchemy/edl";
 import type { ReactNode } from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
-import { cameraAt, HEIGHT, placePicture, type Shot, WIDTH } from "./stage.ts";
+import { cameraAt, placePicture, type Shots } from "./stage.ts";
 
 /**
  * Moves, scales and clips the one video of the speaker. The elements stay the
@@ -12,14 +12,15 @@ export function SpeakerLayer({
   focus,
   children,
 }: {
-  shots: readonly Shot[];
+  shots: Shots;
   focus: EdlV1["speakerFocus"];
   children: ReactNode;
 }) {
   const camera = cameraAt(shots, useCurrentFrame());
   const { window } = camera;
-  const { scale, x, y } = placePicture(camera, focus);
-  const isFull = window.width === WIDTH && window.height === HEIGHT;
+  const { width, height } = shots.stage;
+  const { scale, x, y } = placePicture(camera, shots.stage, focus);
+  const isFull = window.width === width && window.height === height;
   return (
     <div
       style={{
@@ -37,8 +38,8 @@ export function SpeakerLayer({
       <div
         style={{
           position: "absolute",
-          width: WIDTH,
-          height: HEIGHT,
+          width,
+          height,
           ...(scale === 1 && x === 0 && y === 0
             ? {}
             : { transformOrigin: "0 0", transform: `translate(${x}px, ${y}px) scale(${scale})` }),

@@ -9,8 +9,10 @@ import { type AssetFiles, getCaptionPages, pageAt } from "../src/index.ts";
 import { Clip } from "../src/scenes/Clip.tsx";
 import { placeOf } from "../src/scenes/Evidence.tsx";
 import { captionArea, Graphics } from "../src/scenes/SceneLayer.tsx";
-import { BAND_AREA, cameraAt, getShots, HEIGHT, LAYOUTS, WIDTH } from "../src/scenes/stage.ts";
+import { cameraAt, getShots, type Shot, STAGES } from "../src/scenes/stage.ts";
 import { ACCENT, HIGHLIGHT } from "../src/theme.ts";
+
+const { width: WIDTH, height: HEIGHT, layouts: LAYOUTS, bandArea: BAND_AREA } = STAGES.vertical;
 
 // Outside a video these need the browser. Only what they are given matters.
 vi.mock("remotion", async (original) => ({
@@ -192,6 +194,16 @@ describe("a clip", () => {
   });
 });
 
+describe.each(Object.values(STAGES))("captions before a band in a $format video", (stage) => {
+  it("stay readable on the paper of the scene before", () => {
+    const [paper, , rest] = getShots(show("Sleep more,", "write daily.", "graphic", { kind: "clip", assetId: film, treatment: "photo" }));
+    const all: Shot[] = [{ ...paper!, layout: "graphic", startFrame: 0, endFrame: 60 }, { ...rest!, layout: "band", startFrame: 60, endFrame: 120 }];
+    const shots = Object.assign(all, { stage });
+    expect(placeCaption(shots, 30, base.captionStyle, 59)).toMatchObject({ surface: "paper", center: stage.layouts.graphic.caption!.center });
+    expect(placeCaption(shots, 60, base.captionStyle, 80)).toMatchObject({ surface: "footage", left: stage.bandCaption.left });
+  });
+});
+
 describe("a takeaway beside the speaker", () => {
   const edl = show("Sleep more,", "write daily.", "speaker", { kind: "takeaway", wordIds: id("scroll less,") });
   const shots = getShots(edl);
@@ -207,8 +219,8 @@ describe("a takeaway beside the speaker", () => {
       expect(pageAt(pages, frame)).toBeUndefined();
       expect(draw(frame)).toContain("scroll");
     }
-    const { height } = captionArea(edl.captionStyle);
-    expect(draw(from)).toContain(`top:${captionArea(edl.captionStyle).y + height / 2}px`);
+    const { height } = captionArea(edl.captionStyle, STAGES.vertical);
+    expect(draw(from)).toContain(`top:${captionArea(edl.captionStyle, STAGES.vertical).y + height / 2}px`);
   });
 
   it("is gone when the next caption comes", () => {
@@ -234,7 +246,8 @@ describe("the page behind the speaker", () => {
     const [split, , rest] = getShots(show("Sleep more,", "write daily.", "split", { kind: "clip", assetId: film, treatment: "photo" }));
     const first = { ...split!, startFrame: 0, endFrame: 60, layout: "split" as const };
     const short = { ...rest!, scene: null, layout: "speaker" as const, startFrame: 60, endFrame: 62, framingFrame: 60 };
-    const shots = [first, short, { ...short, startFrame: 62, endFrame: 120, framingFrame: 62 }];
+    const all: Shot[] = [first, short, { ...short, startFrame: 62, endFrame: 120, framingFrame: 62 }];
+    const shots = Object.assign(all, { stage: STAGES.vertical });
     for (let frame = 0; frame < 120; frame += 1) {
       const { window } = cameraAt(shots, frame);
       const html = renderToStaticMarkup(<Graphics on="paper" shots={shots} edl={base} frame={frame} />);

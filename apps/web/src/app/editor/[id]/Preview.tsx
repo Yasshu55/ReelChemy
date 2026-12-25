@@ -1,6 +1,6 @@
 "use client";
 
-import { type EdlV1, usedAssets } from "@reelchemy/edl";
+import { type EdlV1, formatOf, usedAssets, type VideoFormat } from "@reelchemy/edl";
 import {
   buildAudioTrack,
   getVideoMetadata,
@@ -161,7 +161,7 @@ export function Preview(props: PreviewProps) {
 
   if (!shown || !inputProps) {
     return (
-      <Frame>
+      <Frame format={formatOf(edl.meta)}>
         <p role="status" className="text-sm text-muted">
           Loading preview…
         </p>
@@ -171,7 +171,7 @@ export function Preview(props: PreviewProps) {
   const metadata = getVideoMetadata(shown);
   return (
     <div className="flex flex-col gap-3">
-      <Frame>
+      <Frame format={formatOf(metadata)}>
         <Player
           ref={setPlayer}
           component={TalkingHeadComp}
@@ -216,9 +216,10 @@ export function Preview(props: PreviewProps) {
   );
 }
 
-function Frame({ children }: { children: React.ReactNode }) {
+function Frame({ format, children }: { format: VideoFormat; children: React.ReactNode }) {
+  const shape = format === "horizontal" ? "aspect-16/9 w-full max-w-4xl" : "aspect-9/16 h-[min(70dvh,40rem)]";
   return (
-    <div className="mx-auto flex aspect-9/16 h-[min(70dvh,40rem)] items-center justify-center overflow-hidden rounded-xl bg-black">
+    <div className={`mx-auto flex ${shape} items-center justify-center overflow-hidden rounded-xl bg-black`}>
       {children}
     </div>
   );

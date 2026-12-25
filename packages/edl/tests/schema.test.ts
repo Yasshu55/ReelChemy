@@ -44,6 +44,15 @@ function problems(result: {
 }
 
 describe("EDL", () => {
+  it("has one of the two formats, and never a mix of them", () => {
+    const sized = (width: number, height: number) => edl({ meta: { ...base.meta, width, height } });
+    expect(sized(1920, 1080).success).toBe(true);
+    for (const [width, height] of [[1080, 1080], [1920, 1920], [720, 1280]] as const) {
+      expect(problems(sized(width, height)).every((path) => path.startsWith("meta")), `${width}x${height}`).toBe(true);
+      expect(sized(width, height).success).toBe(false);
+    }
+  });
+
   it("fills the documented defaults", () => {
     const parsed = EdlV1Schema.parse(base);
     expect(parsed).toMatchObject({

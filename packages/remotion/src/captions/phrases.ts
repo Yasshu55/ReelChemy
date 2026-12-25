@@ -65,7 +65,7 @@ function findThoughts(edl: Pick<EdlV1, "keepSegments" | "words" | "scenes" | "fa
   return thoughts;
 }
 
-export type PhraseEdl = Pick<EdlV1, "keepSegments" | "words" | "captionStyle" | "scenes" | "facts">;
+export type PhraseEdl = Pick<EdlV1, "meta" | "keepSegments" | "words" | "captionStyle" | "scenes" | "facts">;
 
 /** The words of every caption, in order. */
 export function groupPhrases(edl: PhraseEdl, space: Space): PlacedWord[][] {

@@ -13,7 +13,7 @@ import { List } from "./List.tsx";
 import { Paper } from "./Paper.tsx";
 import { PaperStack } from "./PaperStack.tsx";
 import { type AssetFiles, Picture } from "./Picture.tsx";
-import { BAND_AREA, type Box, cameraAt, cardArea, HEIGHT, LAYOUTS, leaveFrame, MOVE_FRAMES, movingInto, opensOnFootage, type Shot, shotIndexAt, WIDTH } from "./stage.ts";
+import { type Box, cameraAt, leaveFrame, MOVE_FRAMES, movingInto, opensOnFootage, type Shot, shotIndexAt, type Shots, type Stage } from "./stage.ts";
 import { Takeaway } from "./Takeaway.tsx";
 import { Heading, HEADING_HEIGHT } from "./Heading.tsx";
 
@@ -43,9 +43,9 @@ export function divide(area: Box, elements: readonly SceneElement[]): Box[] {
 }
 
 /** Beside the speaker a takeaway takes the place of the caption, clear of the face. */
-export function captionArea(style: EdlV1["captionStyle"]): Box {
-  const { center, height } = speakerPlacement(style);
-  return { ...LAYOUTS.speaker.graphic, y: (center / 100) * HEIGHT - height / 2, height };
+export function captionArea(style: EdlV1["captionStyle"], stage: Stage): Box {
+  const { center, height } = speakerPlacement(style, stage);
+  return { ...stage.layouts.speaker.graphic, y: (center / 100) * stage.height - height / 2, height };
 }
 
 /** Whether an earlier scene that this one refers to already showed the element. */
@@ -54,10 +54,10 @@ function returns(element: SceneElement, scene: Scene, scenes: readonly Scene[]):
   return earlier?.elements.some((other) => JSON.stringify(other) === JSON.stringify(element)) ?? false;
 }
 
-function Elements({ shot, scene, edl, assets, frame, leavesAt }: SceneProps & { frame: number; leavesAt: number }) {
+function Elements({ shot, stage, scene, edl, assets, frame, leavesAt }: SceneProps & { frame: number; leavesAt: number }) {
   const starts = useMemo(() => new Map(placeWords(edl).map(({ word, startFrame }) => [word.id, { ...word, startFrame }])), [edl]);
   const isPaper = shot.layout !== "speaker";
-  const area = { ...LAYOUTS[shot.layout].graphic };
+  const area = { ...stage.layouts[shot.layout].graphic };
   if (scene.heading !== null) {
     area.y += HEADING_HEIGHT;
     area.height -= HEADING_HEIGHT;
@@ -81,7 +81,7 @@ function Elements({ shot, scene, edl, assets, frame, leavesAt }: SceneProps & { 
   return (
     <>
       {scene.heading !== null && (
-        <Heading text={scene.heading} surface={isPaper ? "paper" : "footage"} box={LAYOUTS[shot.layout].graphic} frame={frame} startFrame={shot.startFrame} endFrame={shot.endFrame} />
+        <Heading text={scene.heading} surface={isPaper ? "paper" : "footage"} box={stage.layouts[shot.layout].graphic} frame={frame} startFrame={shot.startFrame} endFrame={shot.endFrame} />
       )}
       {scene.elements.map((element, index) => {
         const props: ElementProps = {
@@ -106,11 +106,11 @@ function Elements({ shot, scene, edl, assets, frame, leavesAt }: SceneProps & { 
           case "list":
             return <List key={index} {...props} element={element} rows={element.rows.map(({ wordIds }) => wordsOf(wordIds))} partFrames={partFrames(element, index)} />;
           case "card":
-            return <Card key={index} {...props} box={cardArea(edl.captionStyle.positionY)} element={element} words={wordsOf(element.wordIds)} detail={wordsOf(element.detailWordIds)} />;
+            return <Card key={index} {...props} box={stage.cardArea(edl.captionStyle.positionY)} element={element} words={wordsOf(element.wordIds)} detail={wordsOf(element.detailWordIds)} />;
           case "clip": {
             const isBand = shot.layout === "band" && element.treatment === "full";
             const isOpening = index === 0 && opensOnFootage(shot);
-            return <Clip key={index} {...props} {...(isBand ? { box: BAND_AREA } : {})} {...(isOpening ? { isReturning: true, startFrame: Math.max(0, shot.startFrame - MOVE_FRAMES) } : {})} element={element} file={assets?.[element.assetId]} />;
+            return <Clip key={index} {...props} {...(isBand ? { box: stage.bandArea } : {})} {...(isOpening ? { isReturning: true, startFrame: Math.max(0, shot.startFrame - MOVE_FRAMES) } : {})} element={element} file={assets?.[element.assetId]} />;
           }
           case "takeaway": {
             // The next caption needs the same place.
@@ -122,7 +122,7 @@ function Elements({ shot, scene, edl, assets, frame, leavesAt }: SceneProps & { 
               <Takeaway
                 key={index}
                 {...props}
-                {...(isPaper ? {} : { box: captionArea(edl.captionStyle), endFrame })}
+                {...(isPaper ? {} : { box: captionArea(edl.captionStyle, stage), endFrame })}
                 words={wordsOf(element.wordIds)}
                 style={edl.captionStyle}
                 surface={isPaper ? "paper" : "footage"}
@@ -137,13 +137,14 @@ function Elements({ shot, scene, edl, assets, frame, leavesAt }: SceneProps & { 
 
 interface SceneProps {
   shot: Shot;
+  stage: Stage;
   scene: Scene;
   edl: EdlV1;
   assets: AssetFiles | undefined;
 }
 
 interface LayerProps {
-  shots: readonly Shot[];
+  shots: Shots;
   edl: EdlV1;
   assets?: AssetFiles | undefined;
   on: "paper" | "footage";
@@ -155,6 +156,7 @@ interface LayerProps {
  * the speaker layout lie on the picture.
  */
 export function Graphics({ shots, edl, assets, on, frame }: LayerProps & { frame: number }) {
+  const { stage } = shots;
   const index = shotIndexAt(shots, frame);
   const shot = shots[index];
   if (!shot) return null;
@@ -167,7 +169,7 @@ export function Graphics({ shots, edl, assets, on, frame }: LayerProps & { frame
   );
   const { window } = cameraAt(shots, frame);
   // Also when a short shot passes while the window is still on its way.
-  const isUncovered = on === "paper" && (window.width < WIDTH || window.height < HEIGHT);
+  const isUncovered = on === "paper" && (window.width < stage.width || window.height < stage.height);
   if (shown.length === 0 && !isUncovered) return null;
   const opening = on === "paper" && goal !== index && opensOnFootage(shots[goal]!) ? shots[goal] : undefined;
 
@@ -182,13 +184,13 @@ export function Graphics({ shots, edl, assets, on, frame }: LayerProps & { frame
         if (!one.scene || opacity === 0) return null;
         return (
           <div key={one.scene.id} style={{ position: "absolute", inset: 0, opacity }}>
-            <Elements shot={one} scene={one.scene} edl={edl} assets={assets} frame={frame} leavesAt={leaveFrame(shots, one)} />
+            <Elements shot={one} stage={stage} scene={one.scene} edl={edl} assets={assets} frame={frame} leavesAt={leaveFrame(shots, one)} />
           </div>
         );
       })}
       {opening?.scene && (
         <div key={opening.scene.id} style={{ position: "absolute", inset: 0 }}>
-          <Elements shot={opening} scene={opening.scene} edl={edl} assets={assets} frame={frame} leavesAt={opening.endFrame} />
+          <Elements shot={opening} stage={stage} scene={opening.scene} edl={edl} assets={assets} frame={frame} leavesAt={opening.endFrame} />
         </div>
       )}
     </>

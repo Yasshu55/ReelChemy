@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { mentionsNumber } from "./facts.ts";
+import { FORMATS, VIDEO_FORMATS } from "./format.ts";
 
 /*
  * Contracts from SPEC.md §4. Absolute times are integer milliseconds on the
@@ -452,12 +453,18 @@ function checkScenes(
 export const EdlV1Schema = z
   .strictObject({
     version: z.literal(1),
-    meta: z.strictObject({
-      fps: z.literal(30),
-      width: z.literal(1080),
-      height: z.literal(1920),
-      sourceDurationMs: z.number().int().positive().max(MAX_SOURCE_DURATION_MS),
-    }),
+    meta: z
+      .strictObject({
+        fps: z.literal(30),
+        width: z.literal([1080, 1920]),
+        height: z.literal([1920, 1080]),
+        sourceDurationMs: z.number().int().positive().max(MAX_SOURCE_DURATION_MS),
+        /** The size of the source as the master shows it. Missing in older documents. */
+        picture: z.strictObject({ width: z.int().positive(), height: z.int().positive() }).optional(),
+      })
+      .refine(({ width, height }) => Object.values(FORMATS).some((one) => one.width === width && one.height === height), {
+        error: "unknown format",
+      }),
     silenceThresholdMs: SilenceThresholdSchema.default(MIN_SILENCE_THRESHOLD_MS),
     paddingMs: z.number().int().min(0).max(200).default(DEFAULT_PADDING_MS),
     manualCuts: z.array(KeepSegmentSchema).default([]),
@@ -701,6 +708,7 @@ export const EdlOperationSchema = z.discriminatedUnion("op", [
     op: z.literal("set_speaker_focus"),
     focus: FocusPointSchema.nullable(),
   }),
+  z.strictObject({ op: z.literal("set_format"), format: z.enum(VIDEO_FORMATS) }),
   z.strictObject({
     op: z.literal("add_scene"),
     /** `returnsTo` may be "op:3" for a scene that operation 3 adds. */

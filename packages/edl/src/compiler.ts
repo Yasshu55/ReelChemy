@@ -1,4 +1,5 @@
 import { chooseEmphasis } from "./emphasis.ts";
+import { FORMATS, INITIAL_PLACE, type VideoFormat } from "./format.ts";
 import {
   type Analysis,
   AnalysisSchema,
@@ -161,11 +162,8 @@ function toCaptionText(text: string): string {
 }
 
 /** The look of a new project. The schema's defaults belong to older ones. */
-const INITIAL_STYLE: CaptionStyle = {
+const INITIAL_STYLE: Omit<CaptionStyle, keyof (typeof INITIAL_PLACE)["vertical"]> = {
   preset: "signature",
-  positionY: 72,
-  fontSize: 84,
-  wordsPerLine: 4,
   textColor: "#FFFFFF",
   highlightColor: "#F5A742",
   uppercase: false,
@@ -182,6 +180,7 @@ export function compileInitialEdl(
   transcript: readonly TranscriptWord[],
   evidence: Analysis,
   pace: Pace = "tight",
+  { format = "vertical", picture }: { format?: VideoFormat; picture?: EdlV1["meta"]["picture"] } = {},
 ): EdlV1 {
   const analysis = AnalysisSchema.parse(evidence);
   const settings = {
@@ -208,9 +207,9 @@ export function compileInitialEdl(
     version: 1,
     meta: {
       fps: FPS,
-      width: 1080,
-      height: 1920,
+      ...FORMATS[format],
       sourceDurationMs: analysis.sourceDurationMs,
+      ...(picture ? { picture } : {}),
     },
     ...settings,
     keepSegments,
@@ -218,6 +217,6 @@ export function compileInitialEdl(
       ...word,
       emphasis: emphasis.get(word.id) ?? "none",
     })),
-    captionStyle: INITIAL_STYLE,
+    captionStyle: { ...INITIAL_STYLE, ...INITIAL_PLACE[format] },
   });
 }

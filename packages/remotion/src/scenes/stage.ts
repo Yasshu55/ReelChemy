@@ -1,4 +1,4 @@
-import { buildSchedule, type EdlV1, type Scene, sceneStatus } from "@reelchemy/edl";
+import { buildSchedule, type EdlV1, FORMATS, formatOf, type Scene, sceneStatus, type VideoFormat } from "@reelchemy/edl";
 import { Easing } from "remotion";
 
 /*
@@ -6,8 +6,6 @@ import { Easing } from "remotion";
  * the edit and the frame number, so a seek and an export give the same picture.
  */
 
-export const WIDTH = 1080;
-export const HEIGHT = 1920;
 /** A change of layout. */
 export const MOVE_FRAMES = 10;
 /** It starts before the first word of its scene, so that word finds its place clear. */
@@ -22,12 +20,15 @@ export interface Box {
   width: number;
   height: number;
 }
-const share = (left: number, top: number, right: number, bottom: number): Box => ({
-  x: (left / 100) * WIDTH,
-  y: (top / 100) * HEIGHT,
-  width: ((right - left) / 100) * WIDTH,
-  height: ((bottom - top) / 100) * HEIGHT,
-});
+/** Boxes in percent of a picture. */
+const sharesOf =
+  ({ width, height }: { width: number; height: number }) =>
+  (left: number, top: number, right: number, bottom: number): Box => ({
+    x: (left / 100) * width,
+    y: (top / 100) * height,
+    width: ((right - left) / 100) * width,
+    height: ((bottom - top) / 100) * height,
+  });
 
 type Layout = Scene["layout"];
 export interface LayoutPlan {
@@ -38,34 +39,87 @@ export interface LayoutPlan {
   caption: { center: number; height: number } | null;
 }
 
+/** Everything about a place that depends on the format. */
+export interface Stage {
+  format: VideoFormat;
+  width: number;
+  height: number;
+  layouts: Record<Layout, LayoutPlan>;
+  /** Where a full clip goes in the band. */
+  bandArea: Box;
+  /** Where a caption goes beside footage in the band. */
+  bandCaption: { /** At least this far down, in percent. */ center: number; left: number; right: number };
+  /** A card lies below the caption of the speaker, or above it if that is low. */
+  cardArea: (captionY: number) => Box;
+}
+
+const upright = sharesOf(FORMATS.vertical);
+const wide = sharesOf(FORMATS.horizontal);
+
 /** Measured on the reference videos, then moved clear of the captions. */
-export const LAYOUTS: Record<Layout, LayoutPlan> = {
-  speaker: { speaker: { ...share(0, 0, 100, 100), radius: 0 }, graphic: share(6, 8, 94, 22), caption: null },
-  split: {
-    speaker: { ...share(15, 58.5, 85, 90), radius: 44 },
-    graphic: share(6, 6, 94, 41.5),
-    caption: { center: 50.5, height: 240 },
+const VERTICAL: Stage = {
+  format: "vertical",
+  ...FORMATS.vertical,
+  layouts: {
+    speaker: { speaker: { ...upright(0, 0, 100, 100), radius: 0 }, graphic: upright(6, 8, 94, 22), caption: null },
+    split: {
+      speaker: { ...upright(15, 58.5, 85, 90), radius: 44 },
+      graphic: upright(6, 6, 94, 41.5),
+      caption: { center: 50.5, height: 240 },
+    },
+    corner: {
+      speaker: { ...upright(6, 71.5, 37, 93.5), radius: 40 },
+      graphic: upright(6, 8, 94, 55),
+      caption: { center: 62.5, height: 220 },
+    },
+    // Below the picture, where nobody sees it. The video goes on.
+    graphic: {
+      speaker: { ...upright(15, 104, 85, 135.5), radius: 44 },
+      graphic: upright(6, 8, 94, 70),
+      caption: { center: 81, height: 280 },
+    },
+    // Edge to edge above, and the speaker as wide as the picture.
+    band: { speaker: { ...upright(0, 38, 100, 100), radius: 0 }, graphic: upright(6, 6, 94, 35.5), caption: null },
+    // Footage over everything. The speaker waits below.
+    cover: { speaker: { ...upright(15, 104, 85, 135.5), radius: 44 }, graphic: upright(0, 0, 100, 100), caption: null },
   },
-  corner: {
-    speaker: { ...share(6, 71.5, 37, 93.5), radius: 40 },
-    graphic: share(6, 8, 94, 55),
-    caption: { center: 62.5, height: 220 },
-  },
-  // Below the picture, where nobody sees it. The video goes on.
-  graphic: {
-    speaker: { ...share(15, 104, 85, 135.5), radius: 44 },
-    graphic: share(6, 8, 94, 70),
-    caption: { center: 81, height: 280 },
-  },
-  // Edge to edge above, and the speaker as wide as the picture.
-  band: { speaker: { ...share(0, 38, 100, 100), radius: 0 }, graphic: share(6, 6, 94, 35.5), caption: null },
-  // Footage over everything. The speaker waits below.
-  cover: { speaker: { ...share(15, 104, 85, 135.5), radius: 44 }, graphic: share(0, 0, 100, 100), caption: null },
+  bandArea: upright(0, 0, 100, 38),
+  bandCaption: { center: 84, left: 6, right: 6 },
+  cardArea: (captionY) => (captionY <= 76 ? upright(6, 84.5, 94, 94) : upright(6, 8, 94, 18)),
 };
-/** Where a full clip goes in the band. */
-export const BAND_AREA: Box = share(0, 0, 100, 38);
-/** A card lies below the caption of the speaker, or above it if that is low. */
-export const cardArea = (captionY: number): Box => (captionY <= 76 ? share(6, 84.5, 94, 94) : share(6, 8, 94, 18));
+
+/** The same layouts for a wide picture. The graphic is beside the speaker, not above. */
+const HORIZONTAL: Stage = {
+  format: "horizontal",
+  ...FORMATS.horizontal,
+  layouts: {
+    speaker: { speaker: { ...wide(0, 0, 100, 100), radius: 0 }, graphic: wide(5, 8, 95, 26), caption: null },
+    split: {
+      speaker: { ...wide(59, 9, 95.5, 77), radius: 40 },
+      graphic: wide(4.5, 9, 56, 77),
+      caption: { center: 88, height: 170 },
+    },
+    corner: {
+      speaker: { ...wide(76, 9, 95.5, 43), radius: 34 },
+      graphic: wide(4.5, 9, 73, 77),
+      caption: { center: 88, height: 170 },
+    },
+    graphic: {
+      speaker: { ...wide(59, 104, 95.5, 172), radius: 40 },
+      graphic: wide(10, 8, 90, 77),
+      caption: { center: 88, height: 170 },
+    },
+    band: { speaker: { ...wide(50, 0, 100, 100), radius: 0 }, graphic: wide(4, 10, 46, 90), caption: null },
+    cover: { speaker: { ...wide(59, 104, 95.5, 172), radius: 40 }, graphic: wide(0, 0, 100, 100), caption: null },
+  },
+  bandArea: wide(0, 0, 50, 100),
+  // On the speaker's half, because the other one can be paper.
+  bandCaption: { center: 85, left: 52.5, right: 2.5 },
+  cardArea: (captionY) => (captionY <= 70 ? wide(5, 79, 60, 95) : wide(5, 8, 60, 24)),
+};
+
+export const STAGES: Record<VideoFormat, Stage> = { vertical: VERTICAL, horizontal: HORIZONTAL };
+export const stageOf = (meta: Pick<EdlV1["meta"], "width" | "height">): Stage => STAGES[formatOf(meta)];
 
 /** A stretch of the video with one layout. Together they cover all of it. */
 export interface Shot {
@@ -78,11 +132,13 @@ export interface Shot {
   framingFrame: number;
   revealFrames: number[];
 }
+/** The shots of one video, with the stage they play on. */
+export type Shots = readonly Shot[] & { stage: Stage };
 
-export type StageEdl = Pick<EdlV1, "keepSegments" | "words" | "facts" | "scenes">;
+export type StageEdl = Pick<EdlV1, "meta" | "keepSegments" | "words" | "facts" | "scenes">;
 
 /** Every shot in order. A scene that no longer holds leaves the speaker. */
-export function getShots(edl: StageEdl): Shot[] {
+export function getShots(edl: StageEdl): Shots {
   const { durationInFrames } = buildSchedule(edl.keepSegments);
   const status = sceneStatus(edl);
   const shots: Shot[] = [];
@@ -99,7 +155,7 @@ export function getShots(edl: StageEdl): Shot[] {
     shots.push({ startFrame, endFrame, layout: scene.layout, scene, framingFrame, revealFrames });
   }
   fill(durationInFrames);
-  return shots;
+  return Object.assign(shots, { stage: stageOf(edl.meta) });
 }
 
 export const shotIndexAt = (shots: readonly Shot[], frame: number) =>
@@ -170,11 +226,12 @@ export function movingInto(shots: readonly Shot[], frame: number) {
 }
 
 /** Where the speaker is. A move starts from wherever the picture was. */
-export function cameraAt(shots: readonly Shot[], frame: number): Camera {
+export function cameraAt(shots: Shots, frame: number): Camera {
+  const { layouts } = shots.stage;
   const { index, since, isMoving } = movingInto(shots, frame);
   const shot = shots[index];
-  if (!shot) return { window: LAYOUTS.speaker.speaker, zoom: 1 };
-  const goal = { window: LAYOUTS[shot.layout].speaker, zoom: zoomAt(shot, frame) };
+  if (!shot) return { window: layouts.speaker.speaker, zoom: 1 };
+  const goal = { window: layouts[shot.layout].speaker, zoom: zoomAt(shot, frame) };
   if (!isMoving) return goal;
   const moved = glide((frame - since + 1) / MOVE_FRAMES);
   const from = cameraAt(shots, since - 1);
@@ -198,11 +255,15 @@ const DEFAULT_FOCUS = { x: 50, y: 35 };
  * Places the full picture in its window: large enough to fill it, with the
  * speaker in the middle as far as the edges of the picture allow.
  */
-export function placePicture({ window, zoom }: Camera, focus: EdlV1["speakerFocus"] = DEFAULT_FOCUS) {
-  const scale = Math.max(window.width / WIDTH, window.height / HEIGHT) * zoom;
+export function placePicture(
+  { window, zoom }: Camera,
+  { width, height }: Pick<Stage, "width" | "height">,
+  focus: EdlV1["speakerFocus"] = DEFAULT_FOCUS,
+) {
+  const scale = Math.max(window.width / width, window.height / height) * zoom;
   const along = (length: number, picture: number, at: number) =>
     Math.min(0, Math.max(length - picture * scale, length / 2 - (at / 100) * picture * scale));
-  return { scale, x: along(window.width, WIDTH, focus.x), y: along(window.height, HEIGHT, focus.y) };
+  return { scale, x: along(window.width, width, focus.x), y: along(window.height, height, focus.y) };
 }
 
 /** What is behind a point of the picture. */

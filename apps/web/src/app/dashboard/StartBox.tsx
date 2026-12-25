@@ -27,7 +27,7 @@ type State =
   | { step: "failed"; error: UploadError }
   | { step: "done"; name: string; problem: string | null; lostPictures: string[] };
 
-const FIRST_CHOICE: Omit<StartChoice, "wish"> = { mode: "full", model: "sonnet", pace: "gentle", footage: true };
+const FIRST_CHOICE: Omit<StartChoice, "wish"> = { mode: "full", model: "sonnet", pace: "gentle", format: "auto", footage: true };
 const quiet = "rounded-lg border border-edge px-3 py-1.5 text-sm hover:bg-raised disabled:opacity-50";
 
 /** One box for everything: the video, pictures, a wish and a few choices. */
@@ -240,6 +240,7 @@ export function StartBox() {
           {isFull && (
             <Choice label="AI model" value={choice.model} onChange={(model) => set({ model })} options={{ sonnet: "Claude Sonnet", opus: "Claude Opus" }} />
           )}
+          <Choice label="Format" value={choice.format} onChange={(format) => set({ format })} options={{ auto: "Like the upload", vertical: "Vertical 9:16", horizontal: "Horizontal 16:9" }} />
           <Choice label="Pauses" value={choice.pace} onChange={(pace) => set({ pace })} options={{ gentle: "Natural", tight: "Short" }} />
           {isFull && (
             <label className="flex items-center gap-2">

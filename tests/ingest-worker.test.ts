@@ -261,6 +261,7 @@ describe("a finished job", { timeout: 60_000 }, () => {
         latencyMs: expect.any(Number),
         durationMs: 4_000,
         frames: 120,
+        picture: { width: 90, height: 160 },
         playbackKey,
         audioKey,
         analysis: { sourceDurationMs: 4_000, silences: [] },

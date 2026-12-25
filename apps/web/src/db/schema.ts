@@ -61,6 +61,8 @@ const ASSET_ORIGINS = ["upload", "stock"] as const;
 export const RUN_MODES = ["full", "captions"] as const;
 export const RUN_MODELS = ["sonnet", "opus"] as const;
 export const RUN_PACES = ["gentle", "tight"] as const;
+/** "auto" takes the format that is nearest to the shape of the upload. */
+export const RUN_FORMATS = ["auto", "vertical", "horizontal"] as const;
 /** In this order. A captions run goes from "waiting" to "export". */
 const RUN_STEPS = ["waiting", "pictures", "planning", "clips", "saving", "export", "rendering", "failed"] as const;
 const PROPOSAL_STATUSES = ["planning", "ready", "failed", "approved", "dismissed"] as const;
@@ -278,6 +280,7 @@ export const editRuns = pgTable(
     mode: text({ enum: RUN_MODES }).notNull(),
     model: text({ enum: RUN_MODELS }).notNull(),
     pace: text({ enum: RUN_PACES }).notNull(),
+    format: text({ enum: RUN_FORMATS }).notNull().default("auto"),
     /** Whether clips from public libraries may be shown. */
     footage: boolean().notNull(),
     wish: text(),
@@ -302,6 +305,7 @@ export const editRuns = pgTable(
     oneOf("edit_runs_mode_check", t.mode, RUN_MODES),
     oneOf("edit_runs_model_check", t.model, RUN_MODELS),
     oneOf("edit_runs_pace_check", t.pace, RUN_PACES),
+    oneOf("edit_runs_format_check", t.format, RUN_FORMATS),
     oneOf("edit_runs_step_check", t.step, RUN_STEPS),
   ],
 );

@@ -100,6 +100,24 @@ describe("operations", () => {
     expect(recolored.captionStyle.preset).toBe("minimal-clean");
   });
 
+  it("set_format turns the picture and moves captions that nobody placed", () => {
+    const wide = apply(initial, { op: "set_format", format: "horizontal" });
+    expect(wide).toEqual({
+      ...initial,
+      meta: { ...initial.meta, width: 1920, height: 1080 },
+      captionStyle: { ...initial.captionStyle, positionY: 85, fontSize: 60, wordsPerLine: 5 },
+    });
+    expect(apply(wide, { op: "set_format", format: "vertical" })).toEqual(initial);
+    expect(apply(initial, { op: "set_format", format: "vertical" })).toEqual(initial);
+    const placed = apply(initial, { op: "update_caption_style", patch: { positionY: 40 } }, { op: "set_format", format: "horizontal" });
+    expect(placed.captionStyle).toMatchObject({ positionY: 40, fontSize: 60 });
+  });
+
+  it("set_format is the user's choice alone", () => {
+    const patch = { summary: "x", operations: [{ op: "set_format" as const, format: "horizontal" as const }] };
+    expect(applyPatch(initial, patch, analysis, "r", { requestedBy: "director" })).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+  });
+
   it("set_word_emphasis changes only the listed words", () => {
     const edl = apply(initial, {
       op: "set_word_emphasis",

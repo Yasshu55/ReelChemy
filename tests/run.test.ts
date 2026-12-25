@@ -90,14 +90,14 @@ const runOf = async ({ id }: { id: string }) => (await db.select().from(editRuns
 const viewOf = async (project: Project) => (await tools.show(project)).body;
 
 /** An uploaded project with a request, then its finished ingest. */
-async function processed(choice: object = { mode: "full" }, { withPicture = false } = {}) {
+async function processed(choice: object = { mode: "full" }, { withPicture = false, picture = { width: 1_080, height: 1_920 } } = {}) {
   const project = await newProject();
   expect(await request(project, choice)).toBe(200);
   const job = await ingest.startJob(project);
   const analysis = { sourceDurationMs: DURATION_MS, silences };
   expect(
     await ingest.report({
-      type: "succeeded", jobId: job.jobId, latencyMs: 5, durationMs: DURATION_MS, analysis, transcriptRaw: {},
+      type: "succeeded", jobId: job.jobId, latencyMs: 5, durationMs: DURATION_MS, analysis, transcriptRaw: {}, picture,
       playbackKey: `derived/${project.id}/${job.jobId}/master.mp4`, audioKey: `derived/${project.id}/${job.jobId}/audio.wav`,
       transcript: { provider: job.stt.provider, model: "m", mode: "default", providerRequestId: "r", words },
     }),
@@ -161,10 +161,20 @@ describe("the request", () => {
     const edls = await Promise.all((["gentle", "tight"] as const).map(async (pace) => {
       const project = await processed({ mode: "captions", pace });
       const [version] = await versionsOf(project.id);
-      expect(version!.edlJson).toEqual(compileInitialEdl(words, { sourceDurationMs: DURATION_MS, silences }, pace));
+      expect(version!.edlJson).toEqual(compileInitialEdl(words, { sourceDurationMs: DURATION_MS, silences }, pace, { picture: { width: 1_080, height: 1_920 } }));
       return version!.edlJson.keepSegments;
     }));
     expect(edls[0]).not.toEqual(edls[1]);
+  });
+
+  it("takes the format of the upload, unless the user chose one", async () => {
+    const picture = { width: 3_413, height: 1_920 };
+    for (const [format, size] of [["auto", [1_920, 1_080]], ["vertical", [1_080, 1_920]], ["horizontal", [1_920, 1_080]]] as const) {
+      const project = await processed({ mode: "captions", format }, { picture });
+      const [version] = await versionsOf(project.id);
+      expect(version!.edlJson.meta).toMatchObject({ width: size[0], height: size[1], picture });
+    }
+    expect(await request(await newProject(), { mode: "captions", format: "square" })).toBe(400);
   });
 });
 

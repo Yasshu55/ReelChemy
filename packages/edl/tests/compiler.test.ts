@@ -3,6 +3,8 @@ import {
   buildSchedule,
   compileInitialEdl,
   deriveKeepSegments,
+  EdlV1Schema,
+  formatOf,
   type TranscriptWord,
 } from "../src/index.ts";
 
@@ -261,6 +263,19 @@ describe("clips with little or no speech", () => {
       derive({ words: [{ startMs: 0, endMs: 2_000, deleted: true }] }),
     ).toEqual([]);
     expect(derive({ manualCuts: [{ startMs: 0, endMs: 2_000 }] })).toEqual([]);
+  });
+});
+
+describe("the format", () => {
+  it("is vertical unless told, and sets where captions start", () => {
+    const analysis = { sourceDurationMs: 1_000, silences: [] };
+    expect(compileInitialEdl([], analysis).meta).toEqual({ fps: 30, width: 1080, height: 1920, sourceDurationMs: 1_000 });
+    const picture = { width: 3_413, height: 1_920 };
+    const wide = compileInitialEdl([], analysis, "gentle", { format: formatOf(picture), picture });
+    expect(wide.meta).toEqual({ fps: 30, width: 1920, height: 1080, sourceDurationMs: 1_000, picture });
+    expect(wide.captionStyle).toMatchObject({ positionY: 85, fontSize: 60, wordsPerLine: 5 });
+    expect(EdlV1Schema.parse(wide)).toEqual(wide);
+    expect(formatOf({ width: 1_000, height: 1_000 })).toBe("vertical");
   });
 });
 

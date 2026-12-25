@@ -1,4 +1,4 @@
-import { type Analysis, type EdlV1, endsSentence, extractFacts, gapId, placeWords, RegionSchema } from "@reelchemy/edl";
+import { type Analysis, type EdlV1, endsSentence, extractFacts, formatOf, gapId, placeWords, RegionSchema } from "@reelchemy/edl";
 import { z } from "zod";
 
 /*
@@ -83,6 +83,7 @@ export function describeVideo(edl: EdlV1, analysis: Analysis, images: readonly P
 
   const textOf = new Map(edl.words.map(({ id, text }) => [id, text]));
   return {
+    format: formatOf(edl.meta),
     lines,
     facts: extractFacts(heard).map(({ id, value, unit, per, wordIds }) => ({
       id,

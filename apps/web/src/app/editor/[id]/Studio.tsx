@@ -1,5 +1,6 @@
 "use client";
 
+import { formatOf } from "@reelchemy/edl";
 import type { PlayerRef } from "@remotion/player";
 import Link from "next/link";
 import {
@@ -179,8 +180,9 @@ function Workspace({
   const endTrial = useCallback(() => setTrial(null), []);
   // The one edit that the preview, the transcript and the controls all show.
   const { edl } = snapshot.saved.current;
+  const isWide = formatOf(edl.meta) === "horizontal";
   return (
-    <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]">
+    <div className={`grid items-start gap-8 ${isWide ? "lg:grid-cols-2" : "lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]"}`}>
       <section aria-label="Preview" className="w-full lg:sticky lg:top-6">
         <Preview
           edl={edl}

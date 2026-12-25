@@ -51,7 +51,7 @@ export interface ClipChoice {
   options: readonly string[];
 }
 
-export const PICK_SYSTEM = `You choose footage for a short vertical video of one person talking. For each clip you get the words that are spoken while it is on screen, what was searched for, and stills of what a library has. Answer with one JSON object and nothing else: {"picks": [2, null, 1]}, with one entry for each clip, in order. An entry is the number of the best still of that clip, counted from 1, or null.
+export const PICK_SYSTEM = `You choose footage for a video of a person talking. For each clip you get the words that are spoken while it is on screen, what was searched for, and stills of what a library has. Answer with one JSON object and nothing else: {"picks": [2, null, 1]}, with one entry for each clip, in order. An entry is the number of the best still of that clip, counted from 1, or null.
 
 - The clip must show what the words are about, so that a viewer sees the connection at once. A shared word is not enough.
 - Prefer a clear subject in the middle that still works when the sides are cut off, natural light and real people. Avoid text, logos, green screens, and scenes that look staged.

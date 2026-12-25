@@ -1,5 +1,6 @@
 import { deriveKeepSegments } from "./compiler.ts";
 import { extractFacts } from "./facts.ts";
+import { FORMATS, formatOf, moveCaptions } from "./format.ts";
 import { sceneStatus } from "./scenes.ts";
 import {
   type Analysis,
@@ -285,6 +286,18 @@ function applyOperation(
       }
       const { speakerFocus: _, ...rest } = edl;
       return operation.focus ? { ...rest, speakerFocus: operation.focus } : rest;
+    }
+
+    case "set_format": {
+      if (requestedBy === "director") {
+        throw new PatchRejection("not_allowed", null, "only the user can choose the format");
+      }
+      const { format } = operation;
+      return {
+        ...edl,
+        meta: { ...edl.meta, ...FORMATS[format] },
+        captionStyle: moveCaptions(edl.captionStyle, formatOf(edl.meta), format),
+      };
     }
 
     case "add_scene": {

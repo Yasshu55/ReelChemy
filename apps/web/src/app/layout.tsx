@@ -4,7 +4,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: "ReelChemy",
-  description: "Turn a raw talking-head video into a finished vertical reel, then change anything by text or prompt.",
+  description: "Turn a raw talking-head video into a finished video, then change anything by text or prompt.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

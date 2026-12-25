@@ -4,8 +4,10 @@ import {
   type CaptionPreset,
   type CaptionStyle,
   type EdlV1,
+  formatOf,
   MAX_SILENCE_THRESHOLD_MS,
   MIN_SILENCE_THRESHOLD_MS,
+  type VideoFormat,
 } from "@reelchemy/edl";
 import type { EditStore } from "@/lib/edit-store";
 import { heading, panel } from "./styles";
@@ -16,6 +18,10 @@ const PRESETS: [CaptionPreset, string][] = [
   ["bold-pop", "Bold pop"],
   ["highlight-box", "Highlight box"],
   ["minimal-clean", "Minimal clean"],
+];
+const FORMAT_NAMES: [VideoFormat, string][] = [
+  ["vertical", "Vertical 9:16"],
+  ["horizontal", "Horizontal 16:9"],
 ];
 /** Dragging gives many values. Saves one once it has rested this long. */
 const SETTLE_MS = 400;
@@ -28,28 +34,13 @@ export function Controls({ edl, store }: { edl: EdlV1; store: EditStore }) {
   const [uppercase, chooseUppercase] = useDraft(style.uppercase, (value) =>
     change({ uppercase: value }),
   );
+  const [format, chooseFormat] = useDraft(formatOf(edl.meta), (value) =>
+    store.edit("Change format", { op: "set_format", format: value }),
+  );
   return (
     <section aria-label="Style and pauses" className={`${panel} flex flex-col gap-5`}>
-      <fieldset className="flex flex-col gap-2">
-        <legend className={`${heading} mb-2`}>Caption style</legend>
-        <div className="flex flex-wrap gap-2">
-          {PRESETS.map(([value, name]) => (
-            <label
-              key={value}
-              className="cursor-pointer rounded-lg border border-edge px-3 py-1.5 text-sm hover:bg-raised has-checked:border-accent has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-accent"
-            >
-              <input
-                type="radio"
-                name="preset"
-                className="sr-only"
-                checked={preset === value}
-                onChange={() => choosePreset(value)}
-              />
-              {name}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <Options legend="Format" name="format" options={FORMAT_NAMES} value={format} onChoose={chooseFormat} />
+      <Options legend="Caption style" name="preset" options={PRESETS} value={preset} onChoose={choosePreset} />
       <div className="grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
         <Setting
           label="Text color"
@@ -118,6 +109,31 @@ export function Controls({ edl, store }: { edl: EdlV1; store: EditStore }) {
         />
       </div>
     </section>
+  );
+}
+
+function Options<T extends string>({ legend, name, options, value, onChoose }: {
+  legend: string;
+  name: string;
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChoose: (value: T) => void;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className={`${heading} mb-2`}>{legend}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map(([option, label]) => (
+          <label
+            key={option}
+            className="cursor-pointer rounded-lg border border-edge px-3 py-1.5 text-sm hover:bg-raised has-checked:border-accent has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-accent"
+          >
+            <input type="radio" name={name} className="sr-only" checked={value === option} onChange={() => onChoose(option)} />
+            {label}
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 

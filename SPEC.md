@@ -1,7 +1,7 @@
 # SPEC.md — Talking-Head AI Short Video Editor (v1)
 
 ## 1. Product Overview & Core Architecture Philosophy
-A production-grade, browser-based AI video editor for 9:16 vertical talking-head videos (max 5 minutes). Users upload a raw clip; the system deterministically analyzes audio, strips dead silence and filler pauses, generates frame-accurate word-level captions, and opens an interactive studio where both **direct click-to-edit** and **natural-language AI prompts** mutate a single **Edit Decision List (EDL)** JSON document. Previews render live in the browser at $0 compute cost; 1080p MP4 exports run asynchronously on a serverless container worker.
+A production-grade, browser-based AI video editor for talking-head videos, vertical 9:16 or horizontal 16:9 (max 5 minutes). Users upload a raw clip; the system deterministically analyzes audio, strips dead silence and filler pauses, generates frame-accurate word-level captions, and opens an interactive studio where both **direct click-to-edit** and **natural-language AI prompts** mutate a single **Edit Decision List (EDL)** JSON document. Previews render live in the browser at $0 compute cost; 1080p MP4 exports run asynchronously on a serverless container worker.
 
 **Auto Edit** (approved 2026-12-24, reasons in [docs/auto-edit.md](docs/auto-edit.md)) adds an editor's judgment on top. A model reads the whole transcript and proposes cuts, emphasis and scenes. The user reviews them once. Approved proposals become one new revision through the same reducer as every other edit. An unapproved proposal never changes the project.
 
@@ -194,9 +194,10 @@ export const EdlV1Schema = z.strictObject({
   version: z.literal(1),
   meta: z.strictObject({
     fps: z.literal(30),
-    width: z.literal(1080),
-    height: z.literal(1920),
+    width: z.literal([1080, 1920]),              // 1080x1920 (vertical) or 1920x1080 (horizontal), nothing else
+    height: z.literal([1920, 1080]),
     sourceDurationMs: z.number().int().positive().max(300000),
+    picture: PictureSizeSchema.optional(),       // width and height of master.mp4. Old documents have none
   }),
   silenceThresholdMs: z.number().int().min(150).max(1500).default(150),
   paddingMs: z.number().int().min(0).max(200).default(60),
@@ -308,6 +309,7 @@ The following table defines the allowed fields after the literal `op` discrimina
 | set_word_lettering | wordIds, lettering from WordToken |
 | set_gap_protected | gapId, protected boolean |
 | set_speaker_focus | focus with x and y, or null. Manual edits only |
+| set_format | format, `vertical` or `horizontal`. Manual edits only. Captions that are still where a new project puts them move to their place in the other format |
 | add_scene | scene matching Scene without id |
 | update_scene | id, patch with a nonempty subset of Scene fields except id |
 | remove_scene | id |
@@ -324,7 +326,7 @@ Apply operations in order to a copy. Reject the entire patch for unknown referen
 
 Group visible captions by wordsPerLine, breaking at cuts. `signature` groups by phrase instead (§7.6). Suppress cues on removed words and restore them on undo. Clip titles and SFX to remaining output.
 
-The initial compile writes `captionStyle` out in full, with `preset: "signature"`, `uppercase: false`, `fontSize: 84`, `wordsPerLine: 4` and `highlightColor: "#F5A742"`. It chooses emphasis without a model, by what the words say and not by their position:
+The initial compile writes `captionStyle` out in full, with `preset: "signature"`, `uppercase: false`, `fontSize: 84`, `wordsPerLine: 4` and `highlightColor: "#F5A742"`. A horizontal video starts with `positionY: 85`, `fontSize: 60` and `wordsPerLine: 5`. It chooses emphasis without a model, by what the words say and not by their position:
 
 - At most one focus per sentence: a figure with its unit, otherwise the longest word that is not a common function word, and the later one of two equally long. The first focus is `hook`, the others are `accent`.
 - Function words are known for English only. In other languages only figures get an accent, and the first visible word stays the hook, as before.
@@ -399,7 +401,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 
 12. **`edit_runs`** (The automatic edit of §6.9, at most one per project)
    - `id` (uuid PK — also the request ID of its proposal, version and export), `projectId` (uuid unique), `userId` (uuid)
-   - `mode` (`full | captions`), `model` (`sonnet | opus`), `pace` (`gentle | tight`), `footage` (boolean), `wish` (text nullable)
+   - `mode` (`full | captions`), `model` (`sonnet | opus`), `pace` (`gentle | tight`), `format` (`auto | vertical | horizontal`), `footage` (boolean), `wish` (text nullable)
    - `step` (`waiting | pictures | planning | clips | saving | export | rendering | failed`), `leaseUntil` (timestamptz nullable), `attempts` (int)
    - `note` (text nullable — why the video has captions only), `errorCode` (text nullable), `proposalId` and `renderJobId` (uuid nullable), `createdAt`, `updatedAt`
 
@@ -518,7 +520,7 @@ Only the automatic edit searches. A scene of the plan names a clip by a search p
 
 From the upload to the finished MP4 without a click. There is no approval, because the edit can be undone and changed afterwards.
 
-- `POST /api/projects/[id]/run` — {mode, model?, pace?, footage?, wish?}. Stores what the user wants, before the ingest starts. Can be sent again until the video was read, then `already_started`.
+- `POST /api/projects/[id]/run` — {mode, model?, pace?, format?, footage?, wish?}. `format` is `auto` by default: horizontal if the upload is wider than high, otherwise vertical. Stores what the user wants, before the ingest starts. Can be sent again until the video was read, then `already_started`.
 - `POST /api/projects/[id]/run/retry` — Goes on after a failure under a new ID. A plan that was applied is not made again, only the export.
 - `GET /api/projects/[id]` returns the run with its step, its note, its export and the doubtful cuts that were left out.
 
@@ -534,7 +536,7 @@ The dashboard has one box for the video, up to 8 pictures with a note each, a wi
 
 In workers/media-worker/src/ingest.ts, use shell-free spawn or execFile with explicit argument arrays. Probe actual video and audio streams with ffprobe before any paid transcription. Enforce 1–524288000 bytes, up to 300 s inclusive. Reject above 305 s immediately as a hard safety guard. Reject (300,305] before STT as over product limit. Set meta.sourceDurationMs.max to 300000. Deadlines grow with the file (4 s for each MiB over 100) and with the export (7.5 s for each second over a minute), up to one hour. Reject missing or inconsistent durations unless bounded decoding establishes the actual duration. Cap decoded dimensions, frames, execution time and scratch space. Check actual streams, rotation and decodability.
 
-Align video and audio to one zero-based presentation clock, preserving relative stream offsets with padding or trimming. From that clock create a private, immutable fast-start H.264 yuv420p 30 fps CFR playback master with rotation applied and a 48 kHz PCM audio sidecar. Convert every kind of color, including HDR, to limited-range BT.709 and tag it, because browsers and the renderer read other kinds differently. Use this master for both preview and export to avoid browser codec gaps, variable-frame-rate seek errors and raw PUT replacement. Derive 16 kHz mono PCM WAV for STT and silencedetect=noise=-32dB:d=0.15 from the same audio. Clamp, sort and union overlapping silences, close trailing silence at EOF and store even the 150–349 ms events. Keep millisecond source time throughout analysis.
+Align video and audio to one zero-based presentation clock, preserving relative stream offsets with padding or trimming. From that clock create a private, immutable fast-start H.264 yuv420p 30 fps CFR playback master with rotation applied and a 48 kHz PCM audio sidecar. Convert every kind of color, including HDR, to limited-range BT.709 and tag it, because browsers and the renderer read other kinds differently. The worker reports the size of the master, and the first EDL keeps it in `meta.picture`. Use this master for both preview and export to avoid browser codec gaps, variable-frame-rate seek errors and raw PUT replacement. Derive 16 kHz mono PCM WAV for STT and silencedetect=noise=-32dB:d=0.15 from the same audio. Clamp, sort and union overlapping silences, close trailing silence at EOF and store even the 150–349 ms events. Keep millisecond source time throughout analysis.
 
 [FFmpeg filter definitions](https://ffmpeg.org/ffmpeg-filters.html#silencedetect)
 
@@ -586,8 +588,9 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 
 - **One composition.** Layouts and elements are components in `packages/remotion/src/scenes`. Every value they draw is a function of the frame and the props. No clock, no randomness, no state from the frame before, no network at draw time.
 - **The speaker never restarts.** A layout change moves, scales and clips the one muted video layer of §7.4. It does not mount a second video, and the sequence and seek rules stay the same.
+- **Formats.** Everything that depends on the shape of the picture is in one `Stage` in `stage.ts`. In a horizontal video the graphic is beside the speaker, not above. The scenes stay the same when the format changes.
 - **Movement.** Layout changes take 10 frames. They start 7 frames before the first word of the scene, so the caption finds its place clear, and a finished phrase leaves before the move. `push_in` grows the picture by 5 % over the scene. `punch_in` grows it by 8 % within 6 frames of its word. Every element holds still for at least 12 frames before it leaves. A `full` clip that comes within 15 frames of the start of its scene is there from the start of the move, so no empty page shows.
-- **Crop.** Center the speaker on `speakerFocus`, in percent of the 9:16 picture. Without one, use 50 % across and 35 % down, where a face is in most selfie videos. Keep the existing crop for documents without scenes.
+- **Crop.** Center the speaker on `speakerFocus`, in percent of the picture as it is cropped to the format. Without one, use 50 % across and 35 % down, where a face is in most selfie videos. Keep the existing crop for documents without scenes.
 - **Style.** `packages/remotion/src/theme.ts` holds the one default style: off-white grid paper, ink, white cards and one accent. The accent is the highlight color of the user if it can be read on paper. On paper, a focus in a caption is white text on a block of the accent.
 - **Evidence.** The newest picture is large. Earlier ones step aside, small and pale, with an arrow to the next. A circle or highlight is drawn on its word. If the marked part would be too small to read on a phone, the picture moves closer to it.
 - **Images.** The Player and the export load the same normalized files, named by asset ID. The editor waits for them before it plays a scene, and shows which image is missing.

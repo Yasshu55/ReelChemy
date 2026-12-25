@@ -2,6 +2,7 @@
 
 import { type Group, isSaidAgain, type Plan, removedWords, sceneOf } from "@reelchemy/editorial";
 import { type EdlV1, placeWords, type WordToken } from "@reelchemy/edl";
+import { stageOf } from "@reelchemy/remotion";
 import { useState } from "react";
 import { MAX_PROMPT_LENGTH } from "@/lib/limits";
 import type { IdeaChange } from "@/lib/proposal-client";
@@ -43,7 +44,7 @@ export function Idea(props: IdeaProps) {
       className={`flex flex-col gap-3 rounded-lg border p-3 ${group.uncertain ? "border-warn" : "border-edge"}`}
     >
       <div className="flex gap-3">
-        {scene && <Sample scene={scene} pictures={images.pictures} />}
+        {scene && <Sample scene={scene} stage={stageOf(edited.meta)} pictures={images.pictures} />}
         <div className={`flex min-w-0 flex-1 flex-col gap-2 text-sm ${isChosen ? "" : "opacity-60"}`}>
           <h3 className="font-semibold">
             {title}

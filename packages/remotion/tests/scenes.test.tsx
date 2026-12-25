@@ -15,9 +15,11 @@ import { getCaptionPages, pageAt, TalkingHeadComp, usesDesignFonts } from "../sr
 import { textWidth } from "../src/measure.ts";
 import { countTo, writeFigure } from "../src/scenes/figures.ts";
 import { Graphics } from "../src/scenes/SceneLayer.tsx";
-import { arrive, cameraAt, getShots, HEIGHT, LAYOUTS, placePicture, surfaceAt, WIDTH } from "../src/scenes/stage.ts";
+import { arrive, type Box, cameraAt, getShots, placePicture, STAGES, surfaceAt } from "../src/scenes/stage.ts";
 import { ACCENT, contrast, INK, PAPER, textColors } from "../src/theme.ts";
 import { planLines } from "../src/typeset.ts";
+
+const { width: WIDTH, height: HEIGHT, layouts: LAYOUTS } = STAGES.vertical;
 
 // The pauses between the phrases, as the detector hears them.
 const silences = phrases.slice(1).map(({ startMs }, i) => ({ startMs: phrases[i]!.startMs + phrases[i]!.wordEndsMs.at(-1)!, endMs: startMs }));
@@ -42,7 +44,7 @@ const drawCaption = (frame: number, of = edl) => {
   const page = pageAt(getCaptionPages(of), frame);
   if (!page) return "";
   const placement = placeCaption(getShots(of), frame, of.captionStyle);
-  return renderToStaticMarkup(<Caption page={page} frame={frame} style={of.captionStyle} placement={placement} />);
+  return renderToStaticMarkup(<Caption page={page} frame={frame} style={of.captionStyle} stage={STAGES.vertical} placement={placement} />);
 };
 const spoken = (of: EdlV1) => getCaptionPages(of).map((page) => page.words.map(({ text }) => text).join(" "));
 
@@ -133,6 +135,38 @@ describe("the lettering", () => {
   });
 });
 
+describe.each(Object.values(STAGES))("the layouts of a $format video", (stage) => {
+  const apart = (a: Box, b: Box) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
+  const percent = (value: number) => (value / 100) * stage.height;
+
+  it("never put a graphic, the speaker and a caption in one place", () => {
+    for (const [name, { speaker, graphic, caption }] of Object.entries(stage.layouts)) {
+      expect(graphic.x + graphic.width, name).toBeLessThanOrEqual(stage.width);
+      expect(graphic.y + graphic.height, name).toBeLessThanOrEqual(stage.height);
+      if (name !== "speaker" && name !== "cover") expect(apart(graphic, speaker), name).toBe(true);
+      if (!caption) continue;
+      const line = { x: 0, width: stage.width, y: percent(caption.center) - caption.height / 2, height: caption.height };
+      expect(line.y + line.height, name).toBeLessThanOrEqual(stage.height);
+      expect(apart(line, graphic), name).toBe(true);
+      expect(apart(line, speaker), name).toBe(true);
+    }
+  });
+
+  it("fill the picture in a band, with the caption on the speaker", () => {
+    const { bandArea, bandCaption, layouts, width, height } = stage;
+    expect(apart(bandArea, layouts.band.speaker)).toBe(true);
+    expect(bandArea.width * bandArea.height + layouts.band.speaker.width * layouts.band.speaker.height).toBeCloseTo(width * height);
+    expect((bandCaption.left / 100) * width).toBeGreaterThanOrEqual(layouts.band.speaker.x);
+  });
+
+  it("have room for a card away from the caption", () => {
+    for (const captionY of [50, 70, 72, 76, 80, 85]) {
+      const card = stage.cardArea(captionY);
+      expect(card.y > percent(captionY) || card.y + card.height < percent(captionY - 8), String(captionY)).toBe(true);
+    }
+  });
+});
+
 describe("the speaker", () => {
   it("fills the picture, sits in a window, hides and comes back", () => {
     const at = (frame: number) => cameraAt(shots, frame).window;
@@ -178,7 +212,7 @@ describe("the speaker", () => {
     for (const focus of [undefined, { x: 0, y: 0 }, { x: 100, y: 100 }, { x: 50, y: 35 }]) {
       for (const frame of frames) {
         const camera = cameraAt(shots, frame);
-        const { x, y, scale } = placePicture(camera, focus);
+        const { x, y, scale } = placePicture(camera, STAGES.vertical, focus);
         expect(Math.max(x, y)).toBeLessThanOrEqual(0);
         expect(x + WIDTH * scale).toBeGreaterThanOrEqual(camera.window.width - 0.001);
         expect(y + HEIGHT * scale).toBeGreaterThanOrEqual(camera.window.height - 0.001);

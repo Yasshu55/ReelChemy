@@ -114,6 +114,16 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
   - The home page reads the session cookie to choose its buttons, so it is rendered on every request.
   - Schema and env changes: none.
 
+### Studio
+
+Approved by the owner on 2026-12-25, for S1 and S2. The plan is [docs/studio-plan.md](docs/studio-plan.md).
+
+- [x] **S1 Formats.** Vertical and horizontal videos, chosen by the upload or the user, and changed in the editor at any time. Check with `pnpm exec vitest run packages tests/run.test.ts tests/ingest-worker.test.ts`.
+  - Status: stills of every layout were rendered in 1920x1080 and looked at. Not tried yet: a whole horizontal video through the real services.
+  - Files: E/{format,schema,compiler,patcher}.ts, R/scenes/{stage,SpeakerLayer,SceneLayer}.ts*, R/captions/*, M/{master,ingest}.ts, W/db/{schema,runs}.ts, W/lib/{ingest,run,start-client}.ts, W/app/dashboard/{StartBox,RunCard}.tsx, W/app/editor/[id]/{Studio,Preview,Sample,Idea,Controls}.tsx, packages/editorial/src/{instructions,video,look}.ts.
+  - Schema: migration 0008, a column `format` in `edit_runs`. Env: none. The Modal worker must be deployed again, if one is used.
+  - Fixed after looking at the stills: the last caption of a paper scene before a `band` was white on the paper. It now keeps the place and the colors of its scene.
+
 ### Complete the reference workflows
 
 - [ ] **AE.7 Footage and B-roll.** Extend M analysis and the verified asset flow to muted clips, shot and face bounds, safe crops and optional bounded vision through the provider. Run `pnpm exec playwright test tests/broll.spec.ts` for missing assets, corner placement, text-only fallback, URL renewal and frozen downloads.

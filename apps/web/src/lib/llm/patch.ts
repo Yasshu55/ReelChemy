@@ -28,7 +28,7 @@ const { $schema: _, ...ANSWER_SCHEMA } = z.toJSONSchema(
   { io: "input" },
 );
 
-const SYSTEM = `You edit short vertical videos of a person talking. You get the current edit as JSON and a request from the user. Answer with one JSON object that matches the JSON Schema below, and nothing else.
+const SYSTEM = `You edit videos of people talking. You get the current edit as JSON and a request from the user. Answer with one JSON object that matches the JSON Schema below, and nothing else.
 
 Rules:
 - Do only what the request asks. Leave everything else as it is.

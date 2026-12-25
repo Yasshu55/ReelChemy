@@ -1,6 +1,7 @@
 import {
   AnalysisSchema,
   compileInitialEdl,
+  formatOf,
   TranscriptSchema,
 } from "@reelchemy/edl";
 import { z } from "zod";
@@ -12,7 +13,7 @@ import {
   saveProviderJob,
   startAttempt,
 } from "../db/projects";
-import { findRunPace } from "../db/runs";
+import { findRunCut } from "../db/runs";
 import { requireAuth } from "./auth";
 import type { WebEnv } from "./env";
 import { HttpError, readJson } from "./http";
@@ -230,6 +231,7 @@ const EventSchema = z.discriminatedUnion("type", [
     jobId: z.uuid(),
     latencyMs,
     durationMs: z.int(),
+    picture: z.object({ width: z.int().positive().max(8_192), height: z.int().positive().max(8_192) }),
     playbackKey: z.string(),
     audioKey: z.string(),
     analysis: AnalysisSchema,
@@ -266,7 +268,7 @@ export async function receiveIngestEvent(
 
   const project = await findAttempt(db, jobId);
   if (!project) throw stale();
-  const { analysis, transcript, playbackKey, audioKey } = event;
+  const { analysis, transcript, playbackKey, audioKey, picture } = event;
   const keys = mediaKeys(project.id, jobId);
   if (
     playbackKey !== keys.playbackKey ||
@@ -276,10 +278,11 @@ export async function receiveIngestEvent(
   ) {
     throw new HttpError(400, "invalid_event");
   }
-  const pace = (await findRunPace(db, project.id)) ?? "gentle";
+  // Without a run there was no choice, for example after an upload by script.
+  const { pace, format } = (await findRunCut(db, project.id)) ?? { pace: "gentle", format: "auto" };
   let edl;
   try {
-    edl = compileInitialEdl(transcript.words, analysis, pace);
+    edl = compileInitialEdl(transcript.words, analysis, pace, { format: format === "auto" ? formatOf(picture) : format, picture });
   } catch {
     throw new HttpError(400, "invalid_event");
   }

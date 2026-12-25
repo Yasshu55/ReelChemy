@@ -21,7 +21,7 @@ const EDITS = [
 
 const QUESTIONS = [
   { ask: "What can I upload?", answer: "An MP4, MOV or WebM file of one person talking, up to 5 minutes and 500 MB." },
-  { ask: "What do I get back?", answer: "A vertical MP4 in 1080 × 1920, ready for Reels, Shorts and TikTok." },
+  { ask: "What do I get back?", answer: "An MP4 in 1080 × 1920 for Reels, Shorts and TikTok, or in 1920 × 1080 for YouTube." },
   { ask: "How long does it take?", answer: "A few minutes for a short clip. A recording of several minutes can take half an hour or more." },
   { ask: "Can I change the result?", answer: "Yes. Fix words, captions, pauses and scenes yourself, or type what you want. Every change can be undone." },
   { ask: "How long are my videos kept?", answer: "Seven days. After that the recording and the finished video are deleted, so download what you want to keep." },
@@ -49,7 +49,7 @@ export default async function HomePage() {
               Just <span aria-hidden className="struck font-medium text-muted">um,</span> talk. We’ll make the reel.
             </h1>
             <p className="max-w-lg text-lg leading-relaxed text-muted">
-              Upload a raw video of yourself talking. ReelChemy cuts the pauses and stumbles, adds captions, graphics and sound, and hands back a finished vertical video.
+              Upload a raw video of yourself talking. ReelChemy cuts the pauses and stumbles, adds captions, graphics and sound, and hands back a finished video, vertical or horizontal.
             </p>
             <Link href="/dashboard" className={`${cta} px-7 py-3.5 text-lg`}>
               Make a video

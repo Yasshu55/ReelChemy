@@ -2,6 +2,7 @@
 // 30 fps picture, its sound, and a copy of the sound for speech recognition.
 import path from "node:path";
 import { quantizeMs } from "@reelchemy/edl";
+import { z } from "zod";
 import { MediaError, SAFE_INPUT, type MediaInfo, type VideoColor } from "./probe.ts";
 import { ProcessError, runProcess } from "./process.ts";
 import type { WorkerEnv } from "./env.ts";
@@ -9,8 +10,9 @@ import type { WorkerEnv } from "./env.ts";
 const SAMPLE_RATE = 48_000;
 const SPEECH_RATE = 16_000;
 const ENCODE_TIMEOUT_MS = 1_800_000;
+const PROBE_TIMEOUT_MS = 15_000;
 
-// Shrinks a large picture until it just covers the 1080x1920 export. Never
+// Shrinks a large picture until it just covers a 1080x1920 export. Never
 // enlarges. Sides are even because yuv420p needs it, and pixels become square.
 const SCALE = "min(1,max(1080/(iw*sar),1920/ih))";
 const SIZE = `w='max(2,trunc(iw*sar*${SCALE}/2)*2)':h='max(2,trunc(ih*${SCALE}/2)*2)'`;
@@ -53,6 +55,21 @@ interface Master {
   /** 16 kHz mono WAV of the same sound */
   speechFile: string;
   frames: number;
+  /** The size of the master, upright and with square pixels. */
+  picture: { width: number; height: number };
+}
+
+const SizeSchema = z.object({ streams: z.tuple([z.object({ width: z.int().positive(), height: z.int().positive() })]) });
+
+/** Asks the file itself, so that rotation and odd pixels are already settled. */
+async function readSize({ FFPROBE_PATH }: Pick<WorkerEnv, "FFPROBE_PATH">, file: string, signal: AbortSignal) {
+  const output = await runProcess(
+    FFPROBE_PATH,
+    ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", `file:${file}`],
+    { signal, timeoutMs: PROBE_TIMEOUT_MS },
+  );
+  const { width, height } = SizeSchema.parse(JSON.parse(output)).streams[0];
+  return { width, height };
 }
 
 /**
@@ -64,7 +81,7 @@ interface Master {
  * @param directory where to write the new files
  */
 export async function createMaster(
-  env: Pick<WorkerEnv, "FFMPEG_PATH">,
+  env: Pick<WorkerEnv, "FFMPEG_PATH" | "FFPROBE_PATH">,
   file: string,
   info: MediaInfo,
   directory: string,
@@ -115,5 +132,5 @@ export async function createMaster(
     }
     throw error;
   }
-  return { masterFile, audioFile, speechFile, frames };
+  return { masterFile, audioFile, speechFile, frames, picture: await readSize(env, masterFile, signal) };
 }
