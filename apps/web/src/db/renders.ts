@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "./client";
+import type { ExportChecks } from "../lib/render-checks";
 import type { Outcome } from "./projects";
 import { edlVersions, projects, renderJobs } from "./schema";
 
@@ -77,6 +78,7 @@ export async function findRender(
       createdAt: renderJobs.createdAt,
       completedAt: renderJobs.completedAt,
       outputVideoKey: renderJobs.outputVideoKey,
+      checks: renderJobs.checks,
       title: projects.title,
     })
     .from(renderJobs)
@@ -113,6 +115,14 @@ export async function advanceRender(
     )
     .returning({ id: renderJobs.id });
   return moved.length === 1;
+}
+
+/** Keeps what the worker measured. An export that is over stays as it is. */
+export async function saveChecks(db: Db, jobId: string, checks: ExportChecks): Promise<void> {
+  await db
+    .update(renderJobs)
+    .set({ checks })
+    .where(and(eq(renderJobs.id, jobId), inArray(renderJobs.status, ["queued", "rendering"])));
 }
 
 /** The project of an export. The caller checked a signature. */

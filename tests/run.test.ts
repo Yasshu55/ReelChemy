@@ -15,7 +15,7 @@ import { ingestTools } from "../apps/web/tests/ingest.ts";
 import { createTestDb } from "../apps/web/tests/pglite.ts";
 import { failed, renderTools } from "../apps/web/tests/render.ts";
 import { findStyle } from "../apps/web/src/styles/index.ts";
-import { LOOK_SYSTEM, PICK_SYSTEM } from "../packages/editorial/src/index.ts";
+import { CHECK_SYSTEM, CRITIC_SYSTEM, LOOK_SYSTEM, PICK_SYSTEM, STORY_SYSTEM } from "../packages/editorial/src/index.ts";
 import { assetIdsOf, compileInitialEdl } from "../packages/edl/src/index.ts";
 import { STOCK_HOSTS as WORKER_HOSTS } from "../workers/media-worker/src/clip.ts";
 import { DURATION_MS, idsOf, words } from "./fixtures/invoices.ts";
@@ -34,10 +34,20 @@ type Project = Awaited<ReturnType<typeof newProject>>;
 
 const silences = [{ startMs: 2_100, endMs: 2_600 }, { startMs: 3_800, endMs: 4_250 }];
 let plan: object | Error;
+/** The answer to a question for another idea. */
+let another: object;
 let picks: (number | null)[];
 let asked: LlmRequest[];
 let searches: string[];
 let clipOutcome: "ready" | "failed";
+/** One answer for each look at the finished edit, for the still of a scene. */
+let looks: ((question: string) => object)[];
+let stillsOutcome: "drawn" | "refused" | "broken";
+const NAMES = new Map([[LOOK_SYSTEM, "look"], [STORY_SYSTEM, "story"], [CRITIC_SYSTEM, "critic"], [PICK_SYSTEM, "pick"], [CHECK_SYSTEM, "check"]]);
+const kindOf = ({ system }: LlmRequest) => NAMES.get(system) ?? "plan";
+const kinds = () => asked.map(kindOf);
+const plans = () => asked.filter((one) => kindOf(one) === "plan");
+const story = () => ({ about: "Invoices take too long", promise: "p", payoff: "q", parts: [], beats: [{ from: words[0]!.id, to: words.at(-1)!.id, does: "claim", show: "the pile" }] });
 const llm: LlmProvider = {
   name: "stand-in", model: "m-1", canSee: true,
   async generate(request) {
@@ -47,6 +57,10 @@ const llm: LlmProvider = {
       return { text: JSON.stringify({ shows: "A pile of invoices", marks }), usage, latencyMs: 5 };
     }
     if (request.system === PICK_SYSTEM) return { text: JSON.stringify({ picks }), usage, latencyMs: 5 };
+    if (request.system === STORY_SYSTEM) return { text: JSON.stringify(story()), usage, latencyMs: 5 };
+    if (request.system === CRITIC_SYSTEM) return { text: JSON.stringify({ weak: [], missing: [] }), usage, latencyMs: 5 };
+    if (request.system === CHECK_SYSTEM) return { text: JSON.stringify(looks.shift()?.(request.messages[0]!.content) ?? { faults: [] }), usage, latencyMs: 5 };
+    if (request.messages[0]!.content.includes("Somebody looked at the finished video")) return { text: JSON.stringify(another), usage, latencyMs: 5 };
     if (plan instanceof Error) throw plan;
     return { text: JSON.stringify(plan), usage, latencyMs: 5 };
   },
@@ -64,6 +78,11 @@ const send: typeof fetch = async (input, init) => {
     return Response.json({ hits: [hit(1), hit(2), { ...hit(3), urls: { mp4_download: "https://evil.example/3.mp4" } }, hit(4), hit(5)] });
   }
   if (url.host === "cdn.coverr.co") return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg" } });
+  if (url.pathname.endsWith("/stills.json")) {
+    const job = tools.jobs.findLast(({ kind }) => kind === "stills") as unknown as { frames: number[] };
+    return stillsOutcome === "broken" ? new Response("{}") : Response.json({ stills: job.frames.map(() => "AAAA") });
+  }
+  if (url.pathname === "/jobs/stills" && stillsOutcome === "refused") return new Response(null, { status: 503 });
   if (init?.method === "GET" || init?.method === undefined) return new Response(new Uint8Array([9]));
   const response = await tools.send(input, init);
   const job = tools.jobs.at(-1)!;
@@ -127,6 +146,7 @@ const withClip = () => {
 
 beforeEach(() => {
   [plan, picks, asked, searches, clipOutcome] = [goodAnswer(), [1], [], [], "ready"];
+  [another, looks, stillsOutcome] = [{}, [], "drawn"];
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -185,7 +205,7 @@ describe("the request", () => {
     const [version] = await versionsOf(project.id);
     expect(version!.edlJson.style).toEqual(findStyle("studio-cards"));
     await driveRun(context, project.id);
-    const question = asked.at(-1)!.messages[0]!.content;
+    const question = plans().at(-1)!.messages[0]!.content;
     expect(question).toContain("# Studio Cards");
     expect(question).toContain("Use only these layouts: speaker, split, corner, graphic, band.");
     expect(question).not.toContain("# Paper");
@@ -207,13 +227,15 @@ describe("the run", () => {
     expect(run).toMatchObject({ step: "rendering", note: null, errorCode: null, leaseUntil: null });
 
     // The picture was looked at first, and the plan was told what is in it.
-    expect(asked.map(({ system }) => (system === LOOK_SYSTEM ? "look" : system === PICK_SYSTEM ? "pick" : "plan"))).toEqual(["look", "plan", "pick"]);
-    expect(asked[1]!.messages[0]!.content).toContain("Total 40");
-    expect(asked[1]!.messages[0]!.content).toContain("Calm");
+    expect(kinds()).toEqual(["look", "story", "plan", "critic", "pick", "check"]);
+    expect(run.checks).toMatchObject({ skipped: null, found: 0, fixed: 0 });
+    expect(asked[2]!.messages[0]!.content).toContain("Invoices take too long");
+    expect(asked[2]!.messages[0]!.content).toContain("Total 40");
+    expect(asked[2]!.messages[0]!.content).toContain("Calm");
     expect(searches).toEqual(["hands typing laptop"]);
-    expect(asked[2]!.messages[0]!.content).toContain("Every single week.");
+    expect(asked[4]!.messages[0]!.content).toContain("Every single week.");
     // Four at most were asked for, and one of them is on another host.
-    expect(asked[2]!.messages[0]!.images).toHaveLength(4);
+    expect(asked[4]!.messages[0]!.images).toHaveLength(4);
 
     const versions = await versionsOf(project.id);
     expect(versions).toHaveLength(2);
@@ -285,7 +307,7 @@ describe("the run", () => {
   it("is worked on once at a time, and goes on after a crash", async () => {
     const project = await processed();
     await Promise.all([1, 2, 3].map(() => driveRun(context, project.id)));
-    expect(asked).toHaveLength(1);
+    expect(plans()).toHaveLength(1);
     expect(sent(project)).toHaveLength(1);
 
     const lost = await processed();
@@ -299,6 +321,97 @@ describe("the run", () => {
     expect(goOn).toHaveBeenCalledWith(lost.id);
     await driveRun(context, lost.id);
     expect(await runOf(lost)).toMatchObject({ step: "rendering", note: null });
+  });
+
+  /** Names a fault in the still of the scene that shows this. */
+  const faultIn = (part: string, fault: string) => (question: string) => {
+    const stills = JSON.parse(question.split("\n")[1]!) as { still: number }[];
+    const found = stills.find((still) => JSON.stringify(still).includes(part));
+    return { faults: found ? [{ still: found.still, fault, what: "The bars lie on the face.", caption: null }] : [] };
+  };
+  /** The scene with the bars, in another form. */
+  const calmer = () => {
+    const { operations: [operation], ...group } = goodAnswer().groups[4]!;
+    const { scene } = operation as { scene: object };
+    return { summary: "x", groups: [{ ...group, operations: [{ op: "add_scene", scene: { ...scene, layout: "speaker", heading: null, elements: [], reveals: [], framing: { move: "push_in", wordId: idsOf(4)[0] } } }] }] };
+  };
+  const scenesOf = (project: Project) => sent(project)[0]!.edl.scenes!.map(({ elements }) => elements.map(({ kind }) => kind).join("+"));
+
+  it("looks at the finished edit, and gives a scene with a fault another idea", async () => {
+    looks = [faultIn("comparison", "covers_face")];
+    another = calmer();
+    const project = await processed();
+    await driveRun(context, project.id);
+    expect(kinds()).toEqual(["story", "plan", "critic", "check", "plan", "check"]);
+    expect(plans()[1]!.messages[0]!.content).toContain("The bars lie on the face.");
+    // The second look is only about what is new.
+    expect(asked[5]!.messages[0]!.images).toHaveLength(1);
+    expect(scenesOf(project)).toEqual(["", "paper_stack", "", ""]);
+    const { run, current } = await viewOf(project);
+    expect(run).toMatchObject({ note: null, checks: { skipped: null, found: 1, fixed: 1 } });
+    // The edit and its look are one version, so one step back undoes it.
+    expect(await versionsOf(project.id)).toHaveLength(2);
+    expect(current!.edl).toEqual(sent(project)[0]!.edl);
+  });
+
+  it("shows the speaker instead if the new idea has a fault too, or if there is none", async () => {
+    looks = [faultIn("comparison", "covers_face"), () => ({ faults: [{ still: 1, fault: "unreadable", what: "x", caption: null }] })];
+    another = calmer();
+    const project = await processed();
+    await driveRun(context, project.id);
+    expect(scenesOf(project)).toEqual(["", "paper_stack", ""]);
+
+    looks = [faultIn("comparison", "covers_face")];
+    another = { summary: "x", groups: [] };
+    const second = await processed();
+    await driveRun(context, second.id);
+    expect(scenesOf(second)).toEqual(["", "paper_stack", ""]);
+    expect((await runOf(second)).checks).toMatchObject({ found: 1, fixed: 1 });
+
+    // What is only weak stays, because nothing is better.
+    looks = [faultIn("comparison", "weak")];
+    const third = await processed();
+    await driveRun(context, third.id);
+    expect(scenesOf(third)).toContain("comparison+takeaway");
+    expect((await runOf(third)).checks).toMatchObject({ found: 1, fixed: 0 });
+  });
+
+  it("moves a caption off a face, looks again, and moves it further if it has to", async () => {
+    const onFace = (question: string) => {
+      const stills = JSON.parse(question.split("\n")[1]!) as { still: number; shows: unknown }[];
+      return { faults: stills.filter(({ shows }) => typeof shows === "string").map(({ still }) => ({ still, fault: "covers_face", what: "The caption lies on the mouth.", caption: "up" })) };
+    };
+    const quiet = () => ({ faults: [] });
+    for (const [answers, steps] of [[[onFace, quiet], 1], [[onFace, onFace, quiet], 2], [[onFace, onFace, onFace], 2]] as const) {
+      plan = { ...goodAnswer(), groups: [goodAnswer().groups[4]!] };
+      looks = [...answers];
+      asked = [];
+      const project = await processed();
+      await driveRun(context, project.id);
+      expect(kinds()).toEqual(["story", "plan", "critic", ...answers.map(() => "check")]);
+      expect(sent(project)[0]!.edl.captionStyle.positionY).toBe(72 - 12 * steps);
+      const { found, fixed } = (await runOf(project)).checks!;
+      expect(found).toBeGreaterThan(0);
+      expect(fixed).toBe(answers.at(-1) === quiet ? found : 0);
+    }
+  });
+
+  it("finishes the edit without a look, and says so", async () => {
+    for (const [change, skipped] of [
+      [() => (stillsOutcome = "refused"), "no_stills"], [() => (stillsOutcome = "broken"), "no_stills"], [() => (looks = [() => ({ nothing: 1 })]), "no_answer"],
+    ] as const) {
+      stillsOutcome = "drawn";
+      change();
+      const project = await processed();
+      await driveRun(context, project.id);
+      expect(await runOf(project)).toMatchObject({ step: "rendering", note: null, checks: { skipped, found: 0 } });
+      expect(scenesOf(project)).toHaveLength(4);
+    }
+    asked = [];
+    const blind = await processed();
+    await driveRun({ ...context, chooseLlm: () => ({ ...llm, canSee: false }) }, blind.id);
+    expect(kinds()).toEqual(["story", "plan", "critic"]);
+    expect(await runOf(blind)).toMatchObject({ step: "rendering", checks: { skipped: "no_eyes" } });
   });
 
   it("leaves doubtful cuts to the user", async () => {

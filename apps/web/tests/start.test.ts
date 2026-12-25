@@ -79,17 +79,19 @@ describe("the start", () => {
 describe("the progress", () => {
   type Run = NonNullable<Project["run"]>;
   const run = (changes: Partial<Run> = {}): Run => ({
-    mode: "full", model: "sonnet", pace: "gentle", format: "auto", style: "paper", footage: true, step: "waiting", note: null, errorCode: null, renderJobId: null, leftOut: [], ...changes,
+    mode: "full", model: "sonnet", pace: "gentle", format: "auto", style: "paper", footage: true, step: "waiting", note: null, checks: null, errorCode: null, renderJobId: null, leftOut: [], ...changes,
   });
   const at = (changes: Partial<Run>, render: ExportState | null = null, status: Project["status"] = "ready") =>
     describeRun({ status, errorCode: null, run: run(changes) }, render);
   const now = (progress: ReturnType<typeof at>) => progress.steps.find(({ state }) => state === "now")?.label;
-  const render = (changes: Partial<ExportState>): ExportState => ({ status: "rendering", progressPct: 40, errorCode: null, downloadUrl: null, ...changes });
+  const render = (changes: Partial<ExportState>): ExportState => ({ status: "rendering", progressPct: 40, errorCode: null, checks: null, downloadUrl: null, ...changes });
 
   it("names one step after the other", () => {
     expect(now(at({}, null, "ingesting"))).toBe("Listening to your words");
-    expect(now(at({ step: "planning" }))).toBe("Planning the edit");
+    expect(now(at({ step: "planning" }))).toBe("Planning and improving the edit");
+    expect(now(at({ step: "storyboard" }))).toBe("Understanding your speech");
     expect(now(at({ step: "clips" }))).toBe("Finding clips");
+    expect(now(at({ step: "checking" }))).toBe("Looking at the result");
     expect(at({ footage: false }).steps.map(({ label }) => label)).not.toContain("Finding clips");
     expect(at({ mode: "captions" }).steps).toHaveLength(2);
     expect(at({ step: "rendering" }, render({}))).toMatchObject({ percent: 40, isRunning: true, failure: null });
@@ -104,6 +106,26 @@ describe("the progress", () => {
     expect(describeRun({ status: "failed", errorCode: "media_no_audio", run: run() }, null)).toMatchObject({ failure: { retry: null } });
     expect(describeRun({ status: "failed", errorCode: "ingest_deadline", run: run() }, null)).toMatchObject({ failure: { retry: "ingest" } });
     expect(at({}, null, "uploading")).toMatchObject({ isRunning: false, failure: { retry: "ingest" } });
+  });
+
+  it("says what the last look found, and what was measured in the file", () => {
+    const look = (checks: Partial<NonNullable<Run["checks"]>>, measured: Partial<NonNullable<ExportState["checks"]>> | null = null) => {
+      const { checked, warnings } = at(
+        { step: "rendering", checks: { skipped: null, stills: 9, found: 0, fixed: 0, ...checks } },
+        render({ status: "completed", downloadUrl: "https://r2/x", checks: measured && { loudness: -14, blackMs: 0, cutWords: 0, cutFaceFrames: 0, ...measured } }),
+      );
+      return [checked, ...warnings];
+    };
+    expect(look({})).toEqual(["The AI looked at 9 pictures of the finished edit and found nothing wrong."]);
+    expect(look({ found: 1, fixed: 1 })).toEqual(["The AI looked at 9 pictures of the finished edit, found one problem and fixed it."]);
+    expect(look({ found: 3, fixed: 2 })[0]).toContain("found 3 problems. 2 could be fixed, so please watch");
+    expect(look({ skipped: "no_eyes" })[0]).toContain("cannot see pictures");
+    expect(look({}, {})).toHaveLength(1);
+    expect(look({}, { loudness: -25.3, blackMs: 700, cutWords: 1, cutFaceFrames: 60 }).slice(1)).toEqual([
+      "It is quieter than usual (-25.3 LUFS).", "The picture is black for 0.7 s.", "A cut goes through one word.", "A face is cut by the edge for 2 s.",
+    ]);
+    expect(look({}, { loudness: null, cutFaceFrames: 2 }).slice(1)).toEqual(["No sound could be measured."]);
+    expect(at({ step: "checking", checks: null }).checked).toBeNull();
   });
 
   it("credits only what the video shows, once", () => {

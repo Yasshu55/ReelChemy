@@ -96,7 +96,7 @@ export function RunCard({ projectId }: { projectId: string }) {
     );
   }
   const { project } = seen;
-  const { steps, percent, failure, note, videoUrl } = progress;
+  const { steps, percent, failure, note, checked, warnings, videoUrl } = progress;
   const credits = videoUrl ? creditsOf(project) : [];
   const meta = project.current?.edl.meta;
   const isWide = meta ? formatOf(meta) === "horizontal" : project.run?.format === "horizontal";
@@ -138,8 +138,16 @@ export function RunCard({ projectId }: { projectId: string }) {
           </ol>
         )}
         {percent !== null && <progress aria-label="MP4 progress" max={100} value={percent} className="w-full max-w-sm accent-accent" />}
-        {progress.isRunning && <p className="text-sm text-muted">{(project.durationMs ?? 0) > 90_000 ? "A long video can take half an hour or more." : "This takes a few minutes."} You can close this page. The video will be here.</p>}
+        {progress.isRunning && <p className="text-sm text-muted">{(project.durationMs ?? 0) > 90_000 ? "A long video can take an hour or more." : "This takes about ten minutes."} You can close this page. The video will be here.</p>}
         {note && <p className="text-sm text-warn">{note}</p>}
+        {checked && <p className="text-sm text-muted">{checked}</p>}
+        {warnings.length > 0 && (
+          <ul aria-label="Worth a look" className="flex flex-col gap-1 text-sm text-warn">
+            {warnings.map((warning) => (
+              <li key={warning}>{warning}</li>
+            ))}
+          </ul>
+        )}
         {(failure ?? problem) && (
           <p role="alert" className="text-sm text-bad">{failure?.message ?? problem}</p>
         )}

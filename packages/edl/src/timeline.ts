@@ -146,6 +146,15 @@ export function placeWord(
   return null;
 }
 
+/** A cut this close to the end of a word is not heard. */
+const CLOSE_MS = 40;
+
+/** How many words that are still said lose a part of their sound to a cut. */
+export function countCutWords({ keepSegments, words }: Pick<EdlV1, "keepSegments" | "words">): number {
+  const edges = keepSegments.flatMap(({ startMs, endMs }) => [startMs, endMs]);
+  return words.filter((word) => !word.deleted && edges.some((edge) => edge > word.startMs + CLOSE_MS && edge < word.endMs - CLOSE_MS)).length;
+}
+
 export interface PlacedWord extends WordPlacement {
   word: WordToken;
 }

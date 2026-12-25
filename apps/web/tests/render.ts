@@ -95,6 +95,7 @@ export const rendered = (job: DispatchedRender) => ({
   outputKey: exportKey(job.projectId, job.jobId),
   bytes: 4_321,
   frames: 60,
+  checks: { loudness: -14.2, blackMs: 0, cutWords: 0, cutFaceFrames: 0 },
 });
 export const failed = (job: DispatchedRender, errorCode = "render_draw_failed") => ({
   type: "failed" as const,
@@ -193,11 +194,12 @@ export function describeRender(env: WebEnv, db: Db) {
       expect((await poll(project, bad.jobId)).body).toMatchObject({ status: "failed", errorCode: "render_draw_failed", download: null });
 
       const { body } = await poll(project, good.jobId);
+      expect(body.checks).toEqual(rendered(good).checks);
       const url = new URL(body.download!.url);
       expect(url.pathname).toBe(`/${env.R2_BUCKET}/${exportKey(project.id, good.jobId)}`);
       expect(url.searchParams.get("response-content-disposition")).toMatch(/^attachment; filename="Clip\.mp4"/);
       expect(url.searchParams.get("X-Amz-Expires")).toBe("600");
-      expect(Object.keys(body).sort()).toEqual(["createdAt", "download", "edlVersionId", "errorCode", "id", "progressPct", "status"]);
+      expect(Object.keys(body).sort()).toEqual(["checks", "createdAt", "download", "edlVersionId", "errorCode", "id", "progressPct", "status"]);
       expect(JSON.stringify(await renderRow(good.jobId))).not.toContain("X-Amz");
 
       // R2 has deleted the file by then.

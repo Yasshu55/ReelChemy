@@ -4,7 +4,7 @@ import type { RenderView } from "./render";
 type ApiFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 /** RenderView after its trip through JSON, as far as the page needs it. */
-export type ExportState = Pick<RenderView, "status" | "progressPct" | "errorCode"> & {
+export type ExportState = Pick<RenderView, "status" | "progressPct" | "errorCode" | "checks"> & {
   downloadUrl: string | null;
 };
 
@@ -61,11 +61,11 @@ export async function readExport(
   try {
     const response = await apiFetch(`/api/projects/${projectId}/render/${id}`);
     if ([401, 404, 410].includes(response.status)) {
-      return { status: "failed", progressPct: 0, errorCode: await errorOf(response), downloadUrl: null };
+      return { status: "failed", progressPct: 0, errorCode: await errorOf(response), checks: null, downloadUrl: null };
     }
     if (!response.ok) return null;
-    const { status, progressPct, errorCode, download } = (await response.json()) as RenderView;
-    return { status, progressPct, errorCode, downloadUrl: download?.url ?? null };
+    const { status, progressPct, errorCode, checks, download } = (await response.json()) as RenderView;
+    return { status, progressPct, errorCode, checks, downloadUrl: download?.url ?? null };
   } catch {
     return null;
   }

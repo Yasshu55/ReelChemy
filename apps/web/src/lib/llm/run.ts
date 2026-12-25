@@ -37,6 +37,13 @@ export const newRun = (): ModelRun => ({
   repairs: 0,
 });
 
+/** Adds the calls of a side question. How the main answer went stays as it is. */
+export function addCalls(run: ModelRun, side: ModelRun): void {
+  run.calls.push(...side.calls);
+  run.latencyMs += side.latencyMs;
+  run.usage = add(run.usage, side.usage);
+}
+
 /** Adds what was reported. Stays null if no call reported anything. */
 function add(total: LlmUsage, more: LlmUsage): LlmUsage {
   const sum = (a: number | null, b: number | null) =>

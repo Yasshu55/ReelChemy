@@ -1,8 +1,10 @@
 // What the dashboard says about an automatic edit, step by step.
 import { usedAssets } from "@reelchemy/edl";
+import type { EditChecks } from "./check";
 import { describeFailure } from "./ingest-client";
 import type { Project } from "./project-client";
 import { describeExportFailure, type ExportState } from "./render-client";
+import { describeChecks } from "./render-checks";
 import { describeNote } from "./start-client";
 
 export interface Step {
@@ -18,11 +20,15 @@ export interface RunProgress {
   failure: { message: string; /** What can be repeated. Null if only a new file helps. */ retry: "ingest" | "run" | null } | null;
   /** The video is there, but with less than was asked for. */
   note: string | null;
+  /** What the last look at the edit found. Null if there was none. */
+  checked: string | null;
+  /** What was measured in the finished file and is not as it should be. */
+  warnings: string[];
   videoUrl: string | null;
 }
 
 /** The number of the step that goes on. A run in the wrong order cannot happen. */
-const POSITION = { waiting: 0, pictures: 1, planning: 2, clips: 3, saving: 4, export: 5, rendering: 5, failed: 0 } as const;
+const POSITION = { waiting: 0, pictures: 1, storyboard: 2, planning: 3, clips: 4, checking: 5, saving: 6, export: 7, rendering: 7, failed: 0 } as const;
 
 export function describeRun({ status, errorCode, run }: Pick<Project, "status" | "errorCode" | "run">, render: ExportState | null): RunProgress {
   const isDone = render?.status === "completed" && render.downloadUrl !== null;
@@ -33,12 +39,14 @@ export function describeRun({ status, errorCode, run }: Pick<Project, "status" |
     ...(run?.mode === "full"
       ? [
           { at: 1, label: "Looking at your pictures" },
-          { at: 2, label: "Planning the edit" },
-          ...(run.footage ? [{ at: 3, label: "Finding clips" }] : []),
-          { at: 4, label: "Putting it together" },
+          { at: 2, label: "Understanding your speech" },
+          { at: 3, label: "Planning and improving the edit" },
+          ...(run.footage ? [{ at: 4, label: "Finding clips" }] : []),
+          { at: 5, label: "Looking at the result" },
+          { at: 6, label: "Putting it together" },
         ]
       : []),
-    { at: 5, label: "Making the MP4" },
+    { at: 7, label: "Making the MP4" },
   ];
   // Between ingest and the first step nothing else is shown as going on.
   const steps = all.map(({ at: own, label }): Step => ({ label, state: isDone || own < at ? "done" : own === at && !wasFailed ? "now" : "later" }));
@@ -58,8 +66,25 @@ export function describeRun({ status, errorCode, run }: Pick<Project, "status" |
     percent: run?.step === "rendering" && !isDone ? (render?.progressPct ?? 0) : null,
     failure,
     note: run?.note ? describeNote(run.note) : null,
+    checked: isDone && run?.checks ? describeLook(run.checks) : null,
+    warnings: isDone && render.checks ? describeChecks(render.checks) : [],
     videoUrl: isDone ? render.downloadUrl : null,
   };
+}
+
+const SKIPPED = {
+  no_eyes: "The chosen AI model cannot see pictures, so nobody looked at the finished edit. Please watch it before you publish it.",
+  no_stills: "The finished edit could not be looked at this time. Please watch it before you publish it.",
+  no_answer: "The finished edit could not be looked at this time. Please watch it before you publish it.",
+} as const;
+
+export function describeLook({ skipped, stills, found, fixed }: EditChecks): string {
+  if (skipped) return SKIPPED[skipped];
+  const looked = `The AI looked at ${stills === 1 ? "one picture" : `${stills} pictures`} of the finished edit`;
+  if (found === 0) return `${looked} and found nothing wrong.`;
+  const problems = found === 1 ? "one problem" : `${found} problems`;
+  if (fixed >= found) return `${looked}, found ${problems} and fixed ${found === 1 ? "it" : "them"}.`;
+  return `${looked} and found ${problems}. ${fixed === 0 ? "None" : fixed === 1 ? "One" : fixed} could be fixed, so please watch the video before you publish it.`;
 }
 
 /** Who made the library files that the video shows. For the text of the post. */

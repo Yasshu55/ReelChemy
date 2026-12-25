@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  countCutWords,
+  type EdlV1,
   buildSchedule,
   mapOutputFrameToSourceFrame,
   mapOutputFrameToSourceMs,
@@ -205,6 +207,17 @@ describe("100 joins", () => {
       expect(mapSourceMsToOutputFrame(s, end)).toBeNull();
     }
   });
+});
+
+it("counts the words that a cut goes through", () => {
+  const word = (startMs: number, endMs: number, deleted = false) => ({ id: `w_${startMs}`, text: "x", startMs, endMs, deleted }) as unknown as EdlV1["words"][number];
+  const words = [word(0, 500), word(600, 1_000), word(1_100, 1_600), word(1_700, 2_000, true)];
+  const cut = (...edges: [number, number][]) => countCutWords({ words, keepSegments: edges.map(([startMs, endMs], i) => ({ id: `s_${i}`, startMs, endMs })) });
+  expect(cut([0, 1_050], [1_080, 1_650])).toBe(0);
+  // Nobody hears 30 ms less.
+  expect(cut([0, 970], [1_130, 1_650])).toBe(0);
+  expect(cut([0, 800], [1_300, 1_650])).toBe(2);
+  expect(cut([0, 1_850])).toBe(0);
 });
 
 describe("placeWord", () => {

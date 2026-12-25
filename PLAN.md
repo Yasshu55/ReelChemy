@@ -116,7 +116,7 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
 
 ### Studio
 
-Approved by the owner on 2026-12-25, for S1 to S6. The plan is [docs/studio-plan.md](docs/studio-plan.md).
+Approved by the owner on 2026-12-25, for S1 to S8. The plan is [docs/studio-plan.md](docs/studio-plan.md).
 
 - [x] **S1 Formats.** Vertical and horizontal videos, chosen by the upload or the user, and changed in the editor at any time. Check with `pnpm exec vitest run packages tests/run.test.ts tests/ingest-worker.test.ts`.
   - Status: stills of every layout were rendered in 1920x1080 and looked at. Not tried yet: a whole horizontal video through the real services.
@@ -166,6 +166,13 @@ Approved by the owner on 2026-12-25, for S1 to S6. The plan is [docs/studio-plan
   - Files: E/{style,schema}.ts, R/scenes/{chapters.ts,stack.ts,Chapter.tsx,FootagePage.tsx,film.ts,people.ts,stage.ts,SceneLayer.tsx,SpeakerLayer.tsx,Clip.tsx,Heading.tsx,Paper.tsx,Phrase.tsx,Takeaway.tsx,Figure.tsx}, R/captions/*, R/{theme,typeset,style-check}.ts, packages/editorial/src/{instructions,check,plan}.ts, W/lib/{run,review}.ts, W/app/editor/[id]/Sample.tsx, styles/{clean-explainer,golden-documentary,bold-editorial}/*.
   - Schema: none in the database. Env: none. The Modal worker must be deployed again, if one is used.
   - Open: on a dark shot the blurred page is dark too. In a vertical video the fade above the head is short if the face is close to the top. Giant words are sometimes weak ones ("work"), which is for S7.
+- [x] **S7 Thinking and checking.** Before the plan, the model writes a storyboard: what the video promises, its parts, and what each moment does. After the plan, a critic names weak scenes, repeated ideas and words that mean nothing alone, and the scenes are improved. Then stills of the real edit are drawn and looked at, and faults are repaired before the edit is saved. Check with `pnpm exec vitest run packages tests/run.test.ts tests/render.test.ts tests/dispatch.test.ts`.
+  - Status: done with a real model (Claude Sonnet, through the local command) on the raw clip. Captions were planted on faces: every covered face was found, without a false alarm, and repaired. The plain edit had one real fault, words on a banner that is part of the recording, and it was repaired too. The pictures have to be seen for this, so a model without eyes skips the look, and the page says so.
+  - Tests: type and style checks, 769 unit tests and all tests of the whole chain passed, and 40 of 40 in the browser. Three of them (a long WebM, giant words, the dashboard export) timed out or failed while the computer was busy with other work, and passed alone.
+  - Files: packages/editorial/src/{think,check,instructions}.ts, E/timeline.ts (countCutWords), R/face-check.ts, M/{drawing,stills,export-checks,render,draw,job,run,local-server}.ts, workers/media-worker/{dispatch,modal_app}.py, W/lib/{check,stills,render-checks,run,proposals,run-progress}.ts, W/lib/llm/{look,director,run}.ts, W/app/dashboard/RunCard.tsx.
+  - A fault costs one more idea for that scene, at most six in a video. If the new idea is faulty too, the speaker is shown. A caption on a face moves for the whole video, is looked at again, and moves once more if it has to.
+  - Every export is measured: black or frozen stretches, silence, length, words cut in half and faces cut by the picture. What is found is shown beside the download, and never stops it.
+  - Schema: migration 0011, new steps of a run and a column `checks` in `edit_runs` and `render_jobs`. Env: none. The Modal worker must be deployed again, if one is used, because it now draws stills.
 
 ### Complete the reference workflows
 

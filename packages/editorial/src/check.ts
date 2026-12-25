@@ -38,6 +38,7 @@ import {
 } from "./plan.ts";
 import { parseJson } from "./json.ts";
 import type { PartPlace } from "./parts.ts";
+import type { Critique, Storyboard } from "./think.ts";
 import { imageName, markName, type PlanImage } from "./video.ts";
 
 /*
@@ -60,6 +61,8 @@ export interface PlanContext {
   place?: PartPlace;
   /** The rules of the style, for the model. What it may use is in the document. */
   guide?: string | undefined;
+  /** What the model made of the whole speech before it planned. */
+  story?: Storyboard | undefined;
 }
 
 /** Applies some groups of a plan the way an approval does. */
@@ -686,15 +689,17 @@ export function footageOf(groups: readonly Group[], footage: readonly Footage[])
  * Reads corrections of the refused ideas and puts them next to the good ones.
  * A model may send its whole plan again instead. Then the better one counts.
  */
-export function readCorrections(text: string, context: PlanContext, first: PlanReading): PlanReading {
+export function readCorrections(text: string, context: PlanContext, first: PlanReading, additions = 0): PlanReading {
   const whole = readPlan(text, context);
   if (whole.summary === null) return first;
   const count = whole.groups.length + whole.refused.length;
-  if (count > first.refused.length + first.dull.length) {
+  if (count > first.refused.length + first.dull.length + additions) {
     // Its summary tends to be about the repair.
     return whole.groups.length >= first.groups.length ? { ...whole, summary: first.summary } : first;
   }
-  const positions = [...first.refused, ...first.dull].sort((one, other) => one - other);
+  const asked = [...first.refused, ...first.dull].sort((one, other) => one - other);
+  const free = Math.max(-1, ...first.refused, ...first.groups.map(({ id }) => Number(id.slice(1)) - 1)) + 1;
+  const positions = [...asked, ...Array.from({ length: additions }, (_, index) => free + index)];
   const isDull = ({ id }: Group) => first.dull.some((position) => id === `g${position + 1}`);
   const kept = first.groups.filter((group) => !isDull(group));
   const { groups: corrected, footage: more, problems } = readPlan(text, { ...context, footage: first.footage }, kept, positions);
@@ -716,7 +721,31 @@ export function readCorrections(text: string, context: PlanContext, first: PlanR
     .find(works);
   if (!groups) return first;
   const isBack = (position: number) => groups.some(({ id }) => id === `g${position + 1}`);
-  return { ...first, groups, footage: footageOf(groups, footage), problems, dropped: positions.filter((position) => !isBack(position)).length, dull: [] };
+  return { ...first, groups, footage: footageOf(groups, footage), problems, dropped: asked.filter((position) => !isBack(position)).length, dull: [] };
+}
+
+/**
+ * Reads better versions of what a critic found weak. An idea without one
+ * stays, unless the critic wants the speaker alone there.
+ */
+export function readBetter(text: string, context: PlanContext, first: PlanReading, { weak, missing }: Critique): PlanReading {
+  const dull = weak.filter(({ remove }) => !remove).map(({ id }) => Number(id.slice(1)) - 1).sort((one, other) => one - other);
+  const rough = parseJson(text);
+  // Only groups are asked for, so many models leave the summary out.
+  const answer = isObject(rough) ? JSON.stringify({ summary: "x", ...rough }) : text;
+  const better = readCorrections(answer, context, { ...first, refused: [], dull }, missing.length);
+  return { ...better, dropped: first.dropped };
+}
+
+/** Takes scenes out, as far as the rest still works without them. */
+export function withoutWeak(context: PlanContext, reading: PlanReading, ids: readonly string[]): PlanReading {
+  return ids.reduce((all, id) => {
+    const groups = all.groups.filter((group) => group.id !== id).map((group) => ({ ...group, needs: group.needs.filter((need) => need !== id) }));
+    const { result } = applyGroups(context, { summary: "x", groups, footage: all.footage }, firstChoice(groups));
+    // Two scenes of one kind may now meet.
+    const works = groups.length > 0 && result.ok && (result.edl.scenes ?? []).every(({ firstWordId }) => repetition(result.edl, firstWordId) === null);
+    return works ? { ...all, groups, footage: footageOf(groups, all.footage) } : all;
+  }, reading);
 }
 
 const tidyAnswer = (value: unknown): unknown =>

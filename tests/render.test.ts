@@ -15,11 +15,14 @@ import {
   mapOutputFrameToSourceFrame,
 } from "../packages/edl/src/index.ts";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
+import { stillsKey as webStillsKey } from "../apps/web/src/lib/stills.ts";
 import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
 import { parseWorkerEnv } from "../workers/media-worker/src/env.ts";
 import { createWorkerServer } from "../workers/media-worker/src/local-server.ts";
 import { runProcess } from "../workers/media-worker/src/process.ts";
+import { checkExport } from "../workers/media-worker/src/export-checks.ts";
 import { createRenderHandler, exportKey } from "../workers/media-worker/src/render.ts";
+import { createStillsHandler, stillsKey } from "../workers/media-worker/src/stills.ts";
 import { verifySignature } from "../workers/media-worker/src/transport.ts";
 import { draw, FACE, filmOf, SIZE } from "./fixtures/drawn-person.ts";
 import { ffmpeg, mediaTools } from "./fixtures/media.ts";
@@ -176,16 +179,16 @@ function makeJob(edl: EdlV1, changes: Record<string, unknown> = {}) {
 /** Sends the job as the web app would, and waits until the worker is done. */
 async function run(...jobs: ReturnType<typeof makeJob>[]) {
   const logs: string[] = [];
-  const server = createWorkerServer({ env, handlers: { render: createRenderHandler(env) }, log: (line) => logs.push(line) });
+  const server = createWorkerServer({ env, handlers: { render: createRenderHandler(env), stills: createStillsHandler(env) }, log: (line) => logs.push(line) });
   cleanups.push(() => server.close());
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
   for (const job of jobs) {
     const body = Buffer.from(JSON.stringify(job));
-    const response = await fetch(`http://127.0.0.1:${port}/jobs/render`, {
+    const response = await fetch(`http://127.0.0.1:${port}/jobs/${job.kind}`, {
       method: "POST",
-      headers: signedHeaders(env.WORKER_DISPATCH_KEY, { method: "POST", path: "/jobs/render", jobId: job.jobId, body }),
+      headers: signedHeaders(env.WORKER_DISPATCH_KEY, { method: "POST", path: `/jobs/${job.kind}`, jobId: job.jobId, body }),
       body,
     });
     expect(response.status).toBe(202);
@@ -211,6 +214,8 @@ it("exports the frozen edit, frame by frame", async () => {
       outputKey: key,
       bytes: file.length,
       frames: schedule.durationInFrames,
+      // The test sound is a tone, and nothing in it is black or cut.
+      checks: { loudness: expect.any(Number) as number, blackMs: 0, cutWords: 0, cutFaceFrames: 0 },
     },
   ]);
   const progress = events.filter(({ type }) => type === "progress").map(({ progressPct }) => progressPct!);
@@ -270,6 +275,48 @@ it("draws the pictures of the edit, and never leaves one out", async () => {
   await run({ ...short, assets: [{ ...asset, bytes: picture.length + 1, url: short.media.masterUrl.replace("master.mp4", "picture.png") }] } as typeof short);
   expect(endings().at(-1)).toMatchObject({ errorCode: "download_size_mismatch" });
   expect(stored.size).toBe(0);
+});
+
+it("measures how loud a file is, and how long it is black", async () => {
+  const file = path.join(home, "black.mp4");
+  const color = (name: string, seconds: number) => ["-f", "lavfi", "-i", `color=${name}:s=160x90:r=30:d=${seconds}`];
+  await ffmpeg([
+    ...color("black", 0.5), ...color("white", 0.7), ...color("black", 0.1), ...color("white", 0.7), ...color("black", 1), "-f", "lavfi", "-i", "sine=1000:d=3:r=48000",
+    "-filter_complex", "[0][1][2][3][4]concat=n=5,format=yuv420p[v]", "-map", "[v]", "-map", "5:a", file,
+  ]);
+  const edl: EdlV1 = { ...long, keepSegments: [{ id: "seg_a", startMs: 0, endMs: 3_000 }] };
+  const checks = await checkExport(env, file, edl, new AbortController().signal);
+  // The short flash in the middle does not count.
+  expect(checks).toMatchObject({ blackMs: 1_500, cutFaceFrames: 0 });
+  expect(checks.loudness).toBeGreaterThan(-30);
+  expect(checks.loudness).toBeLessThan(-10);
+  // An export is never held back because it could not be measured.
+  expect(await checkExport(env, path.join(home, "gone.mp4"), edl, new AbortController().signal)).toMatchObject({ loudness: null, blackMs: 0 });
+});
+
+it("draws stills of an edit that is not saved yet, and tells nobody", async () => {
+  const base = makeJob(long);
+  const job = { ...base, kind: "stills", callbackUrl: `${env.APP_ORIGIN}/api/webhooks/worker/stills`, masterUrl: base.media.masterUrl, frames: [40, 5], outputUrl: `${STORE}${stillsKey(base.projectId, base.jobId)}?${SECRET}` };
+  await run(job);
+  expect(events).toEqual([]);
+  const { stills } = JSON.parse(stored.get(stillsKey(base.projectId, base.jobId))!.toString()) as { stills: string[] };
+  expect(webStillsKey(base.projectId, base.jobId)).toBe(stillsKey(base.projectId, base.jobId));
+  const files = await Promise.all(stills.map(async (still, index) => {
+    const file = path.join(home, `still-${index}.jpg`);
+    await writeFile(file, Buffer.from(still, "base64"));
+    return file;
+  }));
+  const schedule = buildSchedule(long.keepSegments);
+  const sizes = await Promise.all(files.map(async (file) =>
+    (JSON.parse(await runProcess(env.FFPROBE_PATH, ["-v", "error", "-show_streams", "-of", "json", file], { timeoutMs: 30_000 })) as { streams: { width: number; height: number }[] }).streams[0]!));
+  expect(sizes).toMatchObject([{ width: 540, height: 960 }, { width: 540, height: 960 }]);
+  expect(files.flatMap((file) => readFrameNumbers(file))).toEqual([40, 5].map((frame) => mapOutputFrameToSourceFrame(schedule, frame)));
+
+  // Nothing is stored for a job that is not right, and nobody waits for a word.
+  stored.clear();
+  const bad: ReturnType<typeof makeJob>[] = [{ ...job, jobId: randomUUID(), frames: [] } as typeof job, { ...job, jobId: randomUUID(), masterUrl: `${STORE}derived/${randomUUID()}/x/master.mp4` }];
+  await run(...bad);
+  expect([events, stored.size]).toEqual([[], 0]);
 });
 
 it("puts giant words behind the head", async () => {

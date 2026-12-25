@@ -8,9 +8,9 @@ import { editRuns, projects } from "./schema";
 export type EditRun = typeof editRuns.$inferSelect;
 export type RunChoice = Pick<EditRun, "mode" | "model" | "pace" | "format" | "style" | "footage" | "wish">;
 /** The steps in which the server has something to do. */
-const ACTIVE = ["waiting", "pictures", "planning", "clips", "saving", "export"] as const;
+const ACTIVE = ["waiting", "pictures", "storyboard", "planning", "clips", "checking", "saving", "export"] as const;
 /** Longer than any step may take. After it, another process may go on. */
-const LEASE_MS = 480_000;
+const LEASE_MS = 900_000;
 
 /**
  * Notes what the user asked for. It can be changed until the video has been
@@ -66,7 +66,7 @@ export async function claimRun(db: Db, projectId: string): Promise<EditRun | nul
 export async function moveRun(
   db: Db,
   { id, attempts }: Pick<EditRun, "id" | "attempts">,
-  change: Partial<Pick<EditRun, "step" | "note" | "errorCode" | "proposalId" | "renderJobId">>,
+  change: Partial<Pick<EditRun, "step" | "note" | "checks" | "errorCode" | "proposalId" | "renderJobId">>,
 ): Promise<boolean> {
   const isOver = change.step === "failed" || change.step === "rendering";
   const moved = await db
@@ -82,7 +82,7 @@ export async function restartRun(db: Db, { id, userId }: Pick<EditRun, "id" | "u
   const restarted = await db
     .update(editRuns)
     .set({
-      id: crypto.randomUUID(), step, note: null, errorCode: null, renderJobId: null, leaseUntil: null, updatedAt: new Date(),
+      id: crypto.randomUUID(), step, note: null, ...(step === "waiting" ? { checks: null } : {}), errorCode: null, renderJobId: null, leaseUntil: null, updatedAt: new Date(),
       ...(step === "waiting" ? { proposalId: null } : {}),
     })
     .where(and(eq(editRuns.id, id), eq(editRuns.userId, userId), inArray(editRuns.step, ["failed", "rendering"])))

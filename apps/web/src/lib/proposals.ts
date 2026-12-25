@@ -8,6 +8,7 @@ import {
   MAX_PLAN_GROUPS,
   type Plan,
   type PlanContext,
+  type Storyboard,
   withNeeds,
 } from "@reelchemy/editorial";
 import type { Analysis } from "@reelchemy/edl";
@@ -147,7 +148,15 @@ export async function recordRun(
 export async function makePlan(
   context: PlanningContext & { llm: LlmProvider },
   { userId, projectId }: ProjectOwner,
-  { requestId, versionId, wish, findsClips }: { requestId: string; versionId: string; wish: string | null; findsClips: boolean },
+  { requestId, versionId, wish, findsClips, thinks = false, story }: {
+    requestId: string;
+    versionId: string;
+    wish: string | null;
+    findsClips: boolean;
+    /** Whether a critic reads the plan. Nobody waits in front of an automatic edit, so it has the time. */
+    thinks?: boolean;
+    story?: Storyboard;
+  },
 ): Promise<string> {
   const { db, llm } = context;
   const proposalId = crypto.randomUUID();
@@ -157,7 +166,7 @@ export async function makePlan(
   const outcome = await openProposal(
     db,
     { ...owned, requestId, expectedVersionId: versionId },
-    { deadline: new Date(Date.now() + planTime(base) + DEADLINE_MARGIN_MS), model: llm.model, promptVersion: EDITORIAL_VERSION },
+    { deadline: new Date(Date.now() + planTime(base, thinks) + DEADLINE_MARGIN_MS), model: llm.model, promptVersion: EDITORIAL_VERSION },
   );
   if (outcome === "missing") throw new HttpError(404, "not_found");
   if (outcome === "stale") throw new HttpError(409, "stale_version");
@@ -166,8 +175,8 @@ export async function makePlan(
     try {
       const looked = await lookAtPictures(context, await listAssets(db, userId, projectId), llm);
       await recordRun(context, owned, llm, looked.run, null);
-      const sees = { ...base, images: planImagesOf(looked.assets) };
-      const result = await requestPlan(llm, findsClips ? { ...sees, newClipId: () => crypto.randomUUID() } : sees, wish);
+      const sees = { ...base, images: planImagesOf(looked.assets), ...(story ? { story } : {}) };
+      const result = await requestPlan(llm, findsClips ? { ...sees, newClipId: () => crypto.randomUUID() } : sees, wish, { thinks });
       const errorCode = result.ok ? null : result.code;
       if (errorCode) console.warn(`AI plan failed: ${errorCode}`);
       await finishPlan(db, owned, result.ok ? { plan: result.value } : { errorCode: result.code });

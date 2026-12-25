@@ -7,6 +7,7 @@ import {
   findRenderProject,
   findRenderSource,
   finishRender,
+  saveChecks,
 } from "../db/renders";
 import { assetManifest } from "./assets";
 import { requireAuth } from "./auth";
@@ -20,6 +21,7 @@ import {
 import { requireOrigin } from "./origin";
 import { presign } from "./r2";
 import { takeToken } from "./rate-limit";
+import { ExportChecksSchema } from "./render-checks";
 import type { AuthContext } from "./refresh";
 import { readWorkerEvent } from "./webhook";
 import { DispatchError, dispatchJob } from "./worker";
@@ -146,6 +148,8 @@ const EventSchema = z.discriminatedUnion("type", [
     latencyMs,
     outputKey: z.string(),
     bytes: z.int().positive(),
+    /** Missing from a worker that is older than this. */
+    checks: ExportChecksSchema.optional(),
   }),
 ]);
 
@@ -171,6 +175,8 @@ export async function receiveRenderEvent(
     if (event.outputKey !== exportKey(projectId, jobId)) {
       throw new HttpError(400, "invalid_event");
     }
+    // First, so that a finished export always has them.
+    if (event.checks) await saveChecks(db, jobId, event.checks);
   }
   const outcome = await finishRender(db, jobId, event.latencyMs, event);
   if (outcome === "stale") throw stale();
@@ -194,7 +200,7 @@ type Render = NonNullable<Awaited<ReturnType<typeof findRender>>>;
 /** What GET /api/projects/[id]/render/[jobId] answers, before it becomes JSON. */
 export type RenderView = Pick<
   Render,
-  "id" | "edlVersionId" | "status" | "progressPct" | "errorCode" | "createdAt"
+  "id" | "edlVersionId" | "status" | "progressPct" | "errorCode" | "checks" | "createdAt"
 > & {
   /** Only once completed. Signed anew on every read. */
   download: { url: string; expiresAt: Date } | null;
@@ -238,6 +244,7 @@ export async function showRender(
     status: render.status,
     progressPct: render.progressPct,
     errorCode: render.errorCode,
+    checks: render.checks,
     createdAt: render.createdAt,
     download,
   };

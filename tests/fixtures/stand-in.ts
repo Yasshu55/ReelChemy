@@ -2,6 +2,7 @@
 // everything in memory. The database is a real Postgres with the migrations.
 import { createServer, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
 import { createTestDb } from "../../apps/web/tests/pglite.ts";
+import { CRITIC_SYSTEM, STORY_SYSTEM } from "../../packages/editorial/src/index.ts";
 import { STAND_IN } from "./offline-fetch.ts";
 import { paragraphs } from "./speech.ts";
 
@@ -151,9 +152,12 @@ const ai: {
 } = { replies: [], delayMs: 0, langfuse: "ok", asked: [], traces: [] };
 
 async function chat(body: Buffer): Promise<Reply> {
-  ai.asked.push(JSON.parse(body.toString()));
+  const asked = JSON.parse(body.toString()) as { messages: { content: string }[] };
+  // What a model does before and after it plans is no part of the replies.
+  const side = asked.messages[0]?.content === STORY_SYSTEM ? "{}" : asked.messages[0]?.content === CRITIC_SYSTEM ? '{"weak":[],"missing":[]}' : null;
+  if (side === null) ai.asked.push(asked);
   await new Promise((resolve) => setTimeout(resolve, ai.delayMs));
-  const content = ai.replies.shift();
+  const content = side ?? ai.replies.shift();
   if (content === undefined) return { status: 503, body: { error: { message: "no reply set" } } };
   return {
     headers: { "content-type": "application/json" },

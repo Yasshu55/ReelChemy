@@ -5,6 +5,7 @@ import { createCutoutHandler } from "./cutout/job.ts";
 import { createIngestHandler } from "./ingest.ts";
 import { errorCode } from "./job.ts";
 import { createRenderHandler } from "./render.ts";
+import { createStillsHandler } from "./stills.ts";
 import { sendCallback } from "./transport.ts";
 import type { WorkerEnv } from "./env.ts";
 
@@ -12,7 +13,7 @@ const MAX_JOB_SECONDS = 60 * 60;
 
 const JobSchema = z.looseObject({
   jobId: z.uuid(),
-  kind: z.enum(["ingest", "render", "asset", "cutout"]),
+  kind: z.enum(["ingest", "render", "asset", "cutout", "stills"]),
   callbackUrl: z.url(),
   deadline: z.iso.datetime(),
 });
@@ -39,6 +40,7 @@ export const createHandlers = (env: WorkerEnv): Required<JobHandlers> => ({
   render: createRenderHandler(env),
   asset: createAssetHandler(env),
   cutout: createCutoutHandler(env),
+  stills: createStillsHandler(env),
 });
 
 /** @returns why it must not run */

@@ -1,20 +1,22 @@
 // The way from a processed video to the finished MP4 without a click
 // (SPEC.md §6.9). Each step is noted before it starts. If the process ends in
 // the middle, the next one that looks at the project goes on from there.
-import { applyGroups, firstChoice, type Group, groupAt, keepClips, type Plan, type PlanContext } from "@reelchemy/editorial";
+import { firstChoice, type Group } from "@reelchemy/editorial";
 import { z } from "zod";
 import { listAssets } from "../db/assets";
 import { findProject } from "../db/projects";
-import { approveProposal, dismissProposal, findProposal, finishPlan } from "../db/proposals";
+import { approveProposal, dismissProposal, findProposal, finishPlan, savePlan } from "../db/proposals";
 import { claimRun, type EditRun, findRun, isIdle, moveRun, restartRun, saveRun } from "../db/runs";
 import { RUN_FORMATS, RUN_MODELS, RUN_MODES, RUN_PACES } from "../db/schema";
 import { DEFAULT_STYLE, findStyle } from "../styles";
 import { requireAuth } from "./auth";
+import { checkEdit, settle } from "./check";
 import { startFootage, waitForAssets } from "./footage";
 import { HttpError, readJson } from "./http";
 import { type IngestContext, parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH } from "./limits";
 import type { LlmProvider } from "./llm";
+import { requestStory } from "./llm/director";
 import { newRun } from "./llm/run";
 import type { Tracer } from "./llm/tracing";
 import { requireOrigin } from "./origin";
@@ -23,6 +25,7 @@ import { makePlan, readBase, recordRun } from "./proposals";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
 import { beginRender } from "./render";
+import { drawStills } from "./stills";
 
 /** How long the pictures of the user, and later the clips, may take. */
 const PICTURES_WAIT_MS = 90_000;
@@ -76,7 +79,7 @@ export async function retryRun(request: Request, id: string, context: RunContext
 }
 
 /** What the browser sees of a run. */
-export type RunView = Pick<EditRun, "mode" | "model" | "pace" | "format" | "style" | "footage" | "step" | "note" | "errorCode" | "renderJobId"> & {
+export type RunView = Pick<EditRun, "mode" | "model" | "pace" | "format" | "style" | "footage" | "step" | "note" | "checks" | "errorCode" | "renderJobId"> & {
   /** Cuts that the plan was not sure about. They were not made. */
   leftOut: Pick<Group, "id" | "reason" | "operations">[];
 };
@@ -84,12 +87,12 @@ export type RunView = Pick<EditRun, "mode" | "model" | "pace" | "format" | "styl
 export async function readRun({ db }: AuthContext, userId: string, projectId: string): Promise<{ view: RunView; canGoOn: boolean } | null> {
   const run = await findRun(db, userId, projectId);
   if (!run) return null;
-  const { mode, model, pace, format, style, footage, step, note, errorCode, renderJobId, proposalId } = run;
+  const { mode, model, pace, format, style, footage, step, note, checks, errorCode, renderJobId, proposalId } = run;
   const proposal = proposalId ? await findProposal(db, userId, projectId, { id: proposalId }) : null;
   const leftOut = (proposal?.status === "approved" ? (proposal.planJson?.groups ?? []) : [])
     .filter(({ kind, uncertain, needs }) => kind === "cut" && uncertain && needs.length === 0)
     .map(({ id, reason, operations }) => ({ id, reason, operations }));
-  return { view: { mode, model, pace, format, style, footage, step, note, errorCode, renderJobId, leftOut }, canGoOn: isIdle(run) };
+  return { view: { mode, model, pace, format, style, footage, step, note, checks, errorCode, renderJobId, leftOut }, canGoOn: isIdle(run) };
 }
 
 /** Another process has taken over, so this one stops without a trace. */
@@ -128,21 +131,6 @@ export async function driveRun(context: RunContext, projectId: string): Promise<
   }
 }
 
-/** The ideas that work together, without the doubtful ones. */
-function settle(context: PlanContext, plan: Plan) {
-  // Scenes whose only clip is missing fail here, because the clip is unknown.
-  let groups = plan.groups.map((group) => keepClips(group, (assetId) => context.images.some(({ id }) => id === assetId)));
-  for (;;) {
-    const accepted = firstChoice(groups);
-    if (accepted.size === 0) return null;
-    const { patch, result } = applyGroups(context, { summary: plan.summary, groups }, accepted);
-    if (result.ok) return { patch, edl: result.edl, accepted: [...accepted] };
-    const faulty = groupAt(groups, result.error.operationIndex);
-    if (!faulty) return null;
-    groups = groups.filter((group) => group !== faulty);
-  }
-}
-
 /** Plans and applies the edit. Null, or why the video keeps its captions only. */
 async function makeEdit(
   context: RunContext,
@@ -167,14 +155,19 @@ async function makeEdit(
     await waitForAssets(context, owner, PICTURES_WAIT_MS);
     const looked = await lookAtPictures(context, await listAssets(db, userId, projectId), llm);
     await recordRun(planning, owner, llm, looked.run, null);
-    await move({ step: "planning" });
     const project = await findProject(db, userId, projectId);
     if (!project?.currentEdlVersionId) return "plan_failed";
+    await move({ step: "storyboard" });
+    const { run: reading, story } = await requestStory(llm, await readBase(context, owner, project.currentEdlVersionId, requestId), run.wish);
+    await recordRun(planning, owner, llm, reading, null);
+    await move({ step: "planning" });
     const id = await makePlan(planning, owner, {
       requestId,
       versionId: project.currentEdlVersionId,
       wish: run.wish,
       findsClips: run.footage,
+      thinks: true,
+      ...(story ? { story } : {}),
     });
     proposal = await findProposal(db, userId, projectId, { id });
   }
@@ -195,13 +188,27 @@ async function makeEdit(
   }
   const assets = plan.footage ? await waitForAssets(context, owner, CLIPS_WAIT_MS) : await listAssets(db, userId, projectId);
 
-  await move({ step: "saving" });
-  const settled = settle({ ...base, images: planImagesOf(assets) }, plan);
+  const sees = { ...base, images: planImagesOf(assets) };
+  const first = settle(sees, plan);
+  if (!first) return "no_ideas";
+  await move({ step: "checking" });
+  const looking = newRun();
+  const { settled, checks, plan: checked } = await checkEdit(llm, looking, sees, { plan, settled: first }, {
+    draw: (edl, frames, endsAt) => drawStills(context, owner, edl, frames, endsAt),
+  });
+  await recordRun(planning, owner, llm, looking, null);
+  await move({ step: "saving", checks });
   if (!settled) return "no_ideas";
+  let current = revision;
+  if (checked !== plan) {
+    const saved = await savePlan(db, { ...owner, id }, { requestId: crypto.randomUUID(), expectedRevision: revision, plan: checked, groupId: "all", change: "checked" });
+    if (!saved) return "stale_version";
+    current += 1;
+  }
   const outcome = await approveProposal(
     db,
     { ...owner, id, requestId, expectedVersionId: baseVersionId },
-    { revision, accepted: settled.accepted, patch: settled.patch, edl: settled.edl },
+    { revision: current, accepted: settled.accepted, patch: settled.patch, edl: settled.edl },
   );
   // The user was faster and changed the video. Their version is exported.
   return outcome === "recorded" || outcome === "duplicate" ? null : "stale_version";

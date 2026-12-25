@@ -22,7 +22,7 @@ const EDITS = [
 const QUESTIONS = [
   { ask: "What can I upload?", answer: "An MP4, MOV or WebM file of one person talking, up to 5 minutes and 500 MB." },
   { ask: "What do I get back?", answer: "An MP4 in 1080 × 1920 for Reels, Shorts and TikTok, or in 1920 × 1080 for YouTube." },
-  { ask: "How long does it take?", answer: "A few minutes for a short clip. A recording of several minutes can take half an hour or more." },
+  { ask: "How long does it take?", answer: "About ten minutes for a short clip. A recording of several minutes can take an hour or more, because the edit is planned, checked and looked at before you get it." },
   { ask: "Can I change the result?", answer: "Yes. Fix words, captions, pauses and scenes yourself, or type what you want. Every change can be undone." },
   { ask: "How long are my videos kept?", answer: "Seven days. After that the recording and the finished video are deleted, so download what you want to keep." },
 ];

@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./audio-track": "./src/audio-track.ts",
+    "./face-check": "./src/face-check.ts",
     "./entry": "./src/entry.ts"
   },
   "scripts": {

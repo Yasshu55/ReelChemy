@@ -1,6 +1,6 @@
 # ReelChemy Studio: styles, people and horizontal video
 
-**Approved on 25 December 2026. S1 to S6 are built.** The contracts are in SPEC.md, and what was done is in PLAN.md under "Studio".
+**Approved on 25 December 2026. S1 to S7 are built.** The contracts are in SPEC.md, and what was done is in PLAN.md under "Studio".
 
 ## 1. What we are building
 

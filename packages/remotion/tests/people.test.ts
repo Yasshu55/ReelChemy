@@ -1,6 +1,7 @@
 // Who is in the picture, and that nobody is cut in half. SPEC.md §7.7.
 import { applyPatch, compileInitialEdl, type EdlV1, type Face, normalizeWords, type SeenShot } from "@reelchemy/edl";
 import { describe, expect, it } from "vitest";
+import { countCutFaces } from "../src/face-check.ts";
 import { planFilm } from "../src/scenes/film.ts";
 import { framePeople, type Pane, zoomInto } from "../src/scenes/people.ts";
 import { getShots, STAGES } from "../src/scenes/stage.ts";
@@ -113,6 +114,17 @@ describe("people in a window", () => {
     expect(counts.get(1)).toBeGreaterThan(100);
     expect(counts.get(2)).toBeGreaterThan(50);
   });
+});
+
+it("finds the faces that an edge cuts in a finished edit", () => {
+  const spoken = normalizeWords(Array.from({ length: 8 }, (_, i) => ({ text: `word${i}`, startMs: i * 500, endMs: i * 500 + 400, confidence: 0.9, isFiller: false })), 4_000);
+  if (!spoken.ok) throw new Error("words");
+  const edit = (faces: Face[]) => compileInitialEdl(spoken.words, { sourceDurationMs: 4_000, silences: [] }, "gentle", { format: "vertical", picture: WIDE, shots: [{ startMs: 0, endMs: 4_000, faces }] });
+  expect(countCutFaces(edit([face(14), face(70)]))).toBe(0);
+  expect(countCutFaces(edit([face(44)]))).toBe(0);
+  // A face that nothing can show whole: it lies across the edge of the footage.
+  expect(countCutFaces(edit([face(94, 25, 12, 24)]))).toBeGreaterThan(100);
+  expect(countCutFaces({ ...edit([face(44)]), views: [] })).toBe(0);
 });
 
 describe("the film of a podcast", () => {

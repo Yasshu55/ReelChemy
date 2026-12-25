@@ -1,28 +1,44 @@
 // Asks a model to direct a whole edit. What it may suggest, and how that is
 // checked, is in packages/editorial. This file only holds the conversation.
 import {
+  applyGroups,
   askForAnotherIdea,
+  askForBetter,
   askForCorrections,
+  askForCriticism,
   askForLess,
   askForPlan,
   askForRepair,
+  askForStory,
+  CRITIC_SYSTEM,
+  type Critique,
+  describeCamera,
+  describePlan,
   describeVideo,
   divideVideo,
   estimateTokens,
+  firstChoice,
   type Group,
   joinParts,
   partWith,
   type Plan,
   type PlanContext,
   type PlanReading,
+  readBetter,
   readCorrections,
+  readCriticism,
   readPlan,
+  readStory,
   sceneOf,
+  type Storyboard,
+  STORY_SYSTEM,
+  storyPart,
   stylePart,
   SYSTEM,
   withNames,
+  withoutWeak,
 } from "@reelchemy/editorial";
-import { askModel, joinRuns, type ModelRun, newRun } from "./run";
+import { addCalls, askModel, joinRuns, type ModelRun, newRun } from "./run";
 import type { LlmErrorCode, LlmMessage, LlmProvider } from "./types";
 
 const MAX_INPUT_TOKENS = 24_000;
@@ -31,6 +47,14 @@ const MAX_OUTPUT_TOKENS = 8_000;
 const PLAN_TIME_MS = 180_000;
 /** For all parts of a long video. */
 const PARTS_TIME_MS = 330_000;
+/** To read the whole speech first. */
+const STORY_TIME_MS = 100_000;
+/** For the critic, and for the better ideas after it. */
+const CRITIC_TIME_MS = 60_000;
+const BETTER_TIME_MS = 120_000;
+/** Two rounds of parts may each need them. */
+const THINKING_TIME_MS = 2 * (CRITIC_TIME_MS + BETTER_TIME_MS);
+const MAX_THOUGHT_TOKENS = 6_000;
 /** The local AI tool answers four at most, and other people may be waiting. */
 const PARTS_AT_ONCE = 3;
 /** Failures that may be gone a moment later. */
@@ -108,13 +132,87 @@ async function converse(
 }
 
 /** The longest that requestPlan may take for this video. */
-export const planTime = (context: PlanContext) => (divideVideo(context).length > 1 ? PARTS_TIME_MS : PLAN_TIME_MS);
+export const planTime = (context: PlanContext, thinks = false) =>
+  divideVideo(context).length > 1 ? PARTS_TIME_MS + (thinks ? THINKING_TIME_MS : 0) : PLAN_TIME_MS + (thinks ? CRITIC_TIME_MS + BETTER_TIME_MS : 0);
+
+/**
+ * Reads the whole speech before anything is planned, so that every part of a
+ * long video knows the story. Null if that did not work, and then the plan is
+ * made without it.
+ */
+export async function requestStory(llm: LlmProvider, { edl, analysis, images, guide }: PlanContext, wish: string | null): Promise<{ run: ModelRun; story: Storyboard | null }> {
+  const run = newRun();
+  const { scenes: _, ...video } = describeVideo(edl, analysis, images);
+  const content = askForStory(video, describeCamera(edl), wish, guide);
+  if (estimateTokens(STORY_SYSTEM + content) > MAX_INPUT_TOKENS) return { run, story: null };
+  const answer = await askModel(
+    llm,
+    run,
+    { system: STORY_SYSTEM, messages: [{ role: "user", content }], maxOutputTokens: MAX_THOUGHT_TOKENS, timeoutMs: STORY_TIME_MS },
+    (text) => {
+      const story = readStory(text, edl);
+      return { story, isValid: story !== null };
+    },
+  );
+  return { run, story: answer.ok ? answer.reading.story : null };
+}
+
+/** Lets a critic read a plan, and asks for better versions of what is weak. Never makes it worse. */
+async function improve(llm: LlmProvider, context: PlanContext, wish: string | null, question: string, reading: PlanReading, run: ModelRun): Promise<PlanReading> {
+  const { edl, images, guide, story } = context;
+  const { result } = applyGroups(context, { summary: "x", groups: reading.groups, footage: reading.footage }, firstChoice(reading.groups));
+  if (!result.ok) return reading;
+  const side = newRun();
+  const plan = describePlan(result.edl, reading.groups, images);
+  const criticism = await askModel(
+    llm,
+    side,
+    { system: CRITIC_SYSTEM, messages: [{ role: "user", content: askForCriticism(plan, story, wish, guide) }], maxOutputTokens: MAX_THOUGHT_TOKENS, timeoutMs: CRITIC_TIME_MS },
+    (text) => {
+      const critique = readCriticism(text, result.edl, reading.groups);
+      return { critique, isValid: critique !== null };
+    },
+  );
+  const critique = criticism.ok ? criticism.reading.critique : null;
+  let better = reading;
+  if (critique && (critique.weak.some(({ remove }) => !remove) || critique.missing.length > 0)) {
+    const wanted = { ...critique, weak: critique.weak.filter(({ remove }) => !remove) };
+    const shown = { summary: reading.summary, groups: reading.groups.map(({ id: _, ...group }) => group) };
+    const messages: LlmMessage[] = [
+      { role: "user", content: question },
+      { role: "assistant", content: JSON.stringify(withNames(shown, images)) },
+      { role: "user", content: askForBetter(named(wanted, reading.groups)) },
+    ];
+    if (estimateTokens(SYSTEM + messages.map(({ content }) => content).join("")) <= MAX_INPUT_TOKENS) {
+      const answer = await askModel(
+        llm,
+        side,
+        { system: SYSTEM, messages, maxOutputTokens: MAX_OUTPUT_TOKENS, timeoutMs: BETTER_TIME_MS },
+        (text) => ({ reading: readBetter(text, context, reading, wanted), isValid: true }),
+      );
+      if (answer.ok) better = answer.reading.reading;
+    }
+  }
+  addCalls(run, side);
+  return withoutWeak(context, better, critique?.weak.filter(({ remove }) => remove).map(({ id }) => id) ?? []);
+}
+
+/** The model sees its plan without IDs, so the critic's ideas are counted in that list. */
+const named = (critique: Critique, groups: readonly Group[]): Critique => ({
+  ...critique,
+  weak: critique.weak
+    .map((one) => ({ ...one, at: groups.findIndex(({ id }) => id === one.id) }))
+    .sort((a, b) => Number(a.id.slice(1)) - Number(b.id.slice(1)))
+    .map(({ at, ...one }) => ({ ...one, id: `g${at + 1}` })),
+});
 
 /** Plans the video, or one part of it. */
-function planPart(llm: LlmProvider, context: PlanContext, wish: string | null, endsAt?: number) {
-  const { edl, analysis, images, place, guide } = context;
-  const question = askForPlan(describeVideo(edl, analysis, images), wish, context.newClipId !== undefined, place, stylePart(edl.style, guide));
-  return converse(llm, question, (text) => readPlan(text, context), (text, first) => readCorrections(text, context, first), endsAt);
+async function planPart(llm: LlmProvider, context: PlanContext, wish: string | null, thinks: boolean, endsAt?: number): ReturnType<typeof converse> {
+  const { edl, analysis, images, place, guide, story } = context;
+  const question = askForPlan(describeVideo(edl, analysis, images), wish, context.newClipId !== undefined, place, stylePart(edl.style, guide) + storyPart(story, edl));
+  const result = await converse(llm, question, (text) => readPlan(text, context), (text, first) => readCorrections(text, context, first), endsAt);
+  if (!thinks || !result.ok) return result;
+  return { ...result, reading: await improve(llm, context, wish, question, result.reading, result.run) };
 }
 
 /**
@@ -122,8 +220,8 @@ function planPart(llm: LlmProvider, context: PlanContext, wish: string | null, e
  * once more. If that fails too, its minute keeps its captions and the rest of
  * the plan is still used.
  */
-async function planParts(llm: LlmProvider, context: PlanContext, parts: readonly PlanContext[], wish: string | null): ReturnType<typeof converse> {
-  const endsAt = Date.now() + PARTS_TIME_MS;
+async function planParts(llm: LlmProvider, context: PlanContext, parts: readonly PlanContext[], wish: string | null, thinks: boolean): ReturnType<typeof converse> {
+  const endsAt = Date.now() + PARTS_TIME_MS + (thinks ? THINKING_TIME_MS / 2 : 0);
   const results: Awaited<ReturnType<typeof planPart>>[] = [];
   const runs: ModelRun[] = [];
   const queue = parts.map((part, index) => ({ part, index, isRetry: false }));
@@ -131,7 +229,7 @@ async function planParts(llm: LlmProvider, context: PlanContext, parts: readonly
     for (let next = queue.shift(); next; next = queue.shift()) {
       const { part, index, isRetry } = next;
       if (endsAt - Date.now() < MIN_REPAIR_MS) break;
-      const result = await planPart(llm, part, wish, Math.min(endsAt, Date.now() + PLAN_TIME_MS));
+      const result = await planPart(llm, part, wish, thinks, Math.min(endsAt, Date.now() + PLAN_TIME_MS));
       results[index] = result;
       runs.push(result.run);
       if (!result.ok && !isRetry && PASSING.includes(result.code)) queue.push({ part, index, isRetry: true });
@@ -156,9 +254,11 @@ export async function requestPlan(
   llm: LlmProvider,
   context: PlanContext,
   wish: string | null,
+  /** Whether a critic reads the plan too. That takes about twice as long. */
+  { thinks = false }: { thinks?: boolean } = {},
 ): Promise<PlanResult<Plan>> {
   const parts = divideVideo(context);
-  const result = await (parts.length > 1 ? planParts(llm, context, parts, wish) : planPart(llm, context, wish));
+  const result = await (parts.length > 1 ? planParts(llm, context, parts, wish, thinks) : planPart(llm, context, wish, thinks));
   if (!result.ok) return result;
   const { summary, groups, footage, dropped } = result.reading;
   return { ok: true, run: result.run, value: { summary: summary ?? "", groups, dropped, ...(footage.length > 0 ? { footage } : {}) } };
@@ -171,6 +271,7 @@ export async function requestAnotherIdea(
   plan: Plan,
   group: Group,
   wish: string | null,
+  endsAt?: number,
 ): Promise<PlanResult<Group>> {
   // The rest of a long video would not fit, and does not matter here.
   const context = partWith(divideVideo(whole), sceneOf(group)?.firstWordId);
@@ -189,7 +290,7 @@ export async function requestAnotherIdea(
     const isOneScene = reading.groups.length === 1 && sceneOf(reading.groups[0]!) !== undefined;
     if (reading.problems.length > 0 || isOneScene) return reading;
     return { ...reading, groups: [], problems: ["Answer with exactly one group of kind \"scene\" that adds one scene."] };
-  });
+  }, undefined, Math.min(endsAt ?? Infinity, Date.now() + PLAN_TIME_MS));
   if (!result.ok) return result;
   const found = result.reading.groups.find((one) => sceneOf(one));
   if (!found) return { ok: false, code: "llm_bad_answer", run: result.run };

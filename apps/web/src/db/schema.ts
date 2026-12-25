@@ -7,6 +7,8 @@ import type {
   Stretch,
   Transcript,
 } from "@reelchemy/edl";
+import type { EditChecks } from "../lib/check";
+import type { ExportChecks } from "../lib/render-checks";
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
@@ -67,7 +69,7 @@ export const RUN_PACES = ["gentle", "tight"] as const;
 /** "auto" takes the format that is nearest to the shape of the upload. */
 export const RUN_FORMATS = ["auto", "vertical", "horizontal"] as const;
 /** In this order. A captions run goes from "waiting" to "export". */
-const RUN_STEPS = ["waiting", "pictures", "planning", "clips", "saving", "export", "rendering", "failed"] as const;
+const RUN_STEPS = ["waiting", "pictures", "storyboard", "planning", "clips", "checking", "saving", "export", "rendering", "failed"] as const;
 const PROPOSAL_STATUSES = ["planning", "ready", "failed", "approved", "dismissed"] as const;
 const PIPELINE_STATUSES = ["success", "error"] as const;
 const CREDIT_REASONS = [
@@ -201,6 +203,8 @@ export const renderJobs = pgTable(
     outputSizeBytes: bigint({ mode: "number" }),
     renderDurationMs: integer(),
     errorMessage: text(),
+    /** What the worker measured in the finished file. */
+    checks: jsonb().$type<ExportChecks>(),
     createdAt: createdAt(),
     completedAt: timestamptz(),
   },
@@ -328,6 +332,8 @@ export const editRuns = pgTable(
     attempts: integer().notNull().default(0),
     /** Why the video has captions only, although more was asked for. */
     note: text(),
+    /** What the last look at the edit found. Null if there was none. */
+    checks: jsonb().$type<EditChecks>(),
     errorCode: text(),
     proposalId: uuid(),
     renderJobId: uuid(),
