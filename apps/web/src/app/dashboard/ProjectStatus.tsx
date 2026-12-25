@@ -54,12 +54,12 @@ export function ProjectStatus({
   if (status === "ready") {
     return (
       <span className="flex items-center gap-3 text-sm">
-        <span className="text-green-300">Ready</span>
+        <span className="text-good">Ready</span>
         {hasRun && (
           <Link
             href={`/dashboard?project=${projectId}`}
             aria-label={`Show: ${title}`}
-            className="shrink-0 rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-900"
+            className="shrink-0 rounded-lg border border-edge px-3 py-1.5 hover:bg-raised"
           >
             Show
           </Link>
@@ -67,7 +67,7 @@ export function ProjectStatus({
         <Link
           href={`/editor/${projectId}`}
           aria-label={`Edit: ${title}`}
-          className="shrink-0 rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-900"
+          className="shrink-0 rounded-lg border border-edge px-3 py-1.5 hover:bg-raised"
         >
           Edit
         </Link>
@@ -76,7 +76,7 @@ export function ProjectStatus({
   }
   if (status === "ingesting") {
     return (
-      <span role="status" className="text-sm text-neutral-300">
+      <span role="status" className="text-sm text-muted">
         Processing…
       </span>
     );
@@ -86,11 +86,11 @@ export function ProjectStatus({
   return (
     <span className="flex items-center gap-3 text-right text-sm">
       {failure ? (
-        <span role="alert" className="text-red-300">
+        <span role="alert" className="text-bad">
           {failure.message}
         </span>
       ) : (
-        <span className="text-neutral-400">Not processed yet</span>
+        <span className="text-muted">Not processed yet</span>
       )}
       {(failure?.canRetry ?? true) && (
         <button
@@ -98,7 +98,7 @@ export function ProjectStatus({
           disabled={starting}
           aria-label={`${failure ? "Try again" : "Process"}: ${title}`}
           onClick={() => void start()}
-          className="shrink-0 rounded-lg border border-neutral-700 px-3 py-1.5 hover:bg-neutral-900 disabled:opacity-50"
+          className="shrink-0 rounded-lg border border-edge px-3 py-1.5 hover:bg-raised disabled:opacity-50"
         >
           {starting ? "Starting…" : failure ? "Try again" : "Process"}
         </button>

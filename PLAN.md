@@ -107,6 +107,13 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
   - Schema and env changes: none. The Modal worker must be deployed again, if one is used.
   - Open: a scene that follows another in the next part is planned without knowing its layout. The editor loads the whole soundtrack first, 58 MB for five minutes.
 
+- [x] **CF.10 Website.** Home page with navigation, and one look for home, sign-in, dashboard and editor. Asked for by the owner on 2026-12-25, ahead of the landing page of Layer 7. Check with `pnpm exec vitest run apps/web/tests/google.test.ts`.
+  - Files: W/app/{page,layout}.tsx, W/app/{globals.css,icon.svg}, W/components/{Site,Demo}.tsx, W/app/(auth)/login/page.tsx, W/app/dashboard/*, W/app/editor/[id]/* (colors and panels only), scripts/make-demo.ts, apps/web/public/demo/*, apps/web/tests/google.test.ts.
+  - Colors have names in globals.css (`page`, `ink`, `accent` and so on). The class `studio` gives the same names dark values, for the editor. Do not use palette colors such as `neutral-700`.
+  - The demo is the drawn invoice clip with the hand-made edit of tests/fixtures/invoice-edit.ts, exported by the real code. The page says so. Replace it when a creator allows a real recording to be shown.
+  - The home page reads the session cookie to choose its buttons, so it is rendered on every request.
+  - Schema and env changes: none.
+
 ### Complete the reference workflows
 
 - [ ] **AE.7 Footage and B-roll.** Extend M analysis and the verified asset flow to muted clips, shot and face bounds, safe crops and optional bounded vision through the provider. Run `pnpm exec playwright test tests/broll.spec.ts` for missing assets, corner placement, text-only fallback, URL renewal and frozen downloads.

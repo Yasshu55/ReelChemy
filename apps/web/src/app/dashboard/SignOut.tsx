@@ -18,7 +18,7 @@ export function SignOut() {
   return (
     <div className="flex items-center gap-3">
       {state === "failed" && (
-        <p role="alert" className="text-sm text-red-300">
+        <p role="alert" className="text-sm text-bad">
           Could not sign out. Try again.
         </p>
       )}
@@ -26,7 +26,7 @@ export function SignOut() {
         type="button"
         onClick={signOut}
         disabled={state === "busy"}
-        className="rounded-lg border border-neutral-700 px-4 py-2 text-sm hover:bg-neutral-900 disabled:opacity-60"
+        className="rounded-lg border border-edge px-4 py-2 text-sm hover:bg-raised disabled:opacity-60"
       >
         Sign out
       </button>

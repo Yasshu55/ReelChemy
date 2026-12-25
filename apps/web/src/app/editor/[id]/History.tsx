@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import type { EditorSnapshot, EditStore } from "@/lib/edit-store";
-import { button } from "./styles";
+import { button, panel } from "./styles";
 
 /** Controls that have their own undo, or their own use for these keys. */
 const TYPING = 'input:not([type="range"], [type="radio"], [type="checkbox"]), textarea';
@@ -42,7 +42,7 @@ export function History({
   }, [busy]);
 
   return (
-    <section aria-label="History" className="flex flex-col gap-3">
+    <section aria-label="History" className={`${panel} flex flex-col gap-3`}>
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -60,12 +60,12 @@ export function History({
         >
           Redo
         </button>
-        <span role="status" className="text-sm text-neutral-300">
+        <span role="status" className="text-sm text-muted">
           {asking ? "AI is editing…" : busy ? "Saving…" : `Version ${saved.current.versionNumber} saved`}
         </span>
       </div>
       {problem && (
-        <p role="alert" className="flex items-center gap-3 text-sm text-red-300">
+        <p role="alert" className="flex items-center gap-3 text-sm text-bad">
           {problem}
           <button type="button" className="underline" onClick={store.dismiss}>
             Dismiss

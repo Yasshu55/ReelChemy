@@ -8,7 +8,7 @@ import {
   MIN_SILENCE_THRESHOLD_MS,
 } from "@reelchemy/edl";
 import type { EditStore } from "@/lib/edit-store";
-import { heading } from "./styles";
+import { heading, panel } from "./styles";
 import { useDraft } from "./useDraft";
 
 const PRESETS: [CaptionPreset, string][] = [
@@ -29,14 +29,14 @@ export function Controls({ edl, store }: { edl: EdlV1; store: EditStore }) {
     change({ uppercase: value }),
   );
   return (
-    <section aria-label="Style and pauses" className="flex flex-col gap-5">
+    <section aria-label="Style and pauses" className={`${panel} flex flex-col gap-5`}>
       <fieldset className="flex flex-col gap-2">
         <legend className={`${heading} mb-2`}>Caption style</legend>
         <div className="flex flex-wrap gap-2">
           {PRESETS.map(([value, name]) => (
             <label
               key={value}
-              className="cursor-pointer rounded-lg border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-900 has-checked:border-white has-checked:bg-neutral-800 has-focus-visible:outline-2 has-focus-visible:outline-white"
+              className="cursor-pointer rounded-lg border border-edge px-3 py-1.5 text-sm hover:bg-raised has-checked:border-accent has-checked:bg-raised has-focus-visible:outline-2 has-focus-visible:outline-accent"
             >
               <input
                 type="radio"
@@ -93,7 +93,7 @@ export function Controls({ edl, store }: { edl: EdlV1; store: EditStore }) {
           Capital letters
           <input
             type="checkbox"
-            className="size-4 accent-white"
+            className="size-4 accent-accent"
             checked={uppercase}
             onChange={(event) => chooseUppercase(event.target.checked)}
           />
@@ -154,10 +154,10 @@ function Setting({
           {...range}
           {...(type === "range" ? { "aria-valuetext": show(current) } : {})}
           onChange={(event) => choose(event.target.value)}
-          className={type === "color" ? "h-8 w-12 cursor-pointer" : "min-w-0 accent-white"}
+          className={type === "color" ? "h-8 w-12 cursor-pointer" : "min-w-0 accent-accent"}
         />
         {type === "range" && (
-          <span className="w-14 text-right tabular-nums text-neutral-300">{show(current)}</span>
+          <span className="w-14 text-right tabular-nums text-muted">{show(current)}</span>
         )}
       </span>
     </label>

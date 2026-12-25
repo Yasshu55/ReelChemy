@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { EditorSnapshot, EditStore } from "@/lib/edit-store";
 import type { Project } from "@/lib/project-client";
 import { phrasesOf } from "@/lib/review";
-import { button, heading } from "./styles";
+import { button, heading, panel } from "./styles";
 
 type Cut = NonNullable<Project["run"]>["leftOut"][number];
 
@@ -22,14 +22,14 @@ export function LeftOut({ project, snapshot, store }: { project: Project; snapsh
     .filter(({ cut, words }) => words.size > 0 && !kept.has(cut.id));
   if (cuts.length === 0) return null;
   return (
-    <section aria-label="Cuts to decide" className="flex flex-col gap-3">
+    <section aria-label="Cuts to decide" className={`${panel} flex flex-col gap-3`}>
       <h2 className={heading}>Cuts to decide</h2>
-      <p className="text-sm text-neutral-300">The AI was not sure about these, so the words are still in your video.</p>
+      <p className="text-sm text-muted">The AI was not sure about these, so the words are still in your video.</p>
       <ul className="flex flex-col gap-3">
         {cuts.map(({ cut, words }) => (
-          <li key={cut.id} className="flex flex-col gap-2 rounded-lg border border-yellow-600 p-3 text-sm">
+          <li key={cut.id} className="flex flex-col gap-2 rounded-lg border border-warn p-3 text-sm">
             <p className="font-medium break-words">{phrasesOf(snapshot.saved.current.edl.words, words).map((phrase) => `“${phrase}”`).join(" … ")}</p>
-            <p className="break-words text-neutral-300">{cut.reason}</p>
+            <p className="break-words text-muted">{cut.reason}</p>
             <div className="flex gap-2">
               <button
                 type="button"

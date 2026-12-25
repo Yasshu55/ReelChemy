@@ -13,7 +13,7 @@ import { IMAGE_TYPES, MAX_DESCRIPTION_LENGTH, MAX_IMAGES } from "@/lib/asset-rul
 import type { ProjectAsset } from "@/lib/project-client";
 import { sessionClient } from "@/lib/session-client";
 import { putWithProgress } from "@/lib/upload-client";
-import { button, heading } from "./styles";
+import { button, heading, panel } from "./styles";
 import type { Assets } from "./useAssets";
 
 const STATES: Record<ProjectAsset["status"], string> = {
@@ -71,16 +71,16 @@ export function Images({ projectId, images }: { projectId: string; images: Asset
   };
 
   return (
-    <section aria-label="Images" className="flex flex-col gap-3">
+    <section aria-label="Images" className={`${panel} flex flex-col gap-3`}>
       <h2 className={heading}>Images</h2>
-      <p className="text-sm text-neutral-300">
+      <p className="text-sm text-muted">
         Screenshots or photos that prove or show what you say. PNG or JPEG, up to 10 MB.
       </p>
       {shown.length > 0 && (
         <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           {shown.map((asset) => (
-            <li key={asset.id} className="flex gap-3 rounded-lg border border-neutral-800 p-2">
-              <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded bg-neutral-900">
+            <li key={asset.id} className="flex gap-3 rounded-lg border border-line p-2">
+              <div className="flex size-16 shrink-0 items-center justify-center overflow-hidden rounded bg-raised">
                 {pictures[asset.id] && (
                   // Already in memory, so there is nothing to optimize.
                   // eslint-disable-next-line @next/next/no-img-element
@@ -90,9 +90,9 @@ export function Images({ projectId, images }: { projectId: string; images: Asset
               <div className="flex min-w-0 flex-1 flex-col items-start gap-1 text-sm">
                 <p className="line-clamp-2 w-full break-words">{asset.description}</p>
                 {asset.status === "failed" ? (
-                  <p className="text-red-300">{describeImageFailure(asset.errorCode)}</p>
+                  <p className="text-bad">{describeImageFailure(asset.errorCode)}</p>
                 ) : (
-                  <p className="text-neutral-300">{STATES[asset.status]}</p>
+                  <p className="text-muted">{STATES[asset.status]}</p>
                 )}
                 <div className="flex gap-3">
                   {(asset.status === "uploading" || asset.status === "failed") &&
@@ -124,7 +124,7 @@ export function Images({ projectId, images }: { projectId: string; images: Asset
             accept={IMAGE_TYPES.join(",")}
             disabled={uploading}
             onChange={(event) => choose(event.target.files?.[0])}
-            className="text-sm text-neutral-300 file:mr-3 file:rounded-lg file:border file:border-solid file:border-neutral-700 file:bg-transparent file:px-3 file:py-1.5 file:text-sm file:text-white"
+            className="text-sm text-muted file:mr-3 file:rounded-lg file:border file:border-solid file:border-edge file:bg-transparent file:px-3 file:py-1.5 file:text-sm file:text-ink"
           />
           <div className="flex gap-2">
             <input
@@ -135,7 +135,7 @@ export function Images({ projectId, images }: { projectId: string; images: Asset
               value={description}
               disabled={uploading}
               onChange={(event) => setDescription(event.target.value)}
-              className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-transparent px-3 py-1.5 text-sm"
+              className="min-w-0 flex-1 rounded-lg border border-edge bg-transparent px-3 py-1.5 text-sm"
             />
             <button type="submit" className={button} disabled={!file || description.trim() === "" || uploading}>
               {uploading ? `${Math.round(progress * 100)}%` : "Add"}
@@ -144,7 +144,7 @@ export function Images({ projectId, images }: { projectId: string; images: Asset
         </form>
       )}
       {problem && (
-        <p role="alert" className="text-sm text-red-300">
+        <p role="alert" className="text-sm text-bad">
           {problem}
         </p>
       )}

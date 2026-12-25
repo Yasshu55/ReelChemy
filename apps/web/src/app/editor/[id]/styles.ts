@@ -1,6 +1,8 @@
 export const button =
-  "rounded-lg border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-900 disabled:opacity-50";
-export const heading = "text-sm font-semibold";
+  "rounded-lg border border-edge px-3 py-1.5 text-sm hover:bg-raised disabled:opacity-50";
+export const heading = "font-bold";
 /** The one next step of a panel. */
 export const primary =
-  "rounded-lg bg-white px-3 py-1.5 text-sm font-medium text-neutral-950 hover:bg-neutral-200 disabled:opacity-50";
+  "rounded-lg bg-accent px-3 py-1.5 text-sm font-medium text-on-accent hover:bg-accent-strong disabled:opacity-50";
+/** One group of tools beside the preview. */
+export const panel = "rounded-2xl border border-line bg-surface p-5";

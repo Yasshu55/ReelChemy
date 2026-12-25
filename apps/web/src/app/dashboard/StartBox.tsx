@@ -28,7 +28,7 @@ type State =
   | { step: "done"; name: string; problem: string | null; lostPictures: string[] };
 
 const FIRST_CHOICE: Omit<StartChoice, "wish"> = { mode: "full", model: "sonnet", pace: "gentle", footage: true };
-const quiet = "rounded-lg border border-neutral-700 px-3 py-1.5 text-sm hover:bg-neutral-800 disabled:opacity-50";
+const quiet = "rounded-lg border border-edge px-3 py-1.5 text-sm hover:bg-raised disabled:opacity-50";
 
 /** One box for everything: the video, pictures, a wish and a few choices. */
 export function StartBox() {
@@ -144,22 +144,22 @@ export function StartBox() {
         setDragging(false);
         if (!busy) take(Array.from(event.dataTransfer.files));
       }}
-      className={`flex flex-col gap-4 rounded-2xl border bg-neutral-900 p-5 ${dragging ? "border-white" : "border-neutral-700"}`}
+      className={`flex flex-col gap-4 rounded-2xl border bg-surface p-5 shadow-sm ${dragging ? "border-accent" : "border-edge"}`}
     >
       <fieldset disabled={busy} className="flex min-w-0 flex-col gap-4">
         <legend className="sr-only">New video</legend>
         {(video || pictures.length > 0) && (
           <ul aria-label="Files" className="grid gap-3 sm:grid-cols-2">
             {video && (
-              <li className="flex items-center gap-3 rounded-lg border border-neutral-700 p-2 sm:col-span-2">
-                <span aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded bg-neutral-800">
+              <li className="flex items-center gap-3 rounded-lg border border-edge p-2 sm:col-span-2">
+                <span aria-hidden className="flex size-14 shrink-0 items-center justify-center rounded bg-raised">
                   <svg viewBox="0 0 24 24" className="size-6 fill-current">
                     <path d="M7 4.5v15l12.5-7.5z" />
                   </svg>
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium">{video.name}</span>
-                  <span className="text-sm text-neutral-400">{Math.max(0.1, video.size / 1_048_576).toFixed(1)} MB</span>
+                  <span className="text-sm text-muted">{Math.max(0.1, video.size / 1_048_576).toFixed(1)} MB</span>
                 </span>
                 <button
                   type="button"
@@ -175,10 +175,10 @@ export function StartBox() {
               </li>
             )}
             {pictures.map(({ id, file, note, url }) => (
-              <li key={id} className={`flex gap-3 rounded-lg border border-neutral-700 p-2 ${isFull ? "" : "opacity-50"}`}>
+              <li key={id} className={`flex gap-3 rounded-lg border border-edge p-2 ${isFull ? "" : "opacity-50"}`}>
                 {/* Already in memory, so there is nothing to optimize. */}
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={url} alt="" className="size-14 shrink-0 rounded bg-neutral-800 object-cover" />
+                <img src={url} alt="" className="size-14 shrink-0 rounded bg-raised object-cover" />
                 <span className="flex min-w-0 flex-1 flex-col gap-1">
                   <input
                     aria-label={`What ${file.name} shows`}
@@ -189,7 +189,7 @@ export function StartBox() {
                       changed();
                       setPictures((old) => old.map((one) => (one.id === id ? { ...one, note: target.value } : one)));
                     }}
-                    className="w-full rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm"
+                    className="w-full rounded border border-edge bg-page px-2 py-1 text-sm"
                   />
                   <button
                     type="button"
@@ -220,7 +220,7 @@ export function StartBox() {
             setWish(target.value);
           }}
           placeholder={isFull ? "Anything special? For example: show the before and after pictures when I name the numbers. (optional)" : "Captions only: your words, shorter pauses, nothing else."}
-          className="w-full resize-y bg-transparent text-base placeholder:text-neutral-400 focus:outline-none"
+          className="w-full resize-y bg-transparent text-base placeholder:text-muted focus:outline-none"
         />
 
         <div className="flex flex-wrap items-center gap-2">
@@ -230,12 +230,12 @@ export function StartBox() {
           <FileButton label="Add pictures">
             <input type="file" multiple accept={IMAGE_TYPES.join(",")} className="sr-only" onChange={({ target }) => takeInput(target, take)} />
           </FileButton>
-          <span className="text-sm text-neutral-400">
+          <span className="text-sm text-muted">
             {video ? "Pictures can prove what you say, for example screenshots." : "Or drop files here. MP4, MOV or WebM, up to 5 minutes and 500 MB."}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-neutral-800 pt-4 text-sm">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-4 text-sm">
           <Choice label="Edit" value={choice.mode} onChange={(mode) => set({ mode })} options={{ full: "Full edit", captions: "Captions only" }} />
           {isFull && (
             <Choice label="AI model" value={choice.model} onChange={(model) => set({ model })} options={{ sonnet: "Claude Sonnet", opus: "Claude Opus" }} />
@@ -243,46 +243,46 @@ export function StartBox() {
           <Choice label="Pauses" value={choice.pace} onChange={(pace) => set({ pace })} options={{ gentle: "Natural", tight: "Short" }} />
           {isFull && (
             <label className="flex items-center gap-2">
-              <input type="checkbox" checked={choice.footage} onChange={({ target }) => set({ footage: target.checked })} className="size-4 accent-white" />
+              <input type="checkbox" checked={choice.footage} onChange={({ target }) => set({ footage: target.checked })} className="size-4 accent-accent" />
               Add stock clips
             </label>
           )}
           <button
             type="submit"
             disabled={!video || busy}
-            className="ml-auto rounded-lg bg-white px-5 py-2 font-medium text-neutral-950 hover:bg-neutral-200 disabled:opacity-40"
+            className="ml-auto rounded-full bg-accent px-5 py-2 font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40"
           >
             {state.step === "failed" ? "Try again" : "Create video"}
           </button>
         </div>
         {isFull && pictures.length > 0 && (
-          <p className="text-sm text-neutral-400">The AI model looks at your pictures to find what to point at.</p>
+          <p className="text-sm text-muted">The AI model looks at your pictures to find what to point at.</p>
         )}
       </fieldset>
 
       {busy && (
         <div className="flex items-center gap-4">
           <p className="max-w-[40%] truncate text-sm">Uploading {state.name}</p>
-          <progress aria-label="Upload progress" max={100} value={percent} className="min-w-0 flex-1 accent-white" />
-          <p className="text-sm text-neutral-300 tabular-nums">{percent}%</p>
+          <progress aria-label="Upload progress" max={100} value={percent} className="min-w-0 flex-1 accent-accent" />
+          <p className="text-sm text-muted tabular-nums">{percent}%</p>
           <button type="button" onClick={() => controller.current?.abort()} className={quiet}>
             Cancel
           </button>
         </div>
       )}
       {(problem ?? state.step === "failed") && (
-        <p role="alert" className="text-sm text-red-300">
+        <p role="alert" className="text-sm text-bad">
           {problem ?? (state.step === "failed" && MESSAGES[state.error])}
         </p>
       )}
       {state.step === "done" && (
-        <div role="status" className="flex flex-col gap-1 text-sm text-green-300">
+        <div role="status" className="flex flex-col gap-1 text-sm text-good">
           <p>
             Uploaded {state.name}.{" "}
             {state.problem === null ? "Processing has started." : `${describeFailure(state.problem).message} Try again below.`}
           </p>
           {state.lostPictures.map((line) => (
-            <p key={line} className="text-yellow-200">
+            <p key={line} className="text-warn">
               Not added: {line}
             </p>
           ))}
@@ -302,8 +302,8 @@ function takeInput(input: HTMLInputElement, take: (files: File[]) => void) {
 function FileButton({ label, isMain = false, children }: { label: string; isMain?: boolean; children: ReactNode }) {
   return (
     <label
-      className={`cursor-pointer rounded-lg px-3 py-1.5 text-sm has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-white ${
-        isMain ? "bg-white font-medium text-neutral-950 hover:bg-neutral-200" : "border border-neutral-700 hover:bg-neutral-800"
+      className={`cursor-pointer rounded-lg px-3 py-1.5 text-sm has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent ${
+        isMain ? "bg-accent font-medium text-on-accent hover:bg-accent-strong" : "border border-edge hover:bg-raised"
       }`}
     >
       {label}
@@ -320,11 +320,11 @@ function Choice<T extends string>({ label, value, options, onChange }: {
 }) {
   return (
     <label className="flex items-center gap-2">
-      <span className="text-neutral-400">{label}</span>
+      <span className="text-muted">{label}</span>
       <select
         value={value}
         onChange={({ target }) => onChange(target.value as T)}
-        className="rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5"
+        className="rounded-lg border border-edge bg-page px-2 py-1.5"
       >
         {(Object.entries(options) as [T, string][]).map(([key, text]) => (
           <option key={key} value={key}>

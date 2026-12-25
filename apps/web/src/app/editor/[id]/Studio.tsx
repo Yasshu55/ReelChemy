@@ -9,6 +9,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { Logo } from "@/components/Site";
 import { createEditStore } from "@/lib/edit-store";
 import {
   type Media,
@@ -108,37 +109,42 @@ export function Studio({ projectId }: { projectId: string }) {
   }, [load]);
 
   return (
-    <main className="mx-auto flex min-h-dvh max-w-6xl flex-col gap-6 px-6 py-6">
-      <header className="flex items-center gap-4">
-        <Link href="/dashboard" className="text-sm text-neutral-300 hover:text-white">
-          ← Projects
-        </Link>
-        <h1 className="truncate text-lg font-semibold">
-          {loaded?.project.title ?? "Editor"}
-        </h1>
-      </header>
-      {loaded ? (
-        <Workspace projectId={projectId} {...loaded} />
-      ) : problem ? (
-        <div role="alert" className="flex items-center gap-4">
-          <p>{PROBLEMS[problem]}</p>
-          {problem === "failed" && (
-            <button type="button" className="underline" onClick={() => void load()}>
-              Try again
-            </button>
-          )}
-          {problem === "signed_out" && (
-            <Link href="/login" className="underline">
-              Sign in
-            </Link>
-          )}
+    <div className="studio min-h-dvh bg-page text-ink">
+      <header className="border-b border-line">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
+          <Logo />
+          <Link href="/dashboard" className="shrink-0 border-l border-line pl-4 text-sm text-muted hover:text-ink">
+            ← Projects
+          </Link>
+          <h1 className="truncate text-lg font-semibold">
+            {loaded?.project.title ?? "Editor"}
+          </h1>
         </div>
-      ) : (
-        <p role="status" className="text-neutral-300">
-          Loading project…
-        </p>
-      )}
-    </main>
+      </header>
+      <main className="mx-auto flex max-w-6xl flex-col gap-6 px-4 py-6 sm:px-6">
+        {loaded ? (
+          <Workspace projectId={projectId} {...loaded} />
+        ) : problem ? (
+          <div role="alert" className="flex items-center gap-4">
+            <p>{PROBLEMS[problem]}</p>
+            {problem === "failed" && (
+              <button type="button" className="underline" onClick={() => void load()}>
+                Try again
+              </button>
+            )}
+            {problem === "signed_out" && (
+              <Link href="/login" className="underline">
+                Sign in
+              </Link>
+            )}
+          </div>
+        ) : (
+          <p role="status" className="text-muted">
+            Loading project…
+          </p>
+        )}
+      </main>
+    </div>
   );
 }
 
@@ -188,7 +194,7 @@ function Workspace({
           images={images}
         />
         {broken && (
-          <p role="alert" className="mt-3 text-sm text-red-300">
+          <p role="alert" className="mt-3 text-sm text-bad">
             The video could not be loaded.{" "}
             <button type="button" className="underline" onClick={() => void renew()}>
               Try again
@@ -196,7 +202,7 @@ function Workspace({
           </p>
         )}
       </section>
-      <div className="flex min-w-0 flex-col gap-8">
+      <div className="flex min-w-0 flex-col gap-4">
         <History snapshot={snapshot} store={store} />
         <LeftOut project={project} snapshot={snapshot} store={store} />
         <AutoEdit

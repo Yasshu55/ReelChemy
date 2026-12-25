@@ -12,7 +12,7 @@ import { retryRun } from "@/lib/start-client";
 const POLL_MS = 2_500;
 /** A link that was just made did not help either, so the file is the problem. */
 const NEW_LINK_MS = 15_000;
-const quiet = "rounded-lg border border-neutral-700 px-4 py-2 text-sm hover:bg-neutral-800 disabled:opacity-50";
+const quiet = "rounded-lg border border-edge px-4 py-2 text-sm hover:bg-raised disabled:opacity-50";
 
 interface Seen {
   project: Project;
@@ -89,8 +89,8 @@ export function RunCard({ projectId }: { projectId: string }) {
 
   if (!seen || !progress) {
     return (
-      <section aria-label="Your video" className="rounded-2xl border border-neutral-800 p-5">
-        <p role={problem ? "alert" : "status"} className="text-neutral-300">{problem ?? "Loading…"}</p>
+      <section aria-label="Your video" className="rounded-2xl border border-line bg-surface p-5">
+        <p role={problem ? "alert" : "status"} className="text-muted">{problem ?? "Loading…"}</p>
       </section>
     );
   }
@@ -102,8 +102,8 @@ export function RunCard({ projectId }: { projectId: string }) {
     setCopied(true);
   };
   return (
-    <section aria-label="Your video" className="flex flex-col gap-5 rounded-2xl border border-neutral-700 p-5 sm:flex-row">
-      <div className="aspect-9/16 w-full max-w-64 shrink-0 self-center overflow-hidden rounded-xl bg-neutral-900 sm:self-start">
+    <section aria-label="Your video" className="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-sm sm:flex-row">
+      <div className="aspect-9/16 w-full max-w-64 shrink-0 self-center overflow-hidden rounded-xl bg-raised sm:self-start">
         {videoUrl ? (
           <video
             controls
@@ -118,7 +118,7 @@ export function RunCard({ projectId }: { projectId: string }) {
             }}
           />
         ) : (
-          <div className="flex h-full items-center justify-center text-sm text-neutral-400">
+          <div className="flex h-full items-center justify-center text-sm text-muted">
             {percent === null ? (failure ? "No video yet" : "Working…") : `${percent}%`}
           </div>
         )}
@@ -126,7 +126,7 @@ export function RunCard({ projectId }: { projectId: string }) {
       <div className="flex min-w-0 flex-1 flex-col gap-4">
         <h2 className="truncate text-lg font-semibold">{project.title}</h2>
         {videoUrl ? (
-          <p role="status" className="text-green-300">Your video is ready.</p>
+          <p role="status" className="text-good">Your video is ready.</p>
         ) : (
           <ol aria-label="Progress" className="flex flex-col gap-2">
             {steps.map((step) => (
@@ -134,15 +134,15 @@ export function RunCard({ projectId }: { projectId: string }) {
             ))}
           </ol>
         )}
-        {percent !== null && <progress aria-label="MP4 progress" max={100} value={percent} className="w-full max-w-sm accent-white" />}
-        {progress.isRunning && <p className="text-sm text-neutral-400">{(project.durationMs ?? 0) > 90_000 ? "A long video can take half an hour or more." : "This takes a few minutes."} You can close this page. The video will be here.</p>}
-        {note && <p className="text-sm text-yellow-200">{note}</p>}
+        {percent !== null && <progress aria-label="MP4 progress" max={100} value={percent} className="w-full max-w-sm accent-accent" />}
+        {progress.isRunning && <p className="text-sm text-muted">{(project.durationMs ?? 0) > 90_000 ? "A long video can take half an hour or more." : "This takes a few minutes."} You can close this page. The video will be here.</p>}
+        {note && <p className="text-sm text-warn">{note}</p>}
         {(failure ?? problem) && (
-          <p role="alert" className="text-sm text-red-300">{failure?.message ?? problem}</p>
+          <p role="alert" className="text-sm text-bad">{failure?.message ?? problem}</p>
         )}
         <div className="flex flex-wrap gap-3">
           {videoUrl && (
-            <button type="button" disabled={busy} onClick={() => void download()} className="rounded-lg bg-white px-4 py-2 text-sm font-medium text-neutral-950 hover:bg-neutral-200 disabled:opacity-50">
+            <button type="button" disabled={busy} onClick={() => void download()} className="rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent hover:bg-accent-strong disabled:opacity-50">
               Download MP4
             </button>
           )}
@@ -163,12 +163,12 @@ export function RunCard({ projectId }: { projectId: string }) {
           )}
         </div>
         {videoUrl && (project.run?.leftOut.length ?? 0) > 0 && (
-          <p className="text-sm text-neutral-300">
+          <p className="text-sm text-muted">
             The AI was not sure about {project.run!.leftOut.length === 1 ? "one cut" : `${project.run!.leftOut.length} cuts`} and left {project.run!.leftOut.length === 1 ? "it" : "them"} out. You can decide in the editor.
           </p>
         )}
         {credits.length > 0 && (
-          <div className="flex flex-col gap-1 text-sm text-neutral-300">
+          <div className="flex flex-col gap-1 text-sm text-muted">
             <h3 className="font-medium">Credits for your post</h3>
             <ul>
               {credits.map(({ credit, url }) => (
@@ -194,8 +194,8 @@ export function RunCard({ projectId }: { projectId: string }) {
 
 function StepLine({ label, state }: Step) {
   return (
-    <li aria-current={state === "now" ? "step" : undefined} className={`flex items-center gap-3 ${state === "later" ? "text-neutral-500" : ""}`}>
-      <span aria-hidden className={`flex size-5 items-center justify-center rounded-full border text-xs ${state === "done" ? "border-green-300 text-green-300" : state === "now" ? "animate-pulse border-white bg-white" : "border-neutral-600"}`}>
+    <li aria-current={state === "now" ? "step" : undefined} className={`flex items-center gap-3 ${state === "later" ? "text-muted" : ""}`}>
+      <span aria-hidden className={`flex size-5 items-center justify-center rounded-full border text-xs ${state === "done" ? "border-good text-good" : state === "now" ? "animate-pulse border-accent bg-accent" : "border-edge"}`}>
         {state === "done" ? "✓" : ""}
       </span>
       {label}

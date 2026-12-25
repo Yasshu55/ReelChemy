@@ -13,7 +13,7 @@ import { sessionClient } from "@/lib/session-client";
 import { type Job, newJob } from "./Export";
 import { Idea, titlesOf } from "./Idea";
 import type { Trial } from "./Preview";
-import { button, heading, primary } from "./styles";
+import { button, heading, panel, primary } from "./styles";
 import type { Assets } from "./useAssets";
 
 const POLL_MS = 2_000;
@@ -91,11 +91,11 @@ export function AutoEdit({ project, snapshot, store, images, onTrial, onExport, 
   const isPlanning = isAsking || planningId !== null;
   const isStale = proposal !== null && proposal.baseVersionId !== snapshot.saved.current.versionId;
   return (
-    <section aria-label="Auto Edit" className="flex flex-col gap-3">
+    <section aria-label="Auto Edit" className={`${panel} flex flex-col gap-3`}>
       <h2 className={heading}>Auto Edit</h2>
       {isPlanning ? (
         <div className="flex flex-wrap items-center gap-3">
-          <p role="status" className="text-sm text-neutral-300">
+          <p role="status" className="text-sm text-muted">
             The AI is planning your edit. This can take two minutes, and you can close the page meanwhile.
           </p>
           <button type="button" className={button} onClick={() => void dismiss()}>
@@ -120,7 +120,7 @@ export function AutoEdit({ project, snapshot, store, images, onTrial, onExport, 
       ) : (
         <>
           {isStale && (
-            <p role="status" className="text-sm text-yellow-200">
+            <p role="status" className="text-sm text-warn">
               You changed the video after the last suggestion, so it no longer fits. Undo your change to get it back, or ask for a new one.
             </p>
           )}
@@ -128,12 +128,12 @@ export function AutoEdit({ project, snapshot, store, images, onTrial, onExport, 
         </>
       )}
       {note && (
-        <p role="status" className="text-sm text-green-300">
+        <p role="status" className="text-sm text-good">
           {note}
         </p>
       )}
       {problem && (
-        <p role="alert" className="text-sm text-red-300">
+        <p role="alert" className="text-sm text-bad">
           {problem}
         </p>
       )}
@@ -149,7 +149,7 @@ function Start({ isBusy, onStart }: { isBusy: boolean; onStart: (wish: string) =
   };
   return (
     <form onSubmit={submit} className="flex flex-col gap-2">
-      <p className="text-sm text-neutral-300">
+      <p className="text-sm text-muted">
         The AI reads your words and suggests cuts, captions and scenes. It can use the pictures you added below. Your video changes only after you approve.
       </p>
       <div className="flex flex-wrap gap-2">
@@ -159,7 +159,7 @@ function Start({ isBusy, onStart }: { isBusy: boolean; onStart: (wish: string) =
           maxLength={MAX_PROMPT_LENGTH}
           value={wish}
           onChange={(event) => setWish(event.target.value)}
-          className="min-w-48 flex-1 rounded-lg border border-neutral-700 bg-transparent px-3 py-1.5 text-sm"
+          className="min-w-48 flex-1 rounded-lg border border-edge bg-transparent px-3 py-1.5 text-sm"
         />
         <button type="submit" className={primary} disabled={isBusy}>
           Suggest an edit
@@ -302,7 +302,7 @@ function Review(props: ReviewProps) {
         })}
       </ol>
       {plan.dropped > 0 && (
-        <p className="text-sm text-neutral-300">
+        <p className="text-sm text-muted">
           {plan.dropped === 1 ? "One more idea did not work and was left out." : `${plan.dropped} more ideas did not work and were left out.`}
         </p>
       )}
@@ -316,12 +316,12 @@ function Review(props: ReviewProps) {
         <button type="button" className={button} disabled={isBusy} onClick={onDismiss}>
           Dismiss
         </button>
-        <span role="status" className="text-sm text-neutral-300">
+        <span role="status" className="text-sm text-muted">
           {busy === "approve" ? "Making your edit…" : `${chosen.size} of ${plan.groups.length} chosen`}
         </span>
       </div>
       {problem && !titles.has(problem.groupId ?? "") && (
-        <p role="alert" className="text-sm text-red-300">
+        <p role="alert" className="text-sm text-bad">
           {problem.text}
         </p>
       )}

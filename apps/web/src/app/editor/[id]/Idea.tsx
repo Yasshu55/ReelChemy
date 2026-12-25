@@ -40,7 +40,7 @@ export function Idea(props: IdeaProps) {
     <li
       aria-label={title}
       aria-busy={isChanging}
-      className={`flex flex-col gap-3 rounded-lg border p-3 ${group.uncertain ? "border-yellow-600" : "border-neutral-700"}`}
+      className={`flex flex-col gap-3 rounded-lg border p-3 ${group.uncertain ? "border-warn" : "border-edge"}`}
     >
       <div className="flex gap-3">
         {scene && <Sample scene={scene} pictures={images.pictures} />}
@@ -56,20 +56,20 @@ export function Idea(props: IdeaProps) {
           )}
           <p className="break-words">{group.reason}</p>
           {lines.length > 0 && (
-            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-neutral-300">
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-muted">
               {lines.map(({ label, text }) => (
                 <div key={label} className="contents">
-                  <dt className="text-neutral-400">{label}</dt>
+                  <dt className="text-muted">{label}</dt>
                   <dd className="break-words">{text}</dd>
                 </div>
               ))}
             </dl>
           )}
-          {!scene && group.kind === "scene" && <p className="text-neutral-300">Takes out a scene that is in your video now.</p>}
+          {!scene && group.kind === "scene" && <p className="text-muted">Takes out a scene that is in your video now.</p>}
         </div>
       </div>
       {group.uncertain && (
-        <p className="text-sm text-yellow-200">
+        <p className="text-sm text-warn">
           {group.kind !== "cut"
             ? "The AI is not sure about this one."
             : isSaidAgain(group, saved)
@@ -79,7 +79,7 @@ export function Idea(props: IdeaProps) {
       )}
       <div className="flex flex-wrap items-center gap-2">
         <label className={`${button} flex cursor-pointer items-center gap-2`}>
-          <input type="checkbox" checked={isChosen} onChange={onToggle} className="accent-white" />
+          <input type="checkbox" checked={isChosen} onChange={onToggle} className="accent-accent" />
           {group.kind === "cut" ? "Use this cut" : "Use this idea"}
         </label>
         {onListen && (
@@ -93,12 +93,12 @@ export function Idea(props: IdeaProps) {
           </>
         )}
         {scene && <Changes key={JSON.stringify(scene)} group={group} images={images} disabled={isBusy} onChange={onChange} />}
-        <span role="status" className="text-sm text-neutral-300">
+        <span role="status" className="text-sm text-muted">
           {isChanging ? "Changing this idea…" : ""}
         </span>
       </div>
       {problem && (
-        <p role="alert" className="text-sm text-red-300">
+        <p role="alert" className="text-sm text-bad">
           {problem}
         </p>
       )}
@@ -134,7 +134,7 @@ function Changes({ group, images, disabled, onChange }: {
           value=""
           disabled={disabled}
           onChange={(event) => onChange({ change: "swap_asset", assetId: event.target.value })}
-          className="max-w-48 rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5 text-sm disabled:opacity-50"
+          className="max-w-48 rounded-lg border border-edge bg-page px-2 py-1.5 text-sm disabled:opacity-50"
         >
           <option value="" disabled>
             Swap the picture
@@ -164,7 +164,7 @@ function Changes({ group, images, disabled, onChange }: {
             value={wish}
             disabled={disabled}
             onChange={(event) => setWish(event.target.value)}
-            className="min-w-0 flex-1 rounded-lg border border-neutral-700 bg-transparent px-3 py-1.5 text-sm"
+            className="min-w-0 flex-1 rounded-lg border border-edge bg-transparent px-3 py-1.5 text-sm"
           />
           <button type="submit" className={button} disabled={disabled}>
             Ask
@@ -177,7 +177,7 @@ function Changes({ group, images, disabled, onChange }: {
 
 /** What is said in a scene, with the words that stand out. */
 function Excerpt({ words, isSignature }: { words: readonly WordToken[]; isSignature: boolean }) {
-  if (words.length === 0) return <p className="text-neutral-400">The words of this scene are cut.</p>;
+  if (words.length === 0) return <p className="text-muted">The words of this scene are cut.</p>;
   return (
     <p className="break-words">
       “
@@ -185,7 +185,7 @@ function Excerpt({ words, isSignature }: { words: readonly WordToken[]; isSignat
         <span key={id}>
           {index > 0 && " "}
           <span
-            className={`${emphasis === "none" ? "" : "font-semibold text-yellow-300"} ${isSignature && lettering === "script" ? "font-script text-lg" : ""}`}
+            className={`${emphasis === "none" ? "" : "font-semibold text-warn"} ${isSignature && lettering === "script" ? "font-script text-lg" : ""}`}
           >
             {text}
           </span>
@@ -208,21 +208,21 @@ function CutWords({ group, edl }: { group: Group; edl: EdlV1 }) {
   const shown = words.map((_, index) =>
     words.slice(Math.max(0, index - CONTEXT_WORDS), index + CONTEXT_WORDS + 1).some(isChanged),
   );
-  if (!shown.includes(true)) return <p className="text-neutral-300">Keeps a pause that would be cut.</p>;
+  if (!shown.includes(true)) return <p className="text-muted">Keeps a pause that would be cut.</p>;
   return (
     <p className="break-words">
       {words.map((word, index) => {
         if (!shown[index]) return shown[index - 1] || (index === 0 && shown.includes(true)) ? <span key={word.id}>… </span> : null;
         if (removed.has(word.id)) {
           return (
-            <del key={word.id} className="text-red-300">
+            <del key={word.id} className="text-bad">
               {word.text}{" "}
             </del>
           );
         }
         if (restored.has(word.id)) {
           return (
-            <ins key={word.id} className="text-green-300">
+            <ins key={word.id} className="text-good">
               {word.text}{" "}
             </ins>
           );

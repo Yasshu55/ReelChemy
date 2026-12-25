@@ -10,7 +10,7 @@ import type { PlayerRef } from "@remotion/player";
 import { memo, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import type { EditStore } from "@/lib/edit-store";
 import { getTranscriptRows } from "@/lib/transcript";
-import { button, heading } from "./styles";
+import { button, heading, panel } from "./styles";
 import { useDraft } from "./useDraft";
 
 const EMPHASIS = [
@@ -18,7 +18,7 @@ const EMPHASIS = [
   ["accent", "Accent"],
   ["hook", "Hook"],
 ] as const;
-const COLOR = { none: "", accent: "text-yellow-300", hook: "font-bold text-yellow-300" };
+const COLOR = { none: "", accent: "text-warn", hook: "font-bold text-warn" };
 
 /** The word being spoken. Renders again only when it changes. */
 function useSpokenWord(edl: EdlV1, player: PlayerRef | null): string | null {
@@ -81,7 +81,7 @@ export function Transcript({
   const fillers = edl.words.filter((word) => word.isFiller);
   const keptFillers = fillers.filter((word) => !word.deleted);
   return (
-    <section aria-label="Transcript" className="flex flex-col gap-4">
+    <section aria-label="Transcript" className={`${panel} flex flex-col gap-4`}>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className={heading}>Transcript</h2>
         {fillers.length > 0 && (
@@ -111,18 +111,18 @@ export function Transcript({
         isSignature={edl.captionStyle.preset === "signature"}
       />
       {edl.words.length === 0 && (
-        <p className="text-sm text-neutral-300">No speech was found in this video.</p>
+        <p className="text-sm text-muted">No speech was found in this video.</p>
       )}
       <ol className="flex flex-col gap-1">
         {rows.map((row, index) => (
           <li
             key={row.id}
             aria-label={`Part ${index + 1}`}
-            className="group flex items-start gap-3 rounded-lg px-2 py-1 hover:bg-neutral-900"
+            className="group flex items-start gap-3 rounded-lg px-2 py-1 hover:bg-raised"
           >
             <p className={`min-w-0 flex-1 leading-8 ${row.cut ? "opacity-50" : ""}`}>
               {row.words.length === 0 && (
-                <span className="text-sm text-neutral-400">
+                <span className="text-sm text-muted">
                   No words, {((row.endMs - row.startMs) / 1_000).toFixed(1)} s
                 </span>
               )}
@@ -183,8 +183,8 @@ const Word = memo(function Word({
         title={word.timing === "interpolated" ? "The timing of this word is estimated" : undefined}
         onClick={(event) => onChoose(word, event.shiftKey)}
         className={`rounded px-1 ${COLOR[word.emphasis]} ${word.lettering === "script" ? "font-script text-xl" : ""} ${
-          selected ? "bg-blue-700" : spoken ? "bg-neutral-700" : "hover:bg-neutral-800"
-        } ${removed ? "text-neutral-400 line-through" : ""} ${
+          selected ? "bg-pick" : spoken ? "bg-edge" : "hover:bg-raised"
+        } ${removed ? "text-muted line-through" : ""} ${
           word.timing === "interpolated" ? "underline decoration-dotted underline-offset-4" : ""
         }`}
       >
@@ -209,7 +209,7 @@ function RemoveButton({
   const [asking, setAsking] = useState(false);
   if (asking && uncertain) {
     return (
-      <span role="alert" className="flex items-center gap-2 text-sm text-yellow-200">
+      <span role="alert" className="flex items-center gap-2 text-sm text-warn">
         The timing here is estimated, so the cut may be off.
         <button
           type="button"
@@ -253,7 +253,7 @@ function WordTools({
   const [text, setText] = useState(first?.text ?? "");
   if (!first) {
     return (
-      <p className="text-sm text-neutral-300">
+      <p className="text-sm text-muted">
         Click a word to edit it. Shift-click another to select everything between.
       </p>
     );
@@ -268,7 +268,7 @@ function WordTools({
     <div
       role="group"
       aria-label="Selected words"
-      className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-800 p-3"
+      className="flex flex-wrap items-center gap-3 rounded-lg border border-line p-3"
     >
       {selected.length === 1 ? (
         <form
@@ -289,7 +289,7 @@ function WordTools({
             maxLength={64}
             dir="auto"
             onChange={(event) => setText(event.target.value)}
-            className="w-40 rounded-lg border border-neutral-700 bg-transparent px-3 py-1.5 text-sm"
+            className="w-40 rounded-lg border border-edge bg-transparent px-3 py-1.5 text-sm"
           />
           <button type="submit" className={button} disabled={!trimmed || trimmed === first.text}>
             Save text
@@ -370,7 +370,7 @@ function Emphasis({
       <select
         value={current}
         onChange={(event) => choose(event.target.value as WordToken["emphasis"])}
-        className="rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-1.5"
+        className="rounded-lg border border-edge bg-page px-2 py-1.5"
       >
         {current === "" && (
           <option value="" disabled>

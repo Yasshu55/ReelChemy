@@ -162,7 +162,7 @@ export function Preview(props: PreviewProps) {
   if (!shown || !inputProps) {
     return (
       <Frame>
-        <p role="status" className="text-sm text-neutral-300">
+        <p role="status" className="text-sm text-muted">
           Loading preview…
         </p>
       </Frame>
@@ -187,7 +187,7 @@ export function Preview(props: PreviewProps) {
       </Frame>
       <Transport player={player} durationInFrames={metadata.durationInFrames} />
       {trial && (
-        <p role="status" className="flex items-center gap-3 text-sm text-neutral-300">
+        <p role="status" className="flex items-center gap-3 text-sm text-muted">
           {trial.label}
           <button type="button" className={button} onClick={onTrialEnd}>
             Stop
@@ -195,7 +195,7 @@ export function Preview(props: PreviewProps) {
         </p>
       )}
       {fonts.failed && (
-        <p role="alert" className="flex items-center gap-3 text-sm text-yellow-200">
+        <p role="alert" className="flex items-center gap-3 text-sm text-warn">
           The caption fonts could not be loaded, so the text here looks different from the export.
           <button type="button" className={button} onClick={fonts.retry}>
             Try again
@@ -203,7 +203,7 @@ export function Preview(props: PreviewProps) {
         </p>
       )}
       {missing.length > 0 && (
-        <p role="alert" className="flex items-center gap-3 text-sm text-yellow-200">
+        <p role="alert" className="flex items-center gap-3 text-sm text-warn">
           <span>
             {`Missing in this video: ${missing.map((id) => assets.find((asset) => asset.id === id)?.description ?? "a removed picture").join(", ")}.`}
           </span>
@@ -252,9 +252,9 @@ function Transport({
         max={last}
         value={frame}
         onChange={(event) => player?.seekTo(event.target.valueAsNumber)}
-        className="min-w-0 flex-1 accent-white"
+        className="min-w-0 flex-1 accent-accent"
       />
-      <span className="text-sm tabular-nums text-neutral-300">
+      <span className="text-sm tabular-nums text-muted">
         {formatFrame(frame)} / {formatFrame(durationInFrames)}
       </span>
       <button

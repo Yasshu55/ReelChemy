@@ -8,8 +8,10 @@ import {
   SignJWT,
 } from "jose";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { renderToStaticMarkup } from "react-dom/server";
 import LoginPage from "../src/app/(auth)/login/page.tsx";
 import DashboardPage from "../src/app/dashboard/page.tsx";
+import HomePage from "../src/app/page.tsx";
 import { authAttempts, rateLimits, refreshTokens, users } from "../src/db/schema.ts";
 import { signAccessToken, verifyAccessToken } from "../src/lib/auth.ts";
 import {
@@ -319,5 +321,15 @@ describe("pages", () => {
     pageCookies.set("rc_access", await signAccessToken(env, userId));
     await expect(dashboard()).resolves.toBeTruthy();
     await expect(login()).rejects.toThrow("redirect /dashboard");
+  });
+
+  it("leads from the home page to login, or to the dashboard when signed in", async () => {
+    const visitor = renderToStaticMarkup(await HomePage());
+    expect(visitor).toContain('href="/login?resume"');
+    expect(visitor).toContain('href="/dashboard"');
+    pageCookies.set("rc_access", await signAccessToken(env, "3f0c8a52-6d0e-4a57-9d3e-0b6c1f2a4e77"));
+    const member = renderToStaticMarkup(await HomePage());
+    expect(member).toContain('href="/dashboard"');
+    expect(member).not.toContain("/login");
   });
 });

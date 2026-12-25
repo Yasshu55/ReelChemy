@@ -3,7 +3,7 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 import type { AiReply, EditorSnapshot, EditStore } from "@/lib/edit-store";
 import { MAX_PROMPT_LENGTH } from "@/lib/limits";
-import { button, heading } from "./styles";
+import { button, heading, panel } from "./styles";
 
 interface Exchange {
   id: number;
@@ -41,7 +41,7 @@ export function Chat({ snapshot, store }: { snapshot: EditorSnapshot; store: Edi
   };
 
   return (
-    <section aria-label="AI edits" className="flex flex-col gap-3">
+    <section aria-label="AI edits" className={`${panel} flex flex-col gap-3`}>
       <h2 className={heading}>Ask AI for an edit</h2>
       <div
         ref={log}
@@ -51,15 +51,15 @@ export function Chat({ snapshot, store }: { snapshot: EditorSnapshot; store: Edi
       >
         {exchanges.map(({ id, prompt, reply }) => (
           <div key={id} className="flex flex-col items-start gap-2">
-            <p className="max-w-[85%] self-end rounded-lg bg-neutral-800 px-3 py-2 break-words whitespace-pre-wrap">
+            <p className="max-w-[85%] self-end rounded-lg bg-raised px-3 py-2 break-words whitespace-pre-wrap">
               {prompt}
             </p>
             {reply === null ? (
-              <p className="text-neutral-300">Working on it…</p>
+              <p className="text-muted">Working on it…</p>
             ) : reply.ok ? (
               <p className="break-words">{reply.summary}</p>
             ) : (
-              <p className="break-words text-red-300">{reply.message}</p>
+              <p className="break-words text-bad">{reply.message}</p>
             )}
             {reply?.ok && reply.versionId === saved.current.versionId && saved.canUndo && (
               <button
@@ -84,10 +84,10 @@ export function Chat({ snapshot, store }: { snapshot: EditorSnapshot; store: Edi
           value={text}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
-          className="resize-y rounded-lg border border-neutral-700 bg-transparent px-3 py-2 text-sm read-only:opacity-60"
+          className="resize-y rounded-lg border border-edge bg-transparent px-3 py-2 text-sm read-only:opacity-60"
         />
         <div className="flex items-center justify-between">
-          <span className="text-xs text-neutral-300">
+          <span className="text-xs text-muted">
             {text.length}/{MAX_PROMPT_LENGTH}
           </span>
           <button type="submit" className={button} disabled={asking || prompt === ""}>

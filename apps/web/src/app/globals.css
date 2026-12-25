@@ -1,6 +1,102 @@
 @import "tailwindcss";
 
+/* Our own names, so an installed font cannot stand in for these files. */
+@font-face {
+  font-family: "Site Sans";
+  src: url("/fonts/Manrope.ttf") format("truetype");
+  font-weight: 200 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Site Script";
+  src: url("/fonts/Caveat.ttf") format("truetype");
+  font-weight: 400 700;
+  font-display: swap;
+}
+
 @theme {
+  --font-sans: "Site Sans", ui-sans-serif, system-ui, sans-serif;
   /* Added to the page by loadDesignFonts, for the preview. */
-  --font-script: "ReelChemy Script", cursive;
+  --font-script: "ReelChemy Script", "Site Script", cursive;
+
+  /* Every page uses these names only, never a palette color. */
+  --color-page: #f3f4f9;
+  --color-surface: #ffffff;
+  --color-raised: #e8eaf3;
+  --color-line: #dcdfeb;
+  --color-edge: #bfc4d8;
+  --color-ink: #181b34;
+  --color-muted: #565a78;
+  --color-accent: #d81b60;
+  --color-accent-strong: #b0134c;
+  --color-on-accent: #ffffff;
+  --color-pick: #c9d2ff;
+  --color-good: #14704a;
+  --color-warn: #8a5200;
+  --color-bad: #b3261e;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+    scroll-behavior: smooth;
+    /* Keeps a section's heading clear of the header. */
+    scroll-padding-top: 6rem;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+/* The same names in the dark, where footage is judged. */
+.studio {
+  color-scheme: dark;
+  --color-page: #12142a;
+  --color-surface: #1a1d38;
+  --color-raised: #262a4c;
+  --color-line: #2b2f54;
+  --color-edge: #474d7c;
+  --color-ink: #f2f3fa;
+  --color-muted: #adb1cf;
+  --color-accent: #ff6b9d;
+  --color-accent-strong: #ff8fb5;
+  --color-on-accent: #12142a;
+  --color-pick: #3b49a8;
+  --color-good: #6fd6a4;
+  --color-warn: #f2c46d;
+  --color-bad: #ff9a90;
+}
+
+/* The pen that takes a filler word out of the headline. */
+.struck {
+  position: relative;
+}
+.struck::after {
+  content: "";
+  position: absolute;
+  inset: 54% -6% auto;
+  height: 0.09em;
+  border-radius: 1em;
+  background: var(--color-accent);
+  rotate: -4deg;
+  transform-origin: left;
+  animation: strike 0.35s 0.7s ease-out backwards;
+}
+@keyframes strike {
+  from {
+    scale: 0 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    scroll-behavior: auto;
+  }
+  .struck::after {
+    animation: none;
+  }
 }

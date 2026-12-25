@@ -10,7 +10,7 @@ import {
   startExport,
 } from "@/lib/render-client";
 import { sessionClient } from "@/lib/session-client";
-import { button, heading } from "./styles";
+import { button, heading, panel } from "./styles";
 
 const POLL_MS = 3_000;
 
@@ -101,7 +101,7 @@ export function Export({ project, snapshot, job, setJob }: {
   const current = job?.versionId === versionId;
   const failure = problem ?? (job?.status === "failed" ? describeExportFailure(job.errorCode) : null);
   return (
-    <section aria-label="Export" className="flex flex-col gap-3">
+    <section aria-label="Export" className={`${panel} flex flex-col gap-3`}>
       <h2 className={heading}>Export</h2>
       <div className="flex flex-wrap items-center gap-3">
         {done && (
@@ -119,7 +119,7 @@ export function Export({ project, snapshot, job, setJob }: {
             Export version {versionNumber}
           </button>
         )}
-        <span role="status" className="text-sm text-neutral-300">
+        <span role="status" className="text-sm text-muted">
           {starting
             ? "Starting…"
             : running
@@ -138,7 +138,7 @@ export function Export({ project, snapshot, job, setJob }: {
         />
       )}
       {failure && (
-        <p role="alert" className="text-sm text-red-300">
+        <p role="alert" className="text-sm text-bad">
           {failure}
         </p>
       )}
