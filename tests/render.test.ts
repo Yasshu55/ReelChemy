@@ -21,6 +21,7 @@ import { createWorkerServer } from "../workers/media-worker/src/local-server.ts"
 import { runProcess } from "../workers/media-worker/src/process.ts";
 import { createRenderHandler, exportKey } from "../workers/media-worker/src/render.ts";
 import { verifySignature } from "../workers/media-worker/src/transport.ts";
+import { draw, FACE, filmOf, SIZE } from "./fixtures/drawn-person.ts";
 import { ffmpeg, mediaTools } from "./fixtures/media.ts";
 import { makeNumberedMedia, readFrameNumbers } from "./fixtures/numbered.ts";
 import { findRenderBrowser, makeBundle } from "./fixtures/render-browser.ts";
@@ -52,6 +53,7 @@ let long: EdlV1;
 let short: EdlV1;
 let pictured: EdlV1;
 let picture: Buffer;
+let person: Buffer;
 const assetId = randomUUID();
 beforeAll(async () => {
   home = await mkdtemp(path.join(os.tmpdir(), "reelchemy-render-test-"));
@@ -145,7 +147,7 @@ beforeEach(async () => {
       return new Response(null, { status });
     }
     const status = onRead();
-    return new Response(status === 200 ? new Uint8Array(url.includes("master.mp4") ? media.master : url.includes("picture.png") ? picture : media.audio) : null, { status });
+    return new Response(status === 200 ? new Uint8Array(url.includes("person/master.mp4") ? person : url.includes("master.mp4") ? media.master : url.includes("picture.png") ? picture : media.audio) : null, { status });
   });
 });
 afterEach(() => {
@@ -268,6 +270,40 @@ it("draws the pictures of the edit, and never leaves one out", async () => {
   await run({ ...short, assets: [{ ...asset, bytes: picture.length + 1, url: short.media.masterUrl.replace("master.mp4", "picture.png") }] } as typeof short);
   expect(endings().at(-1)).toMatchObject({ errorCode: "download_size_mismatch" });
   expect(stored.size).toBe(0);
+});
+
+it("puts giant words behind the head", async () => {
+  const film = path.join(home, "person.mp4");
+  await filmOf(Array<ReturnType<typeof draw>>(Math.ceil((media.durationMs * 30) / 1_000)).fill(draw()), film);
+  person = await readFile(film);
+  const analysis = { sourceDurationMs: media.durationMs, silences: [{ startMs: 1_000, endMs: 2_100 }] };
+  const words = long.words.map(({ id, startMs, endMs }) => ({ id, text: "MMMMM", startMs, endMs, confidence: 0.9, isFiller: false, timing: "measured" as const }));
+  const plain = compileInitialEdl(words, analysis, "gentle", { format: "horizontal", picture: SIZE, shots: [{ startMs: 0, endMs: media.durationMs, faces: [FACE] }] });
+  const scene = {
+    firstWordId: "w_0001", lastWordId: "w_0003", purpose: "x", layout: "speaker" as const, framing: { move: "hold" as const, wordId: null }, heading: null, reveals: [], returnsTo: null,
+    elements: [{ kind: "giant" as const, version: 1 as const, wordIds: ["w_0001"] }],
+  };
+  const giant = applyPatch(plain, { summary: "x", operations: [{ op: "add_scene", scene }] }, analysis, "request", { requestedBy: "director" });
+  if (!giant.ok) throw new Error(giant.error.message);
+  const job = makeJob(giant.edl);
+  job.media.masterUrl = `${STORE}derived/${job.projectId}/person/master.mp4?${SECRET}`;
+  await run(job);
+  expect(endings()).toMatchObject([{ type: "succeeded" }]);
+
+  const [output, raw] = [path.join(home, "giant.mp4"), path.join(home, "giant.gray")];
+  await writeFile(output, stored.get(exportKey(job.projectId, job.jobId))!);
+  await ffmpeg(["-ss", "1", "-i", output, "-frames:v", "1", "-vf", "scale=640:360", "-f", "rawvideo", "-pix_fmt", "gray", raw]);
+  const pixels = await readFile(raw);
+  /** The share of a box that is as bright as the letters. Nothing in the drawing is. */
+  const white = (left: number, top: number, right: number, bottom: number) => {
+    let count = 0;
+    for (let y = top; y < bottom; y += 1) for (let x = left; x < right; x += 1) if (pixels[y * 640 + x]! > 225) count += 1;
+    return count / ((right - left) * (bottom - top));
+  };
+  // Left and right of the head and above it, but not on it. Its hair begins at y = 63.
+  expect(white(120, 30, 255, 180)).toBeGreaterThan(0.1);
+  expect(white(385, 30, 520, 180)).toBeGreaterThan(0.1);
+  expect(white(285, 85, 355, 200)).toBe(0);
 });
 
 it("reports a file that could not be stored, and renders the next one", async () => {

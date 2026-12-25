@@ -9,6 +9,7 @@ import {
 } from "@reelchemy/remotion";
 import { Player, type PlayerRef } from "@remotion/player";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CutoutsView } from "@/lib/cutouts";
 import { formatFrame, movePlayhead } from "@/lib/playhead";
 import { button } from "./styles";
 import type { Assets } from "./useAssets";
@@ -38,6 +39,8 @@ interface PreviewProps {
   /** Called when the stored video or sound cannot be read. */
   onMediaError: () => void;
   images: Assets;
+  /** Where the speaker is, for words behind them. */
+  outlines: CutoutsView;
 }
 
 /** The sound from ingest. Read once, because new URLs give the same file. */
@@ -98,7 +101,7 @@ function useFontProblem() {
 }
 
 export function Preview(props: PreviewProps) {
-  const { trial, onTrialEnd, masterUrl, audioUrl, player, setPlayer, onMediaError, images } = props;
+  const { trial, onTrialEnd, masterUrl, audioUrl, player, setPlayer, onMediaError, images, outlines } = props;
   const edl = trial?.edl ?? props.edl;
   const fonts = useFontProblem();
   const source = useSourceAudio(audioUrl, onMediaError);
@@ -121,9 +124,9 @@ export function Preview(props: PreviewProps) {
   const inputProps = useMemo(
     () =>
       shown && soundUrl && canStart
-        ? { edl: shown, videoUrl: masterUrl, audioUrl: soundUrl, onVideoError: onMediaError, assets: pictures }
+        ? { edl: shown, videoUrl: masterUrl, audioUrl: soundUrl, onVideoError: onMediaError, assets: pictures, cutouts: outlines.cutouts }
         : null,
-    [shown, soundUrl, canStart, masterUrl, onMediaError, pictures],
+    [shown, soundUrl, canStart, masterUrl, onMediaError, pictures, outlines.cutouts],
   );
 
   // Stay on the same picture when a cut before it changes.
@@ -192,6 +195,11 @@ export function Preview(props: PreviewProps) {
           <button type="button" className={button} onClick={onTrialEnd}>
             Stop
           </button>
+        </p>
+      )}
+      {outlines.isRunning && (
+        <p role="status" className="text-sm text-muted">
+          Cutting out the speaker, so that the giant words can stand behind them. Until then they are in front.
         </p>
       )}
       {fonts.failed && (

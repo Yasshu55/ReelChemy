@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { Readable } from "node:stream";
 
 export type ProcessErrorCode = "not_found" | "timeout" | "aborted" | "failed" | "output_too_large";
 
@@ -43,8 +44,8 @@ interface RunOptions {
   maxOutputBytes?: number;
   /** Takes stdout piece by piece instead. The program waits until each is done with. */
   onOutput?: (chunk: Buffer) => Promise<void>;
-  /** text for stdin. Without it, stdin is closed */
-  input?: string;
+  /** For stdin: a text, or pieces that are asked for as fast as the program reads. Without it, stdin is closed. */
+  input?: string | AsyncIterable<Uint8Array>;
   cwd?: string;
   /** added to the few variables passed on */
   env?: Record<string, string>;
@@ -69,12 +70,18 @@ export function runProcess(file: string, args: string[], options: RunOptions): P
     });
     // A program may end before it has read everything.
     child.stdin.on("error", () => {});
-    child.stdin.end(input ?? "");
     let failure: ProcessErrorCode | null = null;
     const stop = (code: ProcessErrorCode) => {
       failure ??= code;
       child.kill("SIGKILL");
     };
+    if (input === undefined || typeof input === "string") child.stdin.end(input ?? "");
+    else {
+      const pieces = Readable.from(input, { objectMode: false });
+      pieces.on("error", () => stop("failed"));
+      child.stdin.on("close", () => pieces.destroy());
+      pieces.pipe(child.stdin);
+    }
     const onAbort = () => stop("aborted");
     signal?.addEventListener("abort", onAbort, { once: true });
     const timer = setTimeout(() => stop("timeout"), timeoutMs);

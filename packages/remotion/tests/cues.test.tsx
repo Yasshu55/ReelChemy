@@ -62,7 +62,7 @@ describe("the shared files", () => {
     await promisify(execFile)(process.execPath, [path.join(root, "scripts/sync-assets.ts")]);
     const source = path.join(root, "packages/remotion/public/fonts");
     const copy = path.join(root, "apps/web/public/fonts");
-    const names = ["Caveat-OFL.txt", "Caveat.ttf", "Manrope-OFL.txt", "Manrope.ttf"];
+    const names = ["Anton-OFL.txt", "Anton.ttf", "Caveat-OFL.txt", "Caveat.ttf", "Manrope-OFL.txt", "Manrope.ttf"];
     expect((await readdir(source)).sort()).toEqual(names);
     expect((await readdir(copy)).sort()).toEqual(names);
     for (const name of names) {

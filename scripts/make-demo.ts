@@ -64,7 +64,7 @@ try {
     bundle: BUNDLE_DIRECTORY,
     browser: findRenderBrowser().RENDER_BROWSER_PATH ?? null,
     concurrency: null,
-    props: { edl, videoUrl: `${origin}/master.mp4`, audioUrl: `${origin}/track.wav`, assets: {} },
+    props: { edl, videoUrl: `${origin}/master.mp4`, audioUrl: `${origin}/track.wav`, assets: {}, cutouts: [] },
     output,
   };
   const child = fork(path.join(root, "workers/media-worker/src/draw.ts"), { stdio: ["ignore", "inherit", "inherit", "ipc"] });

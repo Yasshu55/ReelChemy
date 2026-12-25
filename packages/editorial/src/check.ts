@@ -91,11 +91,14 @@ const without = (value: Json, key: string): Json => Object.fromEntries(Object.en
  */
 function tidyScene(scene: Json, context: PlanContext, wanted: Footage[]): Json {
   const { edl } = context;
-  const elements = (Array.isArray(scene.elements) ? scene.elements : []).map((element: unknown) => tidyElement(element, context, wanted));
+  const all = (Array.isArray(scene.elements) ? scene.elements : []).map((element: unknown) => tidyElement(element, context, wanted));
+  // They fill the picture, so nothing else fits next to them.
+  const giant = all.find((element: unknown) => isObject(element) && element.kind === "giant");
+  const elements = giant ? [giant] : all;
   const only = (...kinds: unknown[]) => elements.length > 0 && elements.every((one: unknown) => isObject(one) && kinds.includes(one.kind));
   const isFilling = elements.length === 1 && only("clip") && (scene.layout === "cover" || scene.layout === "band");
   const heading = typeof scene.heading === "string" ? scene.heading : null;
-  const reveals = tidyReveals(scene.reveals, elements);
+  const reveals = giant ? [] : tidyReveals(scene.reveals, elements);
   const used = [
     isObject(scene.framing) ? scene.framing.wordId : null,
     ...reveals.map((reveal) => (isObject(reveal) ? reveal.wordId : null)),
@@ -110,7 +113,7 @@ function tidyScene(scene: Json, context: PlanContext, wanted: Footage[]): Json {
     purpose: clip(scene.purpose, 120),
     // Beside a graphic, words alone leave an empty page until they are said.
     // The other way round, a graphic would lie on the face.
-    layout: only("takeaway", "card") ? "speaker" : scene.layout === "speaker" && elements.length > 0 && !only("takeaway", "card") ? "split" : scene.layout,
+    layout: giant || only("takeaway", "card") ? "speaker" : scene.layout === "speaker" && elements.length > 0 && !only("takeaway", "card") ? "split" : scene.layout,
     framing: isObject(scene.framing) ? { wordId: null, ...scene.framing } : { move: "hold", wordId: null },
     // A title is decoration. A bad one is left out rather than repaired.
     heading: heading !== null && ScenePatchSchema.safeParse({ heading }).success ? heading : null,
@@ -384,6 +387,9 @@ const MAX_UNSEEN_SECONDS: Partial<Record<Scene["layout"], number>> = { cover: 7,
 const LEAST_SECONDS = 1.5;
 const SEEN_AT_ONCE: readonly SceneElement["kind"][] = ["asset", "paper_stack", "clip"];
 
+/** More, and they are no longer giant. */
+const MOST_GIANT_LETTERS = 14;
+
 /** Rules for a scene that the reducer does not know. Null if it is fine. */
 function sceneObjection(group: Pick<Group, "operations">, after: EdlV1): string | null {
   const heard = placeWords(after).map(({ word }) => word.id);
@@ -400,6 +406,11 @@ function sceneObjection(group: Pick<Group, "operations">, after: EdlV1): string 
     if (phrase.some((id, index) => heard[first + index] !== id)) {
       return "words that are written together must follow each other, as the speaker says them";
     }
+  }
+  const giant = scene.elements.find((element) => element.kind === "giant");
+  if (giant) {
+    const letters = giant.wordIds.map((id) => plain(after.words.find((word) => word.id === id)?.text ?? "")).join(" ").length;
+    if (letters > MOST_GIANT_LETTERS) return `giant words have at most ${MOST_GIANT_LETTERS} letters together, and these have ${letters}. Take the one word that counts, or use a takeaway`;
   }
   const status = sceneStatus(after).get(after.scenes?.find((one) => one.firstWordId === scene.firstWordId)?.id ?? "");
   if (!status?.active) return null;
@@ -419,6 +430,7 @@ function sceneObjection(group: Pick<Group, "operations">, after: EdlV1): string 
 /** Two of these in a row show two different things. */
 const MAY_REPEAT: readonly SceneElement["kind"][] = ["clip", "evidence"];
 const LIST_EVERY_SECONDS = 60;
+const GIANT_EVERY_SECONDS = 15;
 /** A stretch as long as this should have this many kinds of graphics. */
 const VARIED_SECONDS = 40;
 const LEAST_KINDS = 4;
@@ -458,9 +470,13 @@ export function repetition(edl: EdlV1, firstWordId: string): string | null {
       return `the scene next to this one shows a "${kind}" too. Show these words with another kind of element, or leave the group out`;
     }
   }
-  const isNear = (other: Shown) => Math.abs(other.startFrame - scene.startFrame) < LIST_EVERY_SECONDS * FPS;
-  if (scene.kinds.includes("list") && shown.some((other) => other !== scene && other.kinds.includes("list") && isNear(other))) {
+  const isNear = (kind: SceneElement["kind"], seconds: number) =>
+    scene.kinds.includes(kind) && shown.some((other) => other !== scene && other.kinds.includes(kind) && Math.abs(other.startFrame - scene.startFrame) < seconds * FPS);
+  if (isNear("list", LIST_EVERY_SECONDS)) {
     return `there is another "list" less than a minute away. Use steps, icons or a contrast if that is what the words say, or leave the group out`;
+  }
+  if (isNear("giant", GIANT_EVERY_SECONDS)) {
+    return `there are other giant words less than ${GIANT_EVERY_SECONDS} seconds away, and they are only strong while they are rare. Use a kind that shows what the words mean, or leave the group out`;
   }
   return null;
 }

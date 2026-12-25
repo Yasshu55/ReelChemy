@@ -116,7 +116,7 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
 
 ### Studio
 
-Approved by the owner on 2026-12-25, for S1 to S4. The plan is [docs/studio-plan.md](docs/studio-plan.md).
+Approved by the owner on 2026-12-25, for S1 to S5. The plan is [docs/studio-plan.md](docs/studio-plan.md).
 
 - [x] **S1 Formats.** Vertical and horizontal videos, chosen by the upload or the user, and changed in the editor at any time. Check with `pnpm exec vitest run packages tests/run.test.ts tests/ingest-worker.test.ts`.
   - Status: stills of every layout were rendered in 1920x1080 and looked at. Not tried yet: a whole horizontal video through the real services.
@@ -146,6 +146,16 @@ Approved by the owner on 2026-12-25, for S1 to S4. The plan is [docs/studio-plan
   - Schema: migrations none, the new kinds are in the EDL. Env: none. The Modal worker must be deployed again, if one is used.
   - A project keeps the copy of its style. In a project made before with Studio Cards, choose the style again to allow the new kinds.
   - Open: the model often cuts a word that its own scene uses. The second request repairs most of these, and some scenes are lost. Horizontal videos mostly get the layout `split`.
+
+- [x] **S5 Cutout and Kinetic Noir.** The speaker is cut out, and giant words stand behind the head. A third style, Kinetic Noir. Check with `pnpm exec vitest run packages apps tests/cutout.test.ts tests/render.test.ts`, `pnpm styles:check` and `pnpm exec playwright test tests/depth.spec.ts`.
+  - Status: all unit tests pass (732 in packages and apps, 485 in tests), and all 40 offline browser tests. `tests/depth.spec.ts` goes the whole way: the editor asks, the real worker cuts the speaker out, and the word moves from the front to behind the head. An export through the real worker is checked in pixels by tests/render.test.ts. Two plans of a real model for the podcast in `Raw-Clips` had 8 and 2 giant words in 3 minutes. Not tried: the real services, and Modal
+  - Edges: 240 frames of the podcast in `Raw-Clips`, which is not in the repository, were looked at on green. Hair, glasses and hands hold in motion. Of the microphone, a little sometimes counts as the person. Stills of giant words were looked at in both formats, in Kinetic Noir and Paper, as they come, stay and go.
+  - Only one model was compared, not two or three: the MediaPipe Selfie Segmenter (Apache 2.0, 250 KB). Others need a download and a runtime of 300 MB. Ours is read and run by about 350 lines, without a new dependency.
+  - Speed: about 55 s for 900 frames on this computer, so only scenes with giant words get an outline. An export with them takes that much longer.
+  - Fixed on the way: the local worker refused the new job, which only the browser test showed. Two frames could wait for each other forever when a thread started slowly. A head that moves during a long shot made the box of the face too high, so the hair is now measured from the outline. In the first plans of a real model, giant words were in more than a third of all scenes, so 15 seconds must now lie between two of them.
+  - Files: M/cutout/*, M/{threads,process,render,job,run}.ts, workers/media-worker/{dispatch,modal_app}.py, workers/media-worker/models/*, E/{cutouts,schema,style}.ts, R/scenes/{depth.ts,DepthLayer.tsx,film.ts,SpeakerLayer.tsx,SceneLayer.tsx,stage.ts}, R/{fonts,measure,style-check}.ts, packages/editorial/src/{instructions,check}.ts, W/lib/{cutouts,review,worker}.ts, W/db/{schema,cutouts}.ts, W/app/editor/[id]/{useCutouts.ts,Preview,Studio,Sample}, W/app/api/**/cutout*, styles/kinetic-noir/*.
+  - Schema: migration 0010, a table `cutouts`. Env: none. The Modal worker must be deployed again, if one is used.
+  - Open: black hair on a black wall gives no reliable outline, and then the words are in front. So they are in a vertical video if the head is close to the top edge. The preview needs up to about two minutes for the outlines after an edit with new giant words, and shows them in front until then.
 
 ### Complete the reference workflows
 

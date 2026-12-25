@@ -2,7 +2,7 @@
 // its browser then see none of the worker's secrets, and everything they leave
 // behind lands in the job's folder, which is deleted.
 import { makeCancelSignal, renderMedia, selectComposition } from "@remotion/renderer";
-import type { EdlV1 } from "@reelchemy/edl";
+import type { CutoutPart, EdlV1 } from "@reelchemy/edl";
 
 export interface DrawJob {
   /** folder made by scripts/bundle.ts */
@@ -15,6 +15,7 @@ export interface DrawJob {
     videoUrl: string;
     audioUrl: string;
     assets: Record<string, { url: string; width: number; height: number; durationMs?: number }>;
+    cutouts: { url: string; parts: CutoutPart[] }[];
   };
   output: string;
 }

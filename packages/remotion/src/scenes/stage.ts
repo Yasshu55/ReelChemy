@@ -1,4 +1,4 @@
-import { buildSchedule, type EdlV1, FORMATS, formatOf, type Scene, sceneStatus, STYLE_LAYOUTS, type StyleBox, type VideoFormat } from "@reelchemy/edl";
+import { buildSchedule, type EdlV1, FORMATS, formatOf, type Scene, sceneStatus, STYLE_LAYOUTS, type StyleBox, StyleSchema, type VideoFormat } from "@reelchemy/edl";
 import { Easing } from "remotion";
 import { ORIGINAL, type Theme } from "../theme.ts";
 
@@ -171,7 +171,8 @@ export function stageOf(meta: Pick<EdlV1["meta"], "width" | "height">, theme: Th
   if (theme === ORIGINAL) return STAGES[format];
   const stages = built.get(theme) ?? {};
   built.set(theme, stages);
-  return (stages[format] ??= buildStage(format, theme));
+  // A saved video can have a style from before it had all of its parts.
+  return (stages[format] ??= buildStage(format, StyleSchema.parse(theme)));
 }
 
 /** Whether the speaker fills the picture between scenes, or stays in a window on the paper. */

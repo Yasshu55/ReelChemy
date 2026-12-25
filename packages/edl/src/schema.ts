@@ -319,6 +319,12 @@ export const SceneElementSchema = z.discriminatedUnion("kind", [
     version: elementVersion,
     rows: z.array(z.strictObject({ wordIds: WordIdsSchema.max(16), side: z.enum(["left", "right"]) })).min(1).max(4),
   }),
+  z.strictObject({
+    /** A few words across the whole picture, behind the head of the speaker. */
+    kind: z.literal("giant"),
+    version: elementVersion,
+    wordIds: WordIdsSchema.max(3),
+  }),
 ]);
 
 /** The phrases of an element whose parts are phrases, in order. Each comes when it is said. */
@@ -340,7 +346,7 @@ export function assetIdsOf(element: SceneElement): string[] {
 
 /** The phrases of spoken words that an element writes. */
 export function phrasesOfElement(element: SceneElement): string[][] {
-  if (element.kind === "takeaway" || element.kind === "phrase") return [element.wordIds];
+  if (element.kind === "takeaway" || element.kind === "phrase" || element.kind === "giant") return [element.wordIds];
   if (element.kind === "figure") return element.labelWordIds ? [element.labelWordIds] : [];
   if (element.kind === "card") return [element.wordIds, ...(element.detailWordIds ? [element.detailWordIds] : [])];
   return rowsOf(element) ?? [];
@@ -397,8 +403,8 @@ function checkScene(
     ctx.addIssue({ code: "custom", path, message });
   if (scene.layout === "speaker") {
     scene.elements.forEach(({ kind }, index) => {
-      if (kind !== "takeaway" && kind !== "card") {
-        refuse(["elements", index], "the speaker layout shows only takeaways and cards");
+      if (kind !== "takeaway" && kind !== "card" && kind !== "giant") {
+        refuse(["elements", index], "the speaker layout shows only takeaways, giant words and cards");
       }
     });
   } else if (scene.elements.length === 0) {
@@ -407,6 +413,9 @@ function checkScene(
   scene.elements.forEach((element, index) => {
     if (element.kind === "card" && scene.layout !== "speaker") {
       refuse(["elements", index], "a card needs the speaker layout");
+    }
+    if (element.kind === "giant" && (scene.layout !== "speaker" || scene.elements.length > 1)) {
+      refuse(["elements", index], "giant words stand alone in the speaker layout");
     }
     const isFull = element.kind === "clip" && element.treatment === "full";
     if (isFull && ((scene.layout !== "cover" && scene.layout !== "band") || scene.elements.length > 1)) {

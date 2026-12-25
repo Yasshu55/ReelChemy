@@ -28,6 +28,7 @@ import { Images } from "./Images";
 import { LeftOut } from "./LeftOut";
 import { People } from "./People";
 import { Preview, type Trial } from "./Preview";
+import { useCutouts } from "./useCutouts";
 import { Transcript } from "./Transcript";
 import { useAssets } from "./useAssets";
 
@@ -181,6 +182,7 @@ function Workspace({
   const endTrial = useCallback(() => setTrial(null), []);
   // The one edit that the preview, the transcript and the controls all show.
   const { edl } = snapshot.saved.current;
+  const outlines = useCutouts(projectId, edl, media.masterUrl);
   const isWide = formatOf(edl.meta) === "horizontal";
   return (
     <div className={`grid items-start gap-8 ${isWide ? "lg:grid-cols-2" : "lg:grid-cols-[minmax(0,24rem)_minmax(0,1fr)]"}`}>
@@ -195,6 +197,7 @@ function Workspace({
           setPlayer={setPlayer}
           onMediaError={onMediaError}
           images={images}
+          outlines={outlines}
         />
         {broken && (
           <p role="alert" className="mt-3 text-sm text-bad">

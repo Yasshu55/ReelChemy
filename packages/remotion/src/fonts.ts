@@ -30,12 +30,17 @@ export const FONT_FAMILY = [
 const FACES = [
   { family: "ReelChemy Sans", file: "fonts/Manrope.ttf", weight: "200 800" },
   { family: "ReelChemy Script", file: "fonts/Caveat.ttf", weight: "400 700" },
+  { family: "ReelChemy Narrow", file: "fonts/Anton.ttf", weight: "400" },
 ] as const;
 
 /** Has Latin, Greek and Cyrillic. Other scripts use the fonts above. */
 export const DESIGN_FONT = `'${FACES[0].family}', ${FONT_FAMILY}`;
 /** Only for text that `canWrite` accepts. */
 export const SCRIPT_FONT = `'${FACES[1].family}', ${DESIGN_FONT}`;
+
+/** Tall capitals for giant words. Only for text that `canWriteNarrow` accepts. */
+export const NARROW_FONT = `'${FACES[2].family}', ${DESIGN_FONT}`;
+export const canWriteNarrow = (text: string) => /\p{Script=Latin}/u.test(text) && /^[\u0020-\u017f\u2010-\u2026]+$/u.test(text);
 
 /** Whether the handwriting font has the letters of a text. */
 export function canWrite(text: string): boolean {

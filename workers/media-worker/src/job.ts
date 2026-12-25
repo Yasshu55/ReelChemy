@@ -6,7 +6,7 @@ import { ProcessError } from "./process.ts";
 import { SttError } from "./stt/index.ts";
 import { UploadError } from "./upload.ts";
 
-type JobKind = "ingest" | "render" | "asset";
+type JobKind = "ingest" | "render" | "asset" | "cutout";
 
 export class JobError extends Error {
   readonly kind: JobKind;

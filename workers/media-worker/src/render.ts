@@ -6,9 +6,10 @@ import { createReadStream, existsSync } from "node:fs";
 import { readFile, stat, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import path from "node:path";
-import { buildSchedule, EdlV1Schema, usedAssets } from "@reelchemy/edl";
+import { buildSchedule, type EdlV1, EdlV1Schema, giantStretches, limitStretches, usedAssets } from "@reelchemy/edl";
 import { buildAudioTrack } from "@reelchemy/remotion/audio-track";
 import { z } from "zod";
+import { cutOut } from "./cutout/index.ts";
 import { downloadStored, DownloadError } from "./download.ts";
 import { errorCode, JobError } from "./job.ts";
 import { childEnvironment, runProcess, withJobDirectory } from "./process.ts";
@@ -222,6 +223,20 @@ function progressReporter(send: JobContext["send"], onOver: () => void) {
   };
 }
 
+/** The people in the scenes with giant words. Without them the words stay in front. */
+async function findOutlines(env: WorkerEnv, edl: EdlV1, masterFile: string, directory: string, signal: AbortSignal) {
+  const stretches = limitStretches(giantStretches(edl));
+  const { views, meta: { picture } } = edl;
+  if (stretches.length === 0 || !views || !picture) return null;
+  try {
+    return await cutOut(env, { masterFile, picture }, { stretches, views }, directory, { signal });
+  } catch (error) {
+    signal.throwIfAborted();
+    console.warn(`outlines were not found: ${errorCode("render", error, signal)}`);
+    return null;
+  }
+}
+
 async function render(
   env: WorkerEnv,
   job: Job,
@@ -254,11 +269,13 @@ async function render(
       }),
     ]);
     await writeFile(track, buildAudioTrack(await readFile(source), edl.keepSegments));
+    const cutout = await findOutlines(env, edl, master, directory, signal);
 
     await withFileServer(
       {
         "master.mp4": { file: master, type: "video/mp4" },
         "track.wav": { file: track, type: "audio/wav" },
+        ...(cutout ? { "cutout.mp4": { file: cutout.file, type: "video/mp4" } } : {}),
         ...Object.fromEntries(pictures.map(({ assetId, file, contentType }) => [assetId, { file, type: contentType }])),
       },
       (urlOf) =>
@@ -271,6 +288,7 @@ async function render(
               edl,
               videoUrl: urlOf("master.mp4"),
               audioUrl: urlOf("track.wav"),
+              cutouts: cutout ? [{ url: urlOf("cutout.mp4"), parts: cutout.parts }] : [],
               assets: Object.fromEntries(
                 pictures.map(({ assetId, width, height, durationMs }) => [
                   assetId,

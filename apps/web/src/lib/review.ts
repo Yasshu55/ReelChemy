@@ -122,6 +122,7 @@ export function describeScene(
     if (element.kind === "asset") add("Picture", `“${imageOf(element.assetId)}”${element.treatment === "stack" ? ", as a pile" : ""}`);
     if (element.kind === "paper_stack") add("Picture", "A drawn pile of paper. It stands for paperwork and shows none of yours.");
     if (element.kind === "takeaway") add("Large text", said(element.wordIds));
+    if (element.kind === "giant") add("Giant words", `${said(element.wordIds)}, behind you where there is room`);
     if (element.kind === "evidence") {
       const pictures = element.pictures.map(({ assetId, mark }) => `“${imageOf(assetId)}”${mark ? (mark.as === "circle" ? ", with a circle on one spot" : ", with a line highlighted") : ""}`);
       add(pictures.length > 1 ? "Pictures" : "Picture", pictures.join(", then "));

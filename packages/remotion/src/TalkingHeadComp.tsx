@@ -6,6 +6,8 @@ import { usesDesignFonts } from "./fonts.ts";
 import { LoadFonts } from "./LoadFonts.tsx";
 import type { AssetFiles } from "./scenes/Picture.tsx";
 import type { Reel } from "./scenes/film.ts";
+import { type Cutouts, getDepth } from "./scenes/depth.ts";
+import { DepthLayer } from "./scenes/DepthLayer.tsx";
 import { SceneLayer } from "./scenes/SceneLayer.tsx";
 import { SpeakerLayer } from "./scenes/SpeakerLayer.tsx";
 import { getShots } from "./scenes/stage.ts";
@@ -21,6 +23,8 @@ export type TalkingHeadProps = {
   onVideoError?: () => void;
   /** The project's pictures that the scenes use, by asset ID. */
   assets?: AssetFiles;
+  /** Where the people are, for giant words behind them. Without it the words are in front. */
+  cutouts?: Cutouts;
 };
 
 /** How long before a cut its next part starts loading in the Player. */
@@ -57,9 +61,11 @@ export function TalkingHeadComp({
   audioUrl,
   onVideoError,
   assets,
+  cutouts,
 }: TalkingHeadProps) {
   const shots = getShots(edl);
-  const play = (reels: readonly Reel[]) =>
+  const depth = getDepth(edl, shots, cutouts);
+  const play = (reels: readonly Reel[], src = videoUrl) =>
     reels.map(({ sourceStartFrame, outputStartFrame, length }) => (
       <Sequence
         // The source position, so an edit elsewhere keeps this one loaded.
@@ -69,7 +75,7 @@ export function TalkingHeadComp({
         premountFor={PREMOUNT_FRAMES}
       >
         <OffthreadVideo
-          src={videoUrl}
+          src={src}
           muted
           trimBefore={sourceStartFrame + INSIDE_FRAME}
           durationInFrames={length}
@@ -91,7 +97,8 @@ export function TalkingHeadComp({
           sourceStartFrame, outputStartFrame, length: sourceEndFrame - sourceStartFrame,
         })))}
       </SpeakerLayer>
-      <SceneLayer on="footage" shots={shots} edl={edl} assets={assets} />
+      <DepthLayer edl={edl} shots={shots} depth={depth} play={play} />
+      <SceneLayer on="footage" shots={shots} edl={edl} assets={assets} behind={depth.behind} />
       <CaptionLayer edl={edl} shots={shots} />
       <Cues edl={edl} />
       {/* Outside the cuts: it is already joined, so it must never restart. */}

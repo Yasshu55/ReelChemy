@@ -15,7 +15,7 @@ const layer = (width: number, height: number, channels: number): Layer => ({
 });
 
 /** 1x1: mixes the channels of each pixel. Four results at a time, which is twice as fast. */
-function mix(input: Layer, weights: Float32Array, bias: Float32Array): Layer {
+export function mix(input: Layer, weights: Float32Array, bias: Float32Array): Layer {
   const inputs = input.channels;
   const outputs = bias.length;
   const output = layer(input.width, input.height, outputs);

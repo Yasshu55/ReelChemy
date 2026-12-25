@@ -71,6 +71,9 @@ function Part({ element, stage, box, picture, isOnPaper }: {
       <rect x={x} y={y} width={width} height={height} fill="#7C8B99" />
     );
   }
+  if (element.kind === "giant") {
+    return <rect x={stage.width * 0.08} y={stage.height * 0.06} width={stage.width * 0.84} height={stage.height * 0.12} rx={20} fill={stage.theme.giant.color === "accent" ? ACCENT : "#FFFFFF"} />;
+  }
   if (element.kind === "takeaway" || element.kind === "phrase") {
     return <rect x={x + width * 0.12} y={y + height * 0.25} width={width * 0.76} height={Math.min(height * 0.5, 130)} rx={40} fill={isOnPaper ? INK : "#FFFFFF"} />;
   }

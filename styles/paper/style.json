@@ -32,6 +32,7 @@
     "card": "bar",
     "marks": "drawn"
   },
+  "giant": { "letters": "sans", "color": "text", "dim": 0.35, "outline": false, "frame": false },
   "motion": { "tilt": 1, "rise": 1 },
   "uses": { "handwriting": true, "scenesPerMinute": null }
 }

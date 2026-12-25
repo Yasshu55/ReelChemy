@@ -420,6 +420,7 @@ describe("variety", () => {
     steps: (from) => ({ kind: "steps", version: 1, form: "chain", rows: rows(from) }),
     chat: (from) => ({ kind: "chat", version: 1, rows: rows(from, { side: "left" }) }),
     icons: (from) => ({ kind: "icons", version: 1, rows: rows(from, { icon: "idea" }) }),
+    giant: (from) => ({ kind: "giant", version: 1, wordIds: ids(from, from) }),
     clip: () => ({ kind: "clip", version: 1, assetId: "image_1" }),
   };
   const show = (sentence: number, kind: string) => group("scene", [scene(start(sentence), start(sentence) + 10, { elements: [of[kind]!(start(sentence))] })]);
@@ -456,6 +457,22 @@ describe("variety", () => {
     const plan = read([show(0, "list"), show(2, "phrase"), show(4, "list"), show(6, "steps"), show(15, "list")], long);
     expect(plan.refused).toEqual([2]);
     expect(plan.problems[0]).toMatch(/less than a minute/);
+  });
+
+  it("keeps giant words rare", () => {
+    // A sentence takes between 4.4 and 5.3 seconds, as pauses are cut.
+    const plan = read([show(0, "giant"), show(1, "phrase"), show(2, "giant"), show(4, "giant"), show(6, "steps")], long);
+    expect(plan.refused).toEqual([2]);
+    expect(plan.problems[0]).toMatch(/less than 15 seconds/);
+  });
+
+  it("puts giant words alone with the speaker, and refuses what would not be giant", () => {
+    const beside = group("scene", [scene(1, 11, { layout: "split", elements: [of.takeaway!(7), of.giant!(1)], reveals: [{ element: 0, part: 0, wordId: "w_0008", sound: null }] })]);
+    const [tidy] = read([beside], long).groups;
+    expect(sceneOf(tidy!)).toMatchObject({ layout: "speaker", reveals: [], elements: [{ kind: "giant" }] });
+    // "seven eight nine" has 16 letters with its spaces.
+    const wide = group("scene", [scene(1, 11, { layout: "speaker", elements: [{ kind: "giant", version: 1, wordIds: ids(7, 9) }] })]);
+    expect(read([wide], long).problems).toEqual([expect.stringMatching(/at most 14 letters/)]);
   });
 
   it("asks once for more kinds, and keeps the idea if none comes", () => {

@@ -270,6 +270,8 @@ export const SceneElementSchema = z.discriminatedUnion("kind", [
     rows: z.array(z.strictObject({ wordIds: WordIds.max(6), icon: z.enum(ICONS) })).min(1).max(4) }),
   z.strictObject({ kind: z.literal("chat"), version: z.literal(1),
     rows: z.array(z.strictObject({ wordIds: WordIds.max(16), side: z.enum(["left", "right"]) })).min(1).max(4) }),
+  z.strictObject({ kind: z.literal("giant"), version: z.literal(1), // Behind the speaker's head. Alone, in the layout speaker
+    wordIds: WordIds.max(3) }),
 ]);
 
 export const SceneSchema = z.strictObject({
@@ -353,7 +355,8 @@ styles/studio-cards/
 
 - `pnpm styles:check` checks every folder and writes `apps/web/src/styles/{list,guides}.ts`, which are in the repository. `pnpm dev` and `pnpm build` run it too. A bad folder stops a build. In development the app then keeps its last list.
 - It refuses text that cannot be read (ink 7 : 1, muted 4.5 : 1, accent and bars 3 : 1), and layouts in which the graphic, the caption and the speaker overlap or leave the picture, in either format.
-- Every field of `style.json` except `id` and `name` has a default. All defaults together are the look of documents from before there were styles, so a document without `style` is drawn as it always was. Never change a default. Give a new field a default that changes nothing.
+- Every field of `style.json` except `id` and `name` has a default. All defaults together are the look of documents from before there were styles, so a document without `style` is drawn as it always was. Never change a default. Give a new field a default that changes nothing. The composition fills in the defaults of fields that a stored copy does not have yet.
+- `giant` sets the letters, color, outline, thin frame and darkness of giant words, and `footage` the saturation, brightness and contrast of the speaker's picture. A style with giant words needs a speaker who fills the picture.
 - A document keeps a whole copy of its style. A changed or removed folder therefore changes no video that exists, and the worker needs no folder. To use the new settings, the user chooses the style again.
 - `styles/paper` must exist. New projects start with it if nothing else is chosen.
 - The AI gets the rules and beats of the chosen style only, at most 6,000 letters, after the video and before the wish. `uses` limits the layouts, the elements and handwriting, and answers that break it are refused.
@@ -446,6 +449,11 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
    - `step` (`waiting | pictures | planning | clips | saving | export | rendering | failed`), `leaseUntil` (timestamptz nullable), `attempts` (int)
    - `note` (text nullable — why the video has captions only), `errorCode` (text nullable), `proposalId` and `renderJobId` (uuid nullable), `createdAt`, `updatedAt`
 
+13. **`cutouts`** (Outlines of the people for the preview, §7.7. At most one per project is `processing`, enforced by a partial unique index)
+   - `id` (uuid PK — also the ID of its job), `projectId` and `userId` (uuid), `status` (`processing | ready | failed`)
+   - `stretches` (jsonb — what was asked for, in frames of the source), `parts` (jsonb nullable — `CutoutPart[]`, what the video holds), `outputKey` (text nullable)
+   - `deadline` (timestamptz), `latencyMs` (int nullable), `errorCode` (text nullable), `createdAt`
+
 ### Database constraints
 
 - Unique projects(id,userId) and edl_versions(projectId,id). Use composite FKs from project head, revision parent and render revision to the matching project's version. Bind render_jobs and pipeline_runs to projects(id,userId) via (projectId,userId).
@@ -512,6 +520,11 @@ The job carries a manifest of the assets that active scenes use: assetId, conten
 - `POST /api/projects/[id]/render` — Deduplicates by requestId, freezes the owned revision, sets a deadline and creates `render_jobs` row (`queued`), dispatches job to Media Worker with frozen `edlJson` + signed master and PCM GET URLs + signed output PUT URL.
 - `POST /api/webhooks/worker/render` — Verifies HMAC signature, updates `render_jobs` progress or final `completed`/`failed` state, logs `pipeline_runs`.
 - `GET /api/projects/[id]/render/[jobId]` — Polls render progress and returns signed R2 download URL (`Content-Disposition: attachment`) when `completed`.
+
+An export finds the outlines for its giant words (§7.7) by itself. If that fails, the words are in front of the speaker and the export goes on.
+
+- `POST /api/projects/[id]/cutouts` — For the preview. Returns `{isRunning, cutouts: [{url, parts}]}` for the current revision, and starts one signed `cutout` job for stretches that have no outline yet. Safe to repeat: the editor asks every 5 seconds while `isRunning`. A stretch that failed twice is not tried again.
+- `POST /api/webhooks/worker/cutout` — Verifies the signature, that the key is the one of this job, and that the parts cover all that was asked for. The time and the error are kept in the row of the job, not in `pipeline_runs`.
 
 ### 6.6 Project images
 
@@ -613,7 +626,7 @@ Use one shared PCM splice function. At 48 kHz allocate exactly 1600 samples per 
 
 [Remotion volume behavior](https://www.remotion.dev/docs/audio/volume) · [FFmpeg audio fades](https://ffmpeg.org/ffmpeg-filters.html#afade)
 
-**Fonts.** Text that belongs to `signature` or a scene uses font files bundled in `packages/remotion/public/fonts`, loaded before the first frame in both the Player and the export. No remote font and no system font may replace them silently: an export without them fails, and the editor says so. The files are Manrope (heavy sans) and Caveat (handwriting), both under the OFL, for Latin and Cyrillic letters. **Until files for the Indian scripts are bundled, those scripts use the installed Noto fonts of the export container, like the older presets.** The three old presets keep their font list, so existing videos do not change.
+**Fonts.** Text that belongs to `signature` or a scene uses font files bundled in `packages/remotion/public/fonts`, loaded before the first frame in both the Player and the export. No remote font and no system font may replace them silently: an export without them fails, and the editor says so. The files are Manrope (heavy sans) and Caveat (handwriting), for Latin and Cyrillic letters, and Anton (tall, narrow capitals for giant words), for Latin letters. All are under the OFL. **Until files for the Indian scripts are bundled, those scripts use the installed Noto fonts of the export container, like the older presets.** The three old presets keep their font list, so existing videos do not change.
 
 ### 7.5 Local and cloud execution
 
@@ -627,7 +640,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Phrases, not word counts.** Break at cuts and sentence ends, then prefer commas. A phrase has at most `wordsPerLine` words and two lines. Never separate a figure from its unit or split a run of focus or handwriting. Avoid leaving one word alone if the phrase before it can give one up.
 - **Lettering.** Heavy sans for speech and data, with upright tabular figures. `script` uses a real connected handwriting font. If that font lacks the word's writing system, draw the sans face in the focus color instead. Never slant a font to imitate handwriting.
 - **Stable layout.** Measure the whole phrase before it appears, from the letter widths in `measure.ts`, so preview and export break lines alike. A phrase that is too wide is drawn smaller. No highlight, scale or underline may move another word or change a line break.
-- **Readable.** Warm apricot on footage, burnt orange `#D9480F` on paper. Add a soft backing where contrast with the footage is below 4.5:1. Captions stay visible in every layout, except for words that a graphic writes as they are said: a phrase, a message of a chat that does not come later than its words, and a takeaway in the layout `speaker`. They also stay and clear of the face, the graphic and the outer 6 % of the picture. `positionY` applies to the speaker layout. The other layouts place the caption themselves.
+- **Readable.** Warm apricot on footage, burnt orange `#D9480F` on paper. Add a soft backing where contrast with the footage is below 4.5:1. Captions stay visible in every layout, except for words that a graphic writes as they are said: a phrase, a message of a chat that does not come later than its words, a takeaway in the layout `speaker`, and giant words. They also stay and clear of the face, the graphic and the outer 6 % of the picture. `positionY` applies to the speaker layout. The other layouts place the caption themselves.
 
 ### 7.7 Scenes
 
@@ -640,6 +653,8 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Style.** Every element takes its colors and shapes from the style in the document (§4). Without one it is the original: off-white grid paper, ink, white cards and one accent. The accent is the highlight color of the user if it can be read on paper, and on the card of a style that has one. On paper, a focus in a caption is white text on a block of the accent. A style can move the places of a `Stage`, keep the speaker in a window all the time, and put every graphic on one card. That card changes its size together with the window, and what it held leaves as the move begins.
 - **Evidence.** The newest picture is large. Earlier ones step aside, small and pale, with an arrow to the next. A circle or highlight is drawn on its word. If the marked part would be too small to read on a phone, the picture moves closer to it.
 - **Graphics of words.** Text gets the largest size at which all parts of an element fit, and the same size for all parts. Parts that are not said yet show their place only faintly. Boxes and labels never lie on each other or on an arrow or a line, in any layout, format or style. A line in a contrast or a curve has no figures, because it shows a direction and measures nothing. Our icons are drawn for this app.
+- **Giant words.** One to three spoken words lie between the speaker and the background. A small network (MediaPipe Selfie Segmenter) finds the people in every second frame of the scenes that need it, a guided filter puts the outline on the real edge, and the result is a gray video as long as those scenes. Two blends of that video, the words and the picture give the exact mix, so no video with transparent parts is needed. At most 60 seconds of a video get an outline.
+- **Where giant words stand.** Above the hair, which hides at most 40 % of the letters, or 50 % if the style draws their edge over the body. Or at the height of the head, if they are much larger there and enough of them shows on both sides. The place holds for the whole scene and is measured from the outline, not from the box of the face. If there is no room, or one frame has no reliable outline of a head, the words are written in front in the place of the caption. The caption never repeats them.
 - **Images.** The Player and the export load the same normalized files, named by asset ID. The editor waits for them before it plays a scene, and shows which image is missing.
 - **Asset worker.** Read the file with the byte cap and ETag, check its real type, refuse more than 40 megapixels, more than 8192 pixels on a side, or more than one frame. Write one still picture with rotation applied, metadata removed and the longer side at most 2160 pixels. Upload with `If-None-Match: *`.
 
@@ -652,7 +667,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Bounds.** Keep the input under 24000 tokens and cap the output at 8000 tokens, or at the limit of the provider if that is lower (4096 for Sarvam). Stop after 180 s, including the repair. Record tokens, cost, time, model, version and result of every call in `pipeline_runs` as `ai_plan`, also when it fails. Unknown costs stay null.
 - **Pictures of the user** are shown to the model once each, by an adapter that supports them, when a plan is asked for. The page says so where pictures are added. The answer says what the picture shows and names up to 8 spots with their place. The plan then points at a spot by its name, never by numbers. Over 3.7 MB a picture is not looked at, and can be shown but not marked. For clips from a library the model sees small stills and picks one for each, or none.
 - **Editing rules.** Remove the smallest span that fixes a stumble. Keep deliberate repetition, qualifications, numbers, names and corrections. Never cut an interpolated word. Mark a doubtful cut `uncertain`, which leaves it unselected in the review. The server also marks every cut whose words are not said again right next to it, whatever the model thinks, and refuses one that would also leave half a sentence. Emphasize at most half of the words, in phrases of at most 5. The words of a takeaway follow each other. Figures are never set in handwriting.
-- **Variety is checked, not only asked for.** The server refuses a scene that shows the same kind of element as the scene next to it (two clips or two pieces of evidence may follow each other, three may not, and a takeaway next to another graphic does not count), a second list within 60 seconds, and a graphic with something to read that is gone in less than 1.5 seconds. A picture or a clip may be shorter. The refusal goes back to the model with the reason. If a video or part of 40 seconds or more shows four or more graphics of fewer than four kinds, the model is asked once for other kinds. Those ideas stay if nothing better comes, because the speech may not allow more. Where the parts of a long video meet, a repeated scene is left out.
+- **Variety is checked, not only asked for.** The server refuses a scene that shows the same kind of element as the scene next to it (two clips or two pieces of evidence may follow each other, three may not, and a takeaway next to another graphic does not count), a second list within 60 seconds, giant words within 15 seconds of others or with more than 14 letters, and a graphic with something to read that is gone in less than 1.5 seconds. A picture or a clip may be shorter. The refusal goes back to the model with the reason. If a video or part of 40 seconds or more shows four or more graphics of fewer than four kinds, the model is asked once for other kinds. Those ideas stay if nothing better comes, because the speech may not allow more. Where the parts of a long video meet, a repeated scene is left out.
 - **Small slips cost no second call.** The server moves the end of a scene to the end of a clause at most 3 words away, but never past a word that the scene uses. It leaves out reveals of parts that do not exist, needs that are not needed, and a scene that shows only the speaker without movement. A scene whose only elements are takeaways gets the layout `speaker`, because beside the speaker it would be an empty page until the words are said.
 
 ### 7.9 Sound

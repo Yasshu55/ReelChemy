@@ -8,7 +8,7 @@ import { INITIAL_PLACE, type VideoFormat } from "./format.ts";
  */
 
 export const STYLE_LAYOUTS = ["speaker", "split", "corner", "graphic", "band", "cover"] as const;
-export const STYLE_GRAPHICS = ["asset", "paper_stack", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "icons", "chat"] as const;
+export const STYLE_GRAPHICS = ["asset", "paper_stack", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "icons", "chat", "giant"] as const;
 
 const Color = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
 /** May reach outside, where a window waits unseen. */
@@ -99,6 +99,28 @@ export const StyleSchema = z.strictObject({
       card: z.enum(["bar", "plain"]).default("bar"),
       /** Rings, arrows and underlines as if drawn by hand, or none but plain frames. */
       marks: z.enum(["drawn", "clean"]).default("drawn"),
+    })
+    .prefault({}),
+  /** Giant words behind the speaker. */
+  giant: z
+    .strictObject({
+      /** The heavy sans of the app, or tall, narrow capitals. Only for Latin letters. */
+      letters: z.enum(["sans", "narrow"]).default("sans"),
+      color: z.enum(["text", "accent"]).default("text"),
+      /** How dark everything but the people becomes meanwhile. 1 is black. */
+      dim: z.number().min(0).max(1).default(0.35),
+      /** Where the words cross the body, their edge still shows. */
+      outline: z.boolean().default(false),
+      /** A thin frame and a dotted line around the picture. */
+      frame: z.boolean().default(false),
+    })
+    .prefault({}),
+  /** The picture of the speaker. 1 is as it was filmed. */
+  footage: z
+    .strictObject({
+      saturation: z.number().min(0).max(1.5).default(1),
+      brightness: z.number().min(0.6).max(1.2).default(1),
+      contrast: z.number().min(0.8).max(1.4).default(1),
     })
     .prefault({}),
   motion: z

@@ -1,5 +1,5 @@
 import { FORMATS, INITIAL_PLACE, STYLE_LAYOUTS, type Style, VIDEO_FORMATS } from "@reelchemy/edl";
-import { type Box, stageOf } from "./scenes/stage.ts";
+import { type Box, speakerFills, stageOf } from "./scenes/stage.ts";
 import { contrast } from "./theme.ts";
 
 const apart = (a: Box, b: Box) => a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y;
@@ -30,6 +30,7 @@ export function findStyleProblems(style: Style): string[] {
 
   for (const format of VIDEO_FORMATS) {
     const stage = stageOf(FORMATS[format], style);
+    if (uses.graphics.includes("giant") && !speakerFills(stage)) problems.push(`uses: giant words need a speaker who fills the picture, also in ${format} videos`);
     const { width, height, layouts } = stage;
     const fontSize = captions[format].fontSize ?? INITIAL_PLACE[format].fontSize;
     for (const name of STYLE_LAYOUTS) {

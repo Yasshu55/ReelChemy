@@ -1,0 +1,45 @@
+{
+  "id": "kinetic-noir",
+  "name": "Kinetic Noir",
+  "description": "Black, bone white and one red. The room goes dark, and huge words stand behind the speaker.",
+  "colors": {
+    "paper": "#0B0B0C",
+    "grid": "#151517",
+    "sheet": "#19191C",
+    "line": "#34343A",
+    "ink": "#F5F2EA",
+    "muted": "#A5A19A",
+    "accent": "#F0382B",
+    "bar": "#8B8780",
+    "marker": "#F0382B"
+  },
+  "background": { "pattern": "plain" },
+  "captions": {
+    "preset": "signature",
+    "textColor": "#F5F2EA",
+    "highlightColor": "#FF5A4A",
+    "uppercase": false,
+    "blockRadius": 0,
+    "vertical": { "positionY": 72, "fontSize": 80, "wordsPerLine": 3 },
+    "horizontal": { "positionY": 85, "fontSize": 60, "wordsPerLine": 4 }
+  },
+  "graphics": {
+    "panel": null,
+    "heading": "capitals",
+    "rows": "lines",
+    "share": "squares",
+    "figure": "accent",
+    "card": "bar",
+    "marks": "clean"
+  },
+  "giant": { "letters": "narrow", "color": "accent", "dim": 1, "outline": true, "frame": true },
+  "footage": { "saturation": 0.72, "brightness": 0.97, "contrast": 1.1 },
+  "motion": { "tilt": 0, "rise": 0.5 },
+  "window": { "radius": 6 },
+  "uses": {
+    "layouts": ["speaker", "split", "graphic", "cover"],
+    "graphics": ["asset", "comparison", "takeaway", "evidence", "figure", "card", "clip", "phrase", "contrast", "curve", "giant"],
+    "handwriting": true,
+    "scenesPerMinute": 14
+  }
+}

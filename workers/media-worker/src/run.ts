@@ -1,6 +1,7 @@
 // Checks and runs one job, the same way on this machine and in the cloud.
 import { z } from "zod";
 import { createAssetHandler } from "./asset.ts";
+import { createCutoutHandler } from "./cutout/job.ts";
 import { createIngestHandler } from "./ingest.ts";
 import { errorCode } from "./job.ts";
 import { createRenderHandler } from "./render.ts";
@@ -11,7 +12,7 @@ const MAX_JOB_SECONDS = 60 * 60;
 
 const JobSchema = z.looseObject({
   jobId: z.uuid(),
-  kind: z.enum(["ingest", "render", "asset"]),
+  kind: z.enum(["ingest", "render", "asset", "cutout"]),
   callbackUrl: z.url(),
   deadline: z.iso.datetime(),
 });
@@ -37,6 +38,7 @@ export const createHandlers = (env: WorkerEnv): Required<JobHandlers> => ({
   ingest: createIngestHandler(env),
   render: createRenderHandler(env),
   asset: createAssetHandler(env),
+  cutout: createCutoutHandler(env),
 });
 
 /** @returns why it must not run */

@@ -1,6 +1,6 @@
 import { buildSchedule, type EdlV1, mapOutputFrameToSourceFrame, quantizeMs, type Schedule, type View } from "@reelchemy/edl";
 import { framePeople, type Pane, type Strip, zoomInto } from "./people.ts";
-import { type Camera, cameraAt, movingInto, placePicture, type Shots } from "./stage.ts";
+import { type Box, type Camera, cameraAt, movingInto, placePicture, type Shots } from "./stage.ts";
 
 /** One picture of the speaker's video in its window. */
 export interface Take {
@@ -79,6 +79,24 @@ export function planFilm(edl: FilmEdl, shots: Shots) {
     };
   };
 
+  /**
+   * Where a box of the source is in the picture, if one view of it fills that.
+   * Null with several windows or while the speaker is somewhere else.
+   */
+  const placeAt = (frame: number): ((box: Box) => Box) | null => {
+    const { window, takes } = takesAt(frame);
+    const [take] = takes;
+    const { width, height } = shots.stage;
+    if (!picture || !take || takes.length > 1 || take.isBackdrop) return null;
+    if (window.width < width || window.height < height || take.box.width < width || take.box.height < height) return null;
+    return (box) => ({
+      x: window.x + take.box.x + take.x + (box.x / 100) * picture.width * take.scale,
+      y: window.y + take.box.y + take.y + (box.y / 100) * picture.height * take.scale,
+      width: (box.width / 100) * picture.width * take.scale,
+      height: (box.height / 100) * picture.height * take.scale,
+    });
+  };
+
   /** What each further layer plays, from the second picture on. */
   const furtherReels = (): Reel[][] => {
     const layers: Reel[][] = [];
@@ -101,5 +119,5 @@ export function planFilm(edl: FilmEdl, shots: Shots) {
     }
     return layers;
   };
-  return { takesAt, furtherReels };
+  return { takesAt, placeAt, furtherReels };
 }

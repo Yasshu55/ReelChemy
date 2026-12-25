@@ -6,6 +6,7 @@ export * from "./TalkingHeadComp.tsx";
 export { loadDesignFonts, usesDesignFonts } from "./fonts.ts";
 export type { AssetFile, AssetFiles } from "./scenes/Picture.tsx";
 export { writeFigure } from "./scenes/figures.ts";
+export { type Cutouts, planDepth } from "./scenes/depth.ts";
 export { placeSides } from "./scenes/Contrast.tsx";
 export { placeIcons } from "./scenes/Icons.tsx";
 export { linePath } from "./scenes/shapes.ts";

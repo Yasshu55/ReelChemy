@@ -1,9 +1,12 @@
 // A ready project in the stand-ins, without uploading or transcribing.
 import { randomUUID } from "node:crypto";
+import { writeFile } from "node:fs/promises";
+import path from "node:path";
 import type { BrowserContext, Page } from "@playwright/test";
 import { eq, inArray } from "../../apps/web/tests/drizzle.ts";
 import type { Db } from "../../apps/web/src/db/client.ts";
 import {
+  cutouts,
   editProposals,
   editRuns,
   edlVersions,
@@ -24,6 +27,9 @@ import {
   compileInitialEdl,
   type EdlOperation,
 } from "../../packages/edl/src/index.ts";
+import { findPeople } from "../../workers/media-worker/src/faces/index.ts";
+import { withJobDirectory } from "../../workers/media-worker/src/process.ts";
+import { mediaTools } from "./media.ts";
 import { ingestInvoices, words as invoiceWords } from "./invoices.ts";
 import { makeNumberedMedia, readFrameNumber } from "./numbered.ts";
 
@@ -70,6 +76,20 @@ async function invoiceClip() {
   return { title: "Invoice clip", words: invoiceWords, ...(await ingestInvoices()) };
 }
 
+/** The same clip, with what ingest finds in the picture. */
+async function speakerClip() {
+  const clip = await invoiceClip();
+  return withJobDirectory(async (directory) => {
+    const masterFile = path.join(directory, "master.mp4");
+    await writeFile(masterFile, clip.master);
+    const { sourceDurationMs } = clip.analysis;
+    const picture = { width: 1_080, height: 1_920 };
+    const frames = Math.floor((sourceDurationMs * 30) / 1_000);
+    const shots = await findPeople(mediaTools, { masterFile, frames, picture }, sourceDurationMs, { signal: new AbortController().signal });
+    return { ...clip, seen: { picture, shots } };
+  });
+}
+
 export async function seedProject(
   { env, db }: { env: WebEnv; db: Db },
   {
@@ -78,10 +98,11 @@ export async function seedProject(
     /** A word whose time the speech provider did not give. */
     estimatedWordId = "",
     /** The invoice clip has a speaker and real speech, but no frame numbers. */
-    clip = "numbered" as "numbered" | "invoices" | "people",
+    clip = "numbered" as "numbered" | "invoices" | "people" | "speaker",
   } = {},
 ) {
-  const source = await (clip === "invoices" ? invoiceClip() : clip === "people" ? peopleClip() : numberedClip());
+  const speaker = clip === "speaker" ? await speakerClip() : null;
+  const source = speaker ?? await (clip === "invoices" ? invoiceClip() : clip === "people" ? peopleClip() : numberedClip());
   const { title, master, audio, analysis } = source;
   const { sourceDurationMs: durationMs } = analysis;
   const [userId, id, jobId, versionId] = [1, 2, 3, 4].map(() => randomUUID()) as [
@@ -98,7 +119,7 @@ export async function seedProject(
   const spoken = source.words.map((word) =>
     word.id === estimatedWordId ? { ...word, timing: "interpolated" as const } : word,
   );
-  const seen = clip === "people" ? { picture: { width: 1_920, height: 1_080 }, shots: (await peopleClip()).shots } : {};
+  const seen = clip === "people" ? { picture: { width: 1_920, height: 1_080 }, shots: (await peopleClip()).shots } : (speaker?.seen ?? {});
   let edl = compileInitialEdl(spoken, analysis, "tight", seen);
   if (operations.length > 0) {
     const patched = applyPatch(edl, { summary: "seed", operations }, analysis, "seed");
@@ -137,10 +158,12 @@ export async function removeUsers({ env, db }: { env: WebEnv; db: Db }, ids: str
   const owned = await db.select().from(projects).where(inArray(projects.userId, ids));
   const assets = await db.select().from(projectAssets).where(inArray(projectAssets.userId, ids));
   const renders = await db.select().from(renderJobs).where(inArray(renderJobs.userId, ids));
+  const outlines = await db.select().from(cutouts).where(inArray(cutouts.userId, ids));
   const keys = [
     ...owned.flatMap((project) => [project.rawVideoKey, project.playbackKey, project.audioKey]),
     ...assets.flatMap((asset) => [asset.rawKey, asset.normalizedKey]),
     ...renders.map((render) => render.outputVideoKey),
+    ...outlines.map((outline) => outline.outputKey),
   ];
   const failed: string[] = [];
   for (const key of keys) {
@@ -151,6 +174,7 @@ export async function removeUsers({ env, db }: { env: WebEnv; db: Db }, ids: str
   }
   await db.delete(pipelineRuns).where(inArray(pipelineRuns.userId, ids));
   await db.delete(renderJobs).where(inArray(renderJobs.userId, ids));
+  await db.delete(cutouts).where(inArray(cutouts.userId, ids));
   await db.delete(projectAssets).where(inArray(projectAssets.userId, ids));
   await db.delete(editRuns).where(inArray(editRuns.userId, ids));
   await db.delete(editProposals).where(inArray(editProposals.userId, ids));
@@ -160,7 +184,7 @@ export async function removeUsers({ env, db }: { env: WebEnv; db: Db }, ids: str
   }
   await db.delete(projects).where(inArray(projects.userId, ids));
   await db.delete(rateLimits).where(
-    inArray(rateLimits.bucket, ids.flatMap((id) => ["upload", "ingest", "prompt", "render", "asset", "asset-upload", "plan", "run"].map((name) => `${name}:${id}`))),
+    inArray(rateLimits.bucket, ids.flatMap((id) => ["upload", "ingest", "prompt", "render", "asset", "asset-upload", "plan", "run", "cutout"].map((name) => `${name}:${id}`))),
   );
   await db.delete(refreshTokens).where(inArray(refreshTokens.userId, ids));
   await db.delete(users).where(inArray(users.id, ids));

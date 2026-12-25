@@ -1,9 +1,8 @@
 // Finds the shots of a video and the people in them, on this computer.
-import { availableParallelism } from "node:os";
-import { Worker } from "node:worker_threads";
 import type { SeenShot } from "@reelchemy/edl";
 import type { WorkerEnv } from "../env.ts";
 import { ProcessError, runProcess } from "../process.ts";
+import { createThreads } from "../threads.ts";
 import type { Face } from "./detect.ts";
 import { findShots, type Sample, sureCuts } from "./shots.ts";
 import type { Question } from "./thread.ts";
@@ -30,38 +29,6 @@ async function readScores({ FFMPEG_PATH }: Pick<WorkerEnv, "FFMPEG_PATH">, file:
     { signal, timeoutMs: TIMEOUT_MS },
   );
   return [...output.matchAll(/scene_score=([\d.]+)/g)].map((match) => Number(match[1]));
-}
-
-/** Threads that each look at one picture at a time. */
-function createDetectors(count: number) {
-  const threads = Array.from({ length: count }, () => new Worker(new URL("./thread.ts", import.meta.url)));
-  // A thread that fails ends, and would never answer.
-  const broken = new Promise<never>((_, reject) => {
-    for (const thread of threads) thread.on("error", reject);
-  });
-  broken.catch(() => {});
-  const free = [...threads];
-  const waiting: ((thread: Worker) => void)[] = [];
-  const release = (thread: Worker) => {
-    const next = waiting.shift();
-    if (next) next(thread);
-    else free.push(thread);
-  };
-  return {
-    /** Resolves once a thread has begun, with a promise of the faces. */
-    async look(question: Question): Promise<{ faces: Promise<Face[]> }> {
-      const thread = free.pop() ?? (await Promise.race([new Promise<Worker>((resolve) => waiting.push(resolve)), broken]));
-      const answer = new Promise<Face[]>((resolve) => {
-        thread.once("message", (found: Face[]) => {
-          release(thread);
-          resolve(found);
-        });
-        thread.postMessage(question);
-      });
-      return { faces: Promise.race([answer, broken]) };
-    },
-    close: () => Promise.all(threads.map((thread) => thread.terminate())),
-  };
 }
 
 /** The picture as it is looked at: made smaller, on a canvas with sides that the network needs. */
@@ -91,7 +58,7 @@ export async function findPeople(
   const size = width * height * 3;
   const select = [`not(mod(n,${every}))`, ...extra.map((frame) => `eq(n,${frame})`)].join("+");
   const filter = `select='${select}',scale=${inner.width}:${inner.height}:flags=area,pad=${width}:${height}:0:0`;
-  const detectors = createDetectors(Math.min(4, Math.max(1, availableParallelism() - 2)));
+  const detectors = createThreads<Question, Face[]>(new URL("./thread.ts", import.meta.url));
   try {
     const found: Promise<Face[]>[] = [];
     let [pixels, filled] = [new Uint8Array(size), 0];
@@ -108,9 +75,9 @@ export async function findPeople(
             at += part.length;
             filled += part.length;
             if (filled < size) continue;
-            const { faces } = await detectors.look({ pixels, width, height });
-            faces.catch(() => {}); // Reported below, once all have been asked.
-            found.push(faces);
+            const { answer } = await detectors.ask({ pixels, width, height });
+            answer.catch(() => {}); // Reported below, once all have been asked.
+            found.push(answer);
             [pixels, filled] = [new Uint8Array(size), 0];
           }
         },

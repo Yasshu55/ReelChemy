@@ -48,11 +48,11 @@ describe("the folders", () => {
     await save({ id: "night-desk", name: "Night Desk", colors: { ...settings.colors, paper: "#EEF1FF" } });
     const added = await readStyles(folder);
     expect(added.problems).toEqual([]);
-    expect(added.styles.map(({ style }) => style.name)).toEqual(["Paper", "Night Desk", "Studio Cards"]);
-    const night = added.styles[1]!.style;
+    expect(added.styles.map(({ style }) => style.name)).toEqual(["Paper", "Kinetic Noir", "Night Desk", "Studio Cards"]);
+    const night = added.styles.find(({ style }) => style.id === "night-desk")!.style;
     const { startFrame } = getShots(edited(night)).find(({ layout }) => layout !== "speaker")!;
     expect(paperAt(edited(night), startFrame + 20)).toContain("#EEF1FF");
-    expect(paperAt(edited(night), startFrame + 20)).not.toBe(paperAt(edited(added.styles[2]!.style), startFrame + 20));
+    expect(paperAt(edited(night), startFrame + 20)).not.toBe(paperAt(edited(added.styles[3]!.style), startFrame + 20));
 
     await save({ id: "other", name: "Paper" });
     expect((await readStyles(folder)).problems).toEqual([

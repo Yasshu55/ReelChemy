@@ -7,12 +7,13 @@ import { canWrite } from "./fonts.ts";
  */
 
 export type Face = "sans" | "script";
+type AnyFace = Face | "narrow";
 
 /** Drawn a little tighter than the font is made, as headlines are. */
 export const SANS_SPACING = -0.03;
 
-/** From " " to "~" in thousandths of the font size, Manrope 800 and Caveat 700. */
-const ASCII: Record<Face, readonly number[]> = {
+/** From " " to "~" in thousandths of the font size, Manrope 800, Caveat 700 and Anton. */
+const ASCII: Record<AnyFace, readonly number[]> = {
   sans: [
     200, 376, 492, 935, 641, 900, 674, 276, 462, 462, 474, 570, 316, 420, 320, 448, 674, 454, 604,
     591, 615, 589, 622, 544, 623, 622, 357, 356, 645, 750, 645, 563, 917, 683, 637, 746, 710, 590,
@@ -27,9 +28,16 @@ const ASCII: Record<Face, readonly number[]> = {
     504, 522, 330, 330, 330, 446, 446, 353, 446, 444, 364, 402, 334, 300, 364, 473, 196, 213, 374,
     178, 569, 459, 362, 378, 377, 360, 350, 331, 370, 331, 517, 343, 341, 315, 330, 330, 330, 446,
   ],
+  narrow: [
+    234, 229, 429, 546, 462, 1057, 520, 214, 291, 291, 452, 355, 236, 311, 229, 405, 494, 331, 494,
+    494, 494, 494, 494, 494, 494, 494, 242, 245, 321, 311, 321, 492, 864, 485, 479, 474, 493, 412,
+    399, 485, 499, 227, 466, 472, 397, 746, 498, 486, 472, 494, 477, 461, 396, 474, 469, 712, 484,
+    446, 410, 318, 405, 318, 474, 365, 317, 483, 501, 491, 498, 488, 280, 504, 505, 243, 263, 491,
+    248, 758, 499, 497, 501, 498, 347, 475, 305, 499, 461, 696, 459, 461, 386, 340, 216, 340, 493,
+  ],
 };
 /** Wide enough for other letters. Marks take no room of their own. */
-const OTHER: Record<Face, number> = { sans: 700, script: 520 };
+const OTHER: Record<AnyFace, number> = { sans: 700, script: 520, narrow: 520 };
 const FULL_WIDTH = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Extended_Pictographic}]/u;
 
 /** The face a word is drawn in. No other font imitates handwriting. */
@@ -38,7 +46,7 @@ export function faceOf(word: { text: string; lettering?: Face | undefined }): Fa
 }
 
 /** The width of a text, in units of its font size. Kerning makes it smaller. */
-export function textWidth(text: string, face: Face): number {
+export function textWidth(text: string, face: AnyFace): number {
   let width = 0;
   for (const character of text.normalize("NFC")) {
     if (/\p{M}/u.test(character)) continue;

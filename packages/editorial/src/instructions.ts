@@ -18,11 +18,11 @@ import type { PartPlace } from "./parts.ts";
  * each pipeline run stores the version it was made with.
  */
 
-export const EDITORIAL_VERSION = "director-6";
+export const EDITORIAL_VERSION = "director-7";
 
 /** Typed by the schema, so a new layout or element cannot go undescribed. */
 const LAYOUTS: Record<Scene["layout"], string> = {
-  speaker: "the speaker fills the picture. Only takeaways and cards may lie on it.",
+  speaker: "the speaker fills the picture. Only takeaways, cards and giant words may go with it.",
   split: "a graphic above, the speaker in a wide window below. Good to show something while the face still matters.",
   corner: "a large graphic, the speaker in a small window. Good for a graphic that needs room.",
   graphic: "the graphic fills the picture and the voice goes on. Good for evidence or a comparison that needs full attention, for 2 to 5 seconds.",
@@ -44,6 +44,7 @@ const ELEMENTS: Record<SceneElement["kind"], string> = {
   curve: 'how something goes over time, as one drawn line without figures. "shape" is "rising", "falling", "flat", "peak" (up, then down), "dip" (down, then up) or "late" (long flat, then steep). 1 to 3 rows name its points, each "at" another of "start", "middle", "end".',
   icons: '1 to 4 things that are named, each a small drawing with 1 to 6 words. For things and not for steps. "icon" is the drawing that fits the words.',
   chat: 'what people say to each other or to themselves, as message bubbles: 1 to 4 rows with up to 16 words, exactly as spoken. "side" is "left" for others and "right" for the speaker. Not for what the speaker explains to the viewer. The caption leaves these words out.',
+  giant: '1 to 3 spoken words that follow each other, together at most 14 letters, across the whole picture and BEHIND the head of the speaker, while the room gets darker. For the one word that a thought turns on, never for a figure. Alone in the layout "speaker", for 1.5 to 4 seconds. The caption leaves these words out.',
   takeaway: "1 to 6 spoken words that follow each other, written large. For a phrase that makes sense alone, usually 2 to 5 words. It has one part. Alone it uses the layout \"speaker\". The other layouts need something to look at.",
 };
 const MOVES: Record<Scene["framing"]["move"], string> = {
@@ -337,11 +338,11 @@ Read the whole speech. Find the promise, the support and the payoff. Decide what
   - it repeats what somebody said, asked or thought: chat. A question to the viewer is a phrase.
   - it names a few things: icons. It counts off a list: list.
   - it can be filmed: a clip.
-  - it is one strong phrase: takeaway. It is personal: only the speaker, perhaps with a movement.
-- Variety is checked, and what breaks it is refused: never the same kind of element in two scenes that follow each other, except clips and evidence, of which two may follow each other. At most one list in a minute. A minute of video has at least four kinds of elements if the words allow it.
+  - it turns on one single word: giant. It is one strong phrase: takeaway. It is personal: only the speaker, perhaps with a movement.
+- Variety is checked, and what breaks it is refused: never the same kind of element in two scenes that follow each other, except clips and evidence, of which two may follow each other. At most one list in a minute, and at least 15 seconds from one scene with giant words to the next. A minute of video has at least four kinds of elements if the words allow it.
 - In elements with "rows", each row comes when its words are said, without needing a reveal. Its parts are the rows in order. Take the few words that carry the meaning, not the whole sentence.
 - A reveal comes on the very word that names the thing, so that the eye and the ear get it together.
-- A scene with the layout "speaker" needs a movement or a takeaway. Without them it shows nothing new, so leave those words without a scene.
+- A scene with the layout "speaker" needs a movement, a takeaway or giant words. Without them it shows nothing new, so leave those words without a scene.
 - A video without facts and images can still have many kinds of good scenes.
 - Layouts, as they are in a "vertical" video. In a "horizontal" one the graphic is on the left where it says above, and the speaker is on the right:
 ${list(LAYOUTS)}

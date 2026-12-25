@@ -1,8 +1,10 @@
 import type { Plan, Seen } from "@reelchemy/editorial";
 import type {
+  CutoutPart,
   EdlPatchResponse,
   EdlV1,
   Silence,
+  Stretch,
   Transcript,
 } from "@reelchemy/edl";
 import { sql } from "drizzle-orm";
@@ -56,6 +58,7 @@ const EDL_SOURCES = ["initial_auto", "manual_ui", "ai_prompt", "ai_director"] as
 const RENDER_STATUSES = ["queued", "rendering", "completed", "failed"] as const;
 const PIPELINE_STAGES = ["ingest", "ai_patch", "render", "ai_plan", "asset"] as const;
 const ASSET_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
+const CUTOUT_STATUSES = ["processing", "ready", "failed"] as const;
 const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4"] as const;
 const ASSET_ORIGINS = ["upload", "stock"] as const;
 export const RUN_MODES = ["full", "captions"] as const;
@@ -266,6 +269,39 @@ export const projectAssets = pgTable(
     oneOf("project_assets_status_check", t.status, ASSET_STATUSES),
     oneOf("project_assets_type_check", t.contentType, ASSET_TYPES),
     oneOf("project_assets_origin_check", t.origin, ASSET_ORIGINS),
+  ],
+);
+
+/** Videos that show only where the people are, for words behind them (SPEC.md §7.7). */
+export const cutouts = pgTable(
+  "cutouts",
+  {
+    /** Also the ID of its job. */
+    id: id(),
+    projectId: uuid().notNull(),
+    userId: userId(),
+    status: text({ enum: CUTOUT_STATUSES }).notNull().default("processing"),
+    /** What was asked for, in frames of the source. */
+    stretches: jsonb().$type<Stretch[]>().notNull(),
+    /** What the video holds. Null until it is ready. */
+    parts: jsonb().$type<CutoutPart[]>(),
+    outputKey: text(),
+    deadline: timestamptz().notNull(),
+    latencyMs: integer(),
+    errorCode: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    // One at a time for a project, however many tabs ask.
+    uniqueIndex("cutouts_running_unique").on(t.projectId).where(sql`${t.status} = 'processing'`),
+    index("cutouts_project_index").on(t.projectId),
+    foreignKey({
+      name: "cutouts_owner_fk",
+      columns: [t.projectId, t.userId],
+      foreignColumns: [projects.id, projects.userId],
+    }),
+    oneOf("cutouts_status_check", t.status, CUTOUT_STATUSES),
+    check("cutouts_ready_check", sql`(${t.status} = 'ready') = (${t.parts} is not null and ${t.outputKey} is not null)`),
   ],
 );
 

@@ -43,7 +43,7 @@ export function takeawayWords(edl: Pick<EdlV1, "keepSegments" | "words" | "scene
     shown.flatMap(({ layout, elements, reveals }) =>
       elements.flatMap((one, element) => {
         // A takeaway beside the speaker comes after its words, but a phrase is written word by word.
-        if (one.kind === "phrase" || (one.kind === "takeaway" && layout === "speaker")) return one.wordIds;
+        if (one.kind === "phrase" || one.kind === "giant" || (one.kind === "takeaway" && layout === "speaker")) return one.wordIds;
         if (one.kind !== "chat") return [];
         // A message may come later than its words. Then they need their caption.
         return one.rows.flatMap(({ wordIds }, part) => {

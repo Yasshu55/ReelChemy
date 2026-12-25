@@ -47,6 +47,18 @@ export const STYLES: readonly Style[] = [
       "card": "bar",
       "marks": "drawn"
     },
+    "giant": {
+      "letters": "sans",
+      "color": "text",
+      "dim": 0.35,
+      "outline": false,
+      "frame": false
+    },
+    "footage": {
+      "saturation": 1,
+      "brightness": 1,
+      "contrast": 1
+    },
     "motion": {
       "tilt": 1,
       "rise": 1
@@ -80,10 +92,103 @@ export const STYLES: readonly Style[] = [
         "steps",
         "curve",
         "icons",
-        "chat"
+        "chat",
+        "giant"
       ],
       "handwriting": true,
       "scenesPerMinute": null
+    }
+  },
+  {
+    "id": "kinetic-noir",
+    "name": "Kinetic Noir",
+    "description": "Black, bone white and one red. The room goes dark, and huge words stand behind the speaker.",
+    "colors": {
+      "paper": "#0B0B0C",
+      "grid": "#151517",
+      "sheet": "#19191C",
+      "line": "#34343A",
+      "ink": "#F5F2EA",
+      "muted": "#A5A19A",
+      "accent": "#F0382B",
+      "bar": "#8B8780",
+      "marker": "#F0382B"
+    },
+    "background": {
+      "pattern": "plain",
+      "size": 54
+    },
+    "captions": {
+      "preset": "signature",
+      "textColor": "#F5F2EA",
+      "highlightColor": "#FF5A4A",
+      "uppercase": false,
+      "blockRadius": 0,
+      "vertical": {
+        "positionY": 72,
+        "fontSize": 80,
+        "wordsPerLine": 3
+      },
+      "horizontal": {
+        "positionY": 85,
+        "fontSize": 60,
+        "wordsPerLine": 4
+      }
+    },
+    "graphics": {
+      "panel": null,
+      "heading": "capitals",
+      "rows": "lines",
+      "share": "squares",
+      "figure": "accent",
+      "card": "bar",
+      "marks": "clean"
+    },
+    "giant": {
+      "letters": "narrow",
+      "color": "accent",
+      "dim": 1,
+      "outline": true,
+      "frame": true
+    },
+    "footage": {
+      "saturation": 0.72,
+      "brightness": 0.97,
+      "contrast": 1.1
+    },
+    "motion": {
+      "tilt": 0,
+      "rise": 0.5
+    },
+    "window": {
+      "radius": 6
+    },
+    "layouts": {
+      "vertical": {},
+      "horizontal": {}
+    },
+    "uses": {
+      "layouts": [
+        "speaker",
+        "split",
+        "graphic",
+        "cover"
+      ],
+      "graphics": [
+        "asset",
+        "comparison",
+        "takeaway",
+        "evidence",
+        "figure",
+        "card",
+        "clip",
+        "phrase",
+        "contrast",
+        "curve",
+        "giant"
+      ],
+      "handwriting": true,
+      "scenesPerMinute": 14
     }
   },
   {
@@ -129,6 +234,18 @@ export const STYLES: readonly Style[] = [
       "figure": "ink",
       "card": "plain",
       "marks": "clean"
+    },
+    "giant": {
+      "letters": "sans",
+      "color": "text",
+      "dim": 0.35,
+      "outline": false,
+      "frame": false
+    },
+    "footage": {
+      "saturation": 1,
+      "brightness": 1,
+      "contrast": 1
     },
     "motion": {
       "tilt": 0,

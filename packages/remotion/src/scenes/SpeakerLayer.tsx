@@ -30,6 +30,8 @@ export function SpeakerLayer({
   const further = useMemo(() => film.furtherReels(), [film]);
   const { window, takes } = film.takesAt(useCurrentFrame());
   const { width, height } = shots.stage;
+  const { saturation, brightness, contrast } = shots.stage.theme.footage;
+  const isAsFilmed = saturation === 1 && brightness === 1 && contrast === 1;
   const isFull = window.width === width && window.height === height;
   return (
     <div
@@ -40,6 +42,7 @@ export function SpeakerLayer({
         width: window.width,
         height: window.height,
         overflow: "hidden",
+        ...(isAsFilmed ? {} : { filter: `saturate(${saturation}) brightness(${brightness}) contrast(${contrast})` }),
         // The order of the pictures counts only among themselves.
         isolation: "isolate",
         ...(isFull
@@ -56,7 +59,7 @@ export function SpeakerLayer({
 }
 
 /** Without a take it waits unseen, so that its video can load. */
-function Picture({ take, children }: { take: Take | undefined; children: ReactNode }) {
+export function Picture({ take, children }: { take: Take | undefined; children: ReactNode }) {
   const { box, size, scale, x, y, isBackdrop } = take ?? { box: { x: 0, y: 0, width: 2, height: 2 }, size: { width: 2, height: 2 }, scale: 1, x: 0, y: 0, isBackdrop: false };
   return (
     <div

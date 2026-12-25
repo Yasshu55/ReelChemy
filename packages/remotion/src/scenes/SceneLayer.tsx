@@ -140,6 +140,7 @@ function Elements({ shot, stage, scene, edl, assets, frame, leavesAt }: ScenePro
             const isOpening = index === 0 && opensOnFootage(shot);
             return <Clip key={index} {...props} {...(isBand ? { box: stage.bandArea, radius: panel?.radius ?? 0 } : {})} {...(isOpening ? { isReturning: true, startFrame: Math.max(0, shot.startFrame - MOVE_FRAMES) } : {})} element={element} file={assets?.[element.assetId]} />;
           }
+          case "giant":
           case "takeaway": {
             // The next caption needs the same place.
             const lastFrame = wordsOf(element.wordIds).at(-1)?.startFrame ?? shot.startFrame;
@@ -176,6 +177,8 @@ interface LayerProps {
   edl: EdlV1;
   assets?: AssetFiles | undefined;
   on: "paper" | "footage";
+  /** The scenes whose words are behind the speaker, which another layer draws. */
+  behind?: ReadonlySet<string>;
 }
 
 /**
@@ -183,7 +186,7 @@ interface LayerProps {
  * which uncovers them on the way in and covers them on the way out. Those of
  * the speaker layout lie on the picture.
  */
-export function Graphics({ shots, edl, assets, on, frame }: LayerProps & { frame: number }) {
+export function Graphics({ shots, edl, assets, on, behind, frame }: LayerProps & { frame: number }) {
   const { stage } = shots;
   const index = shotIndexAt(shots, frame);
   const shot = shots[index];
@@ -232,7 +235,7 @@ export function Graphics({ shots, edl, assets, on, frame }: LayerProps & { frame
       )}
       {shown.map((one) => {
         const opacity = one === shot ? leaving : left;
-        if (!one.scene || opacity === 0) return null;
+        if (!one.scene || opacity === 0 || behind?.has(one.scene.id)) return null;
         return (
           <div key={one.scene.id} style={{ position: "absolute", inset: 0, opacity }}>
             <Elements shot={one} stage={stage} scene={one.scene} edl={edl} assets={assets} frame={frame} leavesAt={leaveFrame(shots, one)} />

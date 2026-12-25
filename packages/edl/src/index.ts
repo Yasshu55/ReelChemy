@@ -1,4 +1,5 @@
 export * from "./compiler.ts";
+export * from "./cutouts.ts";
 export { endsSentence } from "./emphasis.ts";
 export * from "./facts.ts";
 export * from "./format.ts";
