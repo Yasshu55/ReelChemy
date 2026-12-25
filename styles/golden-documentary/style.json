@@ -1,0 +1,87 @@
+{
+  "id": "golden-documentary",
+  "name": "Golden Documentary",
+  "description": "Dark brown and gold. The speaker stands aside and fades into the dark, and the key word shines in capitals.",
+  "colors": {
+    "paper": "#0E0906",
+    "grid": "#4A2A0E",
+    "sheet": "#2B1D15",
+    "line": "#6B5140",
+    "ink": "#FBF4E6",
+    "muted": "#CDBBA4",
+    "accent": "#C2832A",
+    "shine": "#F8DE9A",
+    "bar": "#A58E78",
+    "marker": "#F1D58B"
+  },
+  "background": { "pattern": "glow" },
+  "captions": {
+    "preset": "signature",
+    "textColor": "#FBF4E6",
+    "highlightColor": "#D99A35",
+    "uppercase": false,
+    "focus": { "as": "text", "scale": 1.5, "uppercase": true },
+    "vertical": { "positionY": 74, "fontSize": 62, "wordsPerLine": 4 },
+    "horizontal": { "positionY": 84, "fontSize": 52, "wordsPerLine": 5 }
+  },
+  "graphics": {
+    "panel": null,
+    "onSheet": {
+      "paper": "#F3EAD6",
+      "sheet": "#FFFBEF",
+      "line": "#E6D6B4",
+      "ink": "#2A1A0C",
+      "muted": "#77624A",
+      "accent": "#A8691A",
+      "shine": null,
+      "bar": "#5C4630"
+    },
+    "heading": "capitals",
+    "rows": "lines",
+    "share": "dots",
+    "figure": "accent",
+    "card": "plain",
+    "marks": "clean",
+    "clips": "edges"
+  },
+  "giant": { "letters": "sans", "color": "accent", "dim": 0.6 },
+  "footage": { "saturation": 0.88, "brightness": 0.96, "contrast": 1.08 },
+  "motion": { "tilt": 0, "rise": 0.6 },
+  "window": { "radius": 14, "edge": "soft" },
+  "layouts": {
+    "vertical": {
+      "split": {
+        "speaker": [0, 35, 100, 80],
+        "graphic": [7, 5, 93, 34.5],
+        "caption": { "center": 86, "height": 210 }
+      },
+      "corner": {
+        "speaker": [24, 60, 76, 80],
+        "graphic": [7, 6, 93, 58],
+        "caption": { "center": 86, "height": 210 }
+      }
+    },
+    "horizontal": {
+      "split": {
+        "speaker": [0, 0, 56, 80],
+        "graphic": [57, 9, 95.5, 79],
+        "caption": { "center": 89.5, "height": 160 }
+      },
+      "corner": {
+        "speaker": [0, 24, 30, 80],
+        "graphic": [31, 9, 95.5, 79],
+        "caption": { "center": 89.5, "height": 160 }
+      },
+      "graphic": {
+        "graphic": [10, 8, 90, 78],
+        "caption": { "center": 88.5, "height": 160 }
+      }
+    }
+  },
+  "uses": {
+    "layouts": ["speaker", "split", "corner", "graphic", "cover"],
+    "graphics": ["asset", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "giant", "chapter"],
+    "handwriting": false,
+    "scenesPerMinute": 13
+  }
+}

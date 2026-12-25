@@ -113,7 +113,7 @@ function divideWindow({ width, height }: Size, count: number): Box[] {
 }
 
 /** The middle of the picture in this shape. */
-function middle(picture: Size, shape: number): Box {
+export function middle(picture: Size, shape: number): Box {
   const width = Math.min(picture.width, picture.height * shape);
   const height = width / shape;
   return { x: (picture.width - width) / 2, y: (picture.height - height) / 2, width, height };
@@ -193,6 +193,26 @@ export function framePeople(
     return panes && [...panes, { box: full, crop: middle(picture, window.width / window.height), people: null, isBackdrop: true }];
   };
   return (strip && (together(strip) ?? apart(strip) ?? above(strip))) ?? together(null) ?? apart(null) ?? wholePicture(window, picture, everybody);
+}
+
+/**
+ * What a window shows on its way from one pane to another. A face that is in
+ * both crops is in every crop between them, and in any larger one.
+ */
+export function betweenPanes(from: Pane, to: Pane, share: number, window: Size, picture: Size): Pane {
+  const mix = (a: number, b: number) => a + (b - a) * share;
+  const [a, b] = [from.crop, to.crop];
+  const held = { x: mix(a.x, b.x), y: mix(a.y, b.y), width: mix(a.width, b.width), height: mix(a.height, b.height) };
+  const shape = window.width / window.height;
+  // Larger rather than smaller, as far as the picture goes.
+  const width = Math.min(Math.max(held.width, held.height * shape), picture.width, picture.height * shape);
+  const height = width / shape;
+  const along = (at: number, length: number, wanted: number, all: number) => Math.min(all - wanted, Math.max(0, at + (length - wanted) / 2));
+  return {
+    box: { x: 0, y: 0, width: window.width, height: window.height },
+    crop: { x: along(held.x, held.width, width, picture.width), y: along(held.y, held.height, height, picture.height), width, height },
+    people: to.people,
+  };
 }
 
 /** Moves closer to the people in a pane, but never so close that one is cut. */

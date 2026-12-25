@@ -18,7 +18,7 @@ import type { PartPlace } from "./parts.ts";
  * each pipeline run stores the version it was made with.
  */
 
-export const EDITORIAL_VERSION = "director-7";
+export const EDITORIAL_VERSION = "director-8";
 
 /** Typed by the schema, so a new layout or element cannot go undescribed. */
 const LAYOUTS: Record<Scene["layout"], string> = {
@@ -27,7 +27,7 @@ const LAYOUTS: Record<Scene["layout"], string> = {
   corner: "a large graphic, the speaker in a small window. Good for a graphic that needs room.",
   graphic: "the graphic fills the picture and the voice goes on. Good for evidence or a comparison that needs full attention, for 2 to 5 seconds.",
   band: "a graphic or a clip edge to edge above, the speaker below it as wide as the picture. Very good for clips, and to open a video with.",
-  cover: "one clip fills the whole picture and the voice goes on. For 1.5 to 4 seconds, when the clip says it better than the face.",
+  cover: "one to three clips fill the whole picture and the voice goes on. For 1.5 to 4 seconds, when clips say it better than the face. Several clips share it, below each other in a vertical video and next to each other in a horizontal one, and each makes room for the next.",
 };
 const ELEMENTS: Record<SceneElement["kind"], string> = {
   evidence: 'the user\'s images as proof of what is said: 1 to 4 of them, in the order in which they are talked about. The newest is large and sharp, and the earlier ones step aside, with an arrow from one to the next. So one scene with two images shows a before and an after. "mark" points at one spot of the image: give its "name" from the "marks" of that image, and "as": "circle" for a figure, a face or a button, "highlight" for a line of text. The picture moves closer by itself if the spot is small. Parts: the images in order, then the mark of each image in the same order. With two images, parts 0 and 1 are the images and parts 2 and 3 are their marks.',
@@ -37,7 +37,7 @@ const ELEMENTS: Record<SceneElement["kind"], string> = {
   figure: 'one fact, very large, counting up. "labelWordIds" are 1 to 6 spoken words that say what it is, or null. "grid": true adds a hundred squares with the share filled in, only for a percentage. For a single strong number that has no partner to compare it with.',
   list: 'a real list that the speaker counts off: 2 to 6 rows, each with 1 to 6 spoken words. "style" is "numbers" for rankings, otherwise "bullets". Bullets are ticks, so never use them under a heading that says no. "struck": true crosses a row out, for something the speaker rejects.',
   card: 'on the speaker, near the bottom. "role": "name" for who the speaker is, on the words that say it, with "detailWordIds" for what they do, or null. "role": "action" for a call to action at the end, such as the words "follow for more".',
-  clip: 'moving footage or a photo that shows what is talked about. Either "assetId" names an image of the user, or "search" asks a library for a clip: 2 to 5 plain English words for something that a camera can film, such as "man running on road" or "hands typing on laptop". Never search for an idea such as "success". "named": true only for a certain person, place or product, with its name as the search. It illustrates and never proves, so no clip may look like the user\'s own figures, posts or results. In the layout band or cover it fills its area and stands alone. In the others it is a photo taped to the paper.',
+  clip: 'moving footage or a photo that shows what is talked about. Either "assetId" names an image of the user, or "search" asks a library for a clip: 2 to 5 plain English words for something that a camera can film, such as "man running on road" or "hands typing on laptop". Never search for an idea such as "success". "named": true only for a certain person, place or product, with its name as the search. It illustrates and never proves, so no clip may look like the user\'s own figures, posts or results. In the layout band it fills its area and stands alone. In the layout cover there may be two or three of them, for things that the speaker names one after the other, or for two sides: give each a reveal on its word, and only then "labelWordIds", the 1 to 4 spoken words that name it, written large on it. The caption leaves these words out. With one clip, "labelWordIds" is usually null. In the other layouts it is a photo taped to the paper.',
   phrase: '3 to 12 spoken words that follow each other, set small and large, each as it is said. "bigWordIds" are the 1 to 4 of them that carry the thought. It stands in place of the caption. For a line with a turn, such as "you are not lazy, you are tired".',
   contrast: 'two cards for two things the speaker sets against each other: should and want, before and now, what people think and what is true. Two rows with 1 to 6 words each. "rejected": true crosses out the side that the speaker calls wrong. "line" draws how each side goes ("rising", "falling", "flat", "peak", "dip", "late") only if the speaker says so, otherwise null.',
   steps: 'things that lead to each other, joined by arrows: 2 to 5 rows. "form" is "chain" for a cause and its effects or steps in order, "loop" if the last leads back to the first, "climb" if each is better or higher than the one before.',
@@ -45,6 +45,7 @@ const ELEMENTS: Record<SceneElement["kind"], string> = {
   icons: '1 to 4 things that are named, each a small drawing with 1 to 6 words. For things and not for steps. "icon" is the drawing that fits the words.',
   chat: 'what people say to each other or to themselves, as message bubbles: 1 to 4 rows with up to 16 words, exactly as spoken. "side" is "left" for others and "right" for the speaker. Not for what the speaker explains to the viewer. The caption leaves these words out.',
   giant: '1 to 3 spoken words that follow each other, together at most 14 letters, across the whole picture and BEHIND the head of the speaker, while the room gets darker. For the one word that a thought turns on, never for a figure. Alone in the layout "speaker", for 1.5 to 4 seconds. The caption leaves these words out.',
+  chapter: 'the title of a new part of the video, alone in the layout "graphic", for 1.5 to 4 seconds. "wordIds" are the 1 to 6 spoken words that name the part, without its number. "unit" is what the speaker counts, "step", "part", "tip", "reason", "rule", "skill", "mistake", "question", "lesson" or "myth", and null if the speaker counts nothing or does not speak English. The app writes the number, so never give one. Only for a video that really has parts, two or more: then give each of them a chapter, on the words that open it. The caption leaves these words out.',
   takeaway: "1 to 6 spoken words that follow each other, written large. For a phrase that makes sense alone, usually 2 to 5 words. It has one part. Alone it uses the layout \"speaker\". The other layouts need something to look at.",
 };
 const MOVES: Record<Scene["framing"]["move"], string> = {
@@ -65,6 +66,9 @@ const SOUNDS: Record<z.infer<typeof SfxTypeSchema>, string> = {
 };
 const list = (items: Record<string, string>) =>
   Object.entries(items).map(([name, text]) => `  - ${name}: ${text}`).join("\n");
+
+/** Words of an element that have a name of their own. */
+const LINE_NAMES = ["label", "detail", "big"] as const;
 
 /** The contract as the model sees it, made from the schemas that check it. */
 function answerSchema() {
@@ -98,9 +102,10 @@ function answerSchema() {
         jsonSchema.properties = { says: { type: "string" }, ...jsonSchema.properties };
         jsonSchema.required = ["says", ...(jsonSchema.required ?? [])];
       }
-      for (const name of ["label", "detail", "big"]) {
+      for (const name of LINE_NAMES) {
         const { [`${name}WordIds`]: ids, ...rest } = jsonSchema.properties ?? {};
-        if (!ids || !jsonSchema.required) continue;
+        // A clip has its own form below.
+        if (!ids || !jsonSchema.required || jsonSchema.properties?.treatment) continue;
         jsonSchema.properties = { ...rest, [`${name}Says`]: { type: ["string", "null"] }, [`${name}WordIds`]: ids };
         jsonSchema.required = [...jsonSchema.required, `${name}Says`];
       }
@@ -111,7 +116,7 @@ function answerSchema() {
       }
       const { kind, version } = jsonSchema.properties ?? {};
       if (version && typeof kind === "object" && kind.const === "clip") {
-        jsonSchema.properties = { kind, version, assetId: { type: ["string", "null"] }, search: { type: ["string", "null"] }, named: { type: "boolean" } };
+        jsonSchema.properties = { kind, version, assetId: { type: ["string", "null"] }, search: { type: ["string", "null"] }, named: { type: "boolean" }, labelSays: { type: ["string", "null"] }, labelWordIds: { type: ["array", "null"], items: { type: "string" }, maxItems: 4 } };
         jsonSchema.required = Object.keys(jsonSchema.properties);
       }
       if (jsonSchema.maximum === Number.MAX_SAFE_INTEGER) delete jsonSchema.maximum;
@@ -176,7 +181,7 @@ export const EXAMPLE = {
               layout: "band",
               framing: { move: "hold", wordId: null },
               heading: null,
-              elements: [{ kind: "clip", version: 1, assetId: null, search: "runner legs on road", named: false }],
+              elements: [{ kind: "clip", version: 1, assetId: null, search: "runner legs on road", named: false, labelSays: null, labelWordIds: null }],
               reveals: [{ element: 0, part: 0, wordId: "w_1", sound: "whoosh" }],
               returnsTo: null,
             },
@@ -337,7 +342,8 @@ Read the whole speech. Find the promise, the support and the payoff. Decide what
   - it changes over time: curve.
   - it repeats what somebody said, asked or thought: chat. A question to the viewer is a phrase.
   - it names a few things: icons. It counts off a list: list.
-  - it can be filmed: a clip.
+  - it can be filmed: a clip. It names two or three things that can be filmed, or sets two such things against each other: that many clips in the layout cover, each with its words.
+  - it opens the next of several parts: chapter.
   - it turns on one single word: giant. It is one strong phrase: takeaway. It is personal: only the speaker, perhaps with a movement.
 - Variety is checked, and what breaks it is refused: never the same kind of element in two scenes that follow each other, except clips and evidence, of which two may follow each other. At most one list in a minute, and at least 15 seconds from one scene with giant words to the next. A minute of video has at least four kinds of elements if the words allow it.
 - In elements with "rows", each row comes when its words are said, without needing a reveal. Its parts are the rows in order. Take the few words that carry the meaning, not the whole sentence.

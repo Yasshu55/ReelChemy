@@ -1,0 +1,59 @@
+{
+  "id": "bold-editorial",
+  "name": "Bold Editorial",
+  "description": "A white page, black capitals and one loud orange. Clips stand in halves and stacks, like a magazine.",
+  "colors": {
+    "paper": "#FFFFFF",
+    "grid": "#F3F3F1",
+    "sheet": "#F4F3F0",
+    "line": "#D6D4CE",
+    "ink": "#0E0E0E",
+    "muted": "#5F5D58",
+    "accent": "#E8501A",
+    "bar": "#0E0E0E",
+    "marker": "#FFC9A8"
+  },
+  "background": { "pattern": "plain" },
+  "captions": {
+    "preset": "signature",
+    "textColor": "#FFFFFF",
+    "highlightColor": "#E8501A",
+    "uppercase": true,
+    "blockRadius": 0.06,
+    "focus": { "as": "block", "scale": 1.2, "uppercase": true },
+    "vertical": { "positionY": 70, "fontSize": 66, "wordsPerLine": 3 },
+    "horizontal": { "positionY": 84, "fontSize": 54, "wordsPerLine": 4 }
+  },
+  "graphics": {
+    "panel": null,
+    "heading": "capitals",
+    "rows": "lines",
+    "share": "squares",
+    "figure": "accent",
+    "card": "plain",
+    "marks": "clean",
+    "clips": "cards"
+  },
+  "giant": { "letters": "sans", "color": "accent", "dim": 0.1 },
+  "footage": { "saturation": 1.05, "brightness": 1.02, "contrast": 1.05 },
+  "motion": { "tilt": 0, "rise": 0.8 },
+  "window": { "radius": 34 },
+  "layouts": {
+    "vertical": {
+      "split": { "speaker": [5, 49.5, 95, 89], "graphic": [6, 5, 94, 37.5], "caption": { "center": 43.5, "height": 210 } },
+      "graphic": { "graphic": [6, 8, 94, 70], "caption": { "center": 79, "height": 260 } },
+      "cover": { "graphic": [4, 4, 96, 74], "caption": { "center": 82, "height": 260 } }
+    },
+    "horizontal": {
+      "split": { "speaker": [52, 6, 97, 78], "graphic": [4, 7, 49, 77], "caption": { "center": 88.5, "height": 160 } },
+      "graphic": { "graphic": [8, 8, 92, 77], "caption": { "center": 88.5, "height": 160 } },
+      "cover": { "graphic": [3, 5, 97, 78], "caption": { "center": 88.5, "height": 160 } }
+    }
+  },
+  "uses": {
+    "layouts": ["speaker", "split", "graphic", "band", "cover"],
+    "graphics": ["asset", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "icons", "giant", "chapter"],
+    "handwriting": false,
+    "scenesPerMinute": 16
+  }
+}

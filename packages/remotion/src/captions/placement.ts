@@ -40,6 +40,7 @@ export const spaceFor = (style: CaptionStyle, stage: Stage, { left, right, heigh
   width: ((100 - left - right) / 100) * stage.width * PLANNED_SHARE,
   height,
   uppercase: style.uppercase,
+  focus: stage.theme.captions.focus,
 });
 export const speakerSpace = (style: CaptionStyle, stage: Stage) => spaceFor(style, stage, speakerPlacement(style, stage));
 

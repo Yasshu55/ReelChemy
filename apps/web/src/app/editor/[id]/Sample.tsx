@@ -1,18 +1,19 @@
 import { assetIdsOf, type Scene, type SceneElement } from "@reelchemy/edl";
-import { type Box, divide, linePath, placeIcons, placeSides, planSteps, speakerSurface, type Stage } from "@reelchemy/remotion";
+import { type Box, divide, linePath, placeIcons, placeSides, placeStack, planSteps, speakerSurface, type Stage } from "@reelchemy/remotion";
 
 /** Lengths of the bars. They stand for no figure. */
 const BARS = [1, 0.62, 0.38, 0.24];
 
-function Part({ element, stage, box, picture, isOnPaper }: {
+function Part({ element, stage, layout, box, picture, isOnPaper }: {
   element: SceneElement;
   stage: Stage;
+  layout: Scene["layout"];
   box: Box;
   picture: string | undefined;
   isOnPaper: boolean;
 }) {
   const { x, y, width, height } = box;
-  const { accent: ACCENT, bar: BAR, ink: INK, sheet: SHEET } = stage.theme.colors;
+  const { accent: ACCENT, bar: BAR, ink: INK, sheet: SHEET } = stage.layouts[layout].theme.colors;
   if (element.kind === "comparison") {
     const rows = element.factIds.length + (element.result ? 1 : 0);
     const row = height / rows;
@@ -71,6 +72,14 @@ function Part({ element, stage, box, picture, isOnPaper }: {
       <rect x={x} y={y} width={width} height={height} fill="#7C8B99" />
     );
   }
+  if (element.kind === "chapter") {
+    return (
+      <>
+        <rect x={x + width * 0.36} y={y + height * 0.3} width={width * 0.28} height={height * 0.06} rx={20} fill={BAR} />
+        <rect x={x + width * 0.12} y={y + height * 0.42} width={width * 0.76} height={height * 0.17} rx={30} fill={INK} />
+      </>
+    );
+  }
   if (element.kind === "giant") {
     return <rect x={stage.width * 0.08} y={stage.height * 0.06} width={stage.width * 0.84} height={stage.height * 0.12} rx={20} fill={stage.theme.giant.color === "accent" ? ACCENT : "#FFFFFF"} />;
   }
@@ -111,10 +120,12 @@ export function Sample({ scene, stage, pictures }: {
   pictures: Record<string, { url: string; durationMs?: number }>;
 }) {
   const { width: WIDTH, height: HEIGHT, format } = stage;
-  const { speaker, graphic, panel, caption } = stage.layouts[scene.layout];
-  const { paper: PAPER, grid: GRID, ink: INK, sheet: SHEET } = stage.theme.colors;
+  const { speaker, graphic, panel, caption, isHidden, theme } = stage.layouts[scene.layout];
+  const { paper: PAPER, grid: GRID, ink: INK } = stage.theme.colors;
+  const SHEET = theme.colors.sheet;
   const isOnPaper = scene.layout !== "speaker" || speakerSurface(stage) === "paper";
   const boxes = divide(graphic, scene.elements);
+  const stack = scene.layout === "cover" ? placeStack(scene.elements.map(() => 1), stage) : null;
   const { x, y, width, height, radius } = speaker;
   const middle = x + width / 2;
   const head = width * 0.17;
@@ -123,17 +134,18 @@ export function Sample({ scene, stage, pictures }: {
       <rect width={WIDTH} height={HEIGHT} fill={PAPER} />
       <path d={[1, 2, 3].map((n) => `M0 ${(HEIGHT * n) / 4}H${WIDTH}M${(WIDTH * n) / 4} 0V${HEIGHT}`).join("")} stroke={GRID} strokeWidth={8} />
       {panel && <rect x={panel.x} y={panel.y} width={panel.width} height={panel.height} rx={panel.radius} fill={SHEET} stroke={GRID} strokeWidth={8} />}
-      <svg x={x} y={y} width={width} height={height} viewBox={`${x} ${y} ${width} ${height}`}>
+      {!isHidden && <svg x={x} y={y} width={width} height={height} viewBox={`${x} ${y} ${width} ${height}`}>
         <rect x={x} y={y} width={width} height={height} rx={radius} fill="#404040" />
         <circle cx={middle} cy={y + height * 0.38} r={head} fill="#A3A3A3" />
         <ellipse cx={middle} cy={y + height * 0.38 + head * 3.3} rx={head * 2.1} ry={head * 2} fill="#A3A3A3" />
-      </svg>
+      </svg>}
       {scene.elements.map((element, index) => (
         <Part
           key={index}
           element={element}
           stage={stage}
-          box={element.kind === "clip" && element.treatment === "full" && scene.layout === "band" ? stage.bandArea : boxes[index]!}
+          layout={scene.layout}
+          box={stack ? stack[index]! : element.kind === "clip" && element.treatment === "full" && scene.layout === "band" ? stage.bandArea : boxes[index]!}
           picture={stillOf(pictures[assetIdsOf(element).at(-1) ?? ""])}
           isOnPaper={isOnPaper}
         />

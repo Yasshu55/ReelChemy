@@ -1,0 +1,86 @@
+{
+  "id": "clean-explainer",
+  "name": "Clean Explainer",
+  "description": "Calm and clear. Graphics lie on your own shot, blurred and dark, and every part has its title.",
+  "colors": {
+    "paper": "#36312D",
+    "grid": "#3C3733",
+    "sheet": "#423C37",
+    "line": "#6A625C",
+    "ink": "#FFFFFF",
+    "muted": "#D2CBC4",
+    "accent": "#F26B47",
+    "bar": "#B9B1AA",
+    "marker": "#FFD9A8"
+  },
+  "background": { "pattern": "footage" },
+  "captions": {
+    "preset": "signature",
+    "textColor": "#FFFFFF",
+    "highlightColor": "#FF7A57",
+    "uppercase": false,
+    "focus": { "as": "text" },
+    "vertical": { "positionY": 74, "fontSize": 64, "wordsPerLine": 4 },
+    "horizontal": { "positionY": 85, "fontSize": 52, "wordsPerLine": 5 }
+  },
+  "graphics": {
+    "panel": { "radius": 30, "padding": 46, "layouts": ["split", "band"] },
+    "onSheet": {
+      "paper": "#F4F2EF",
+      "sheet": "#FFFFFF",
+      "line": "#DDD8D2",
+      "ink": "#1C1917",
+      "muted": "#6A635C",
+      "accent": "#D9502C",
+      "bar": "#57504A"
+    },
+    "heading": "title",
+    "rows": "lines",
+    "share": "dots",
+    "figure": "accent",
+    "card": "plain",
+    "marks": "clean",
+    "chapter": "stays",
+    "clips": "cards"
+  },
+  "motion": { "tilt": 0, "rise": 0.5 },
+  "window": { "radius": 30 },
+  "layouts": {
+    "vertical": {
+      "graphic": {
+        "graphic": [7, 8, 93, 70],
+        "caption": { "center": 80, "height": 230 }
+      },
+      "cover": {
+        "graphic": [5, 7, 95, 71],
+        "caption": { "center": 80, "height": 230 }
+      }
+    },
+    "horizontal": {
+      "split": {
+        "speaker": [60, 14, 96, 74],
+        "graphic": [4, 10, 57, 78],
+        "caption": { "center": 88, "height": 150 }
+      },
+      "corner": {
+        "speaker": [76, 22, 96, 60],
+        "graphic": [4, 8, 73, 79],
+        "caption": { "center": 89, "height": 150 }
+      },
+      "graphic": {
+        "graphic": [12, 8, 88, 79],
+        "caption": { "center": 89, "height": 150 }
+      },
+      "cover": {
+        "graphic": [5, 7, 95, 79],
+        "caption": { "center": 89, "height": 150 }
+      }
+    }
+  },
+  "uses": {
+    "layouts": ["speaker", "split", "corner", "graphic", "cover"],
+    "graphics": ["asset", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "icons", "chat", "chapter"],
+    "handwriting": false,
+    "scenesPerMinute": 8
+  }
+}

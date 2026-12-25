@@ -1,9 +1,12 @@
 import type { SceneElement } from "@reelchemy/edl";
 import { FPS } from "@reelchemy/edl";
 import { Img, OffthreadVideo, Sequence } from "remotion";
-import type { ElementProps } from "./element.ts";
+import { backing } from "../captions/Signature.tsx";
+import { paint } from "../theme.ts";
+import { type ElementProps, LETTERS, type SaidWords } from "./element.ts";
 import type { AssetFile } from "./Picture.tsx";
-import { arrive } from "./stage.ts";
+import { arrive, type Box } from "./stage.ts";
+import { fitWords, LINE_HEIGHT, writeLine } from "./words.ts";
 
 /** It is still drawn for a moment while the next scene arrives. */
 const TAIL_FRAMES = 12;
@@ -20,14 +23,57 @@ function Film({ url, durationMs, from, until }: { url: string; durationMs: numbe
   ));
 }
 
+export interface ClipLabel {
+  words: SaidWords;
+  color: string;
+  uppercase: boolean;
+  /** The part of the picture that the caption takes, from the top. Null if it is not on the clip. */
+  caption: { top: number; bottom: number } | null;
+}
+const LABEL_SIZE = 116;
+
+/** In the middle of the clip, or as far from the caption as there is room. */
+export function labelMiddle(box: Box, height: number, caption: ClipLabel["caption"]): number {
+  const center = box.y + box.height / 2;
+  const isClear = (at: number) => !caption || at + height / 2 <= caption.top || at - height / 2 >= caption.bottom;
+  const [high, low] = [box.y + height * 0.8, box.y + box.height - height * 0.8];
+  return [center, low, high].find((at) => isClear(at) && at >= box.y && at <= box.y + box.height) ?? center;
+}
+
+function Label({ words, color, uppercase, caption, box, frame, startFrame, endFrame, theme }: ClipLabel & Pick<ElementProps, "box" | "frame" | "startFrame" | "endFrame" | "theme">) {
+  const line = writeLine(words);
+  const texts = (uppercase ? line.toUpperCase() : line).split(" ");
+  const { size, lines } = fitWords(texts, { size: LABEL_SIZE, width: box.width * 0.88, height: Math.max(box.height * 0.6, 60), lines: 2 });
+  const height = lines.length * size * LINE_HEIGHT;
+  return (
+    <div dir="auto" style={{ ...LETTERS, position: "absolute", left: 0, width: box.width, top: labelMiddle(box, height, caption) - box.y - height / 2, textAlign: "center", fontSize: size, lineHeight: LINE_HEIGHT, color, textShadow: backing(color, "footage") }}>
+      {lines.map((indexes) => (
+        <div key={indexes[0]}>
+          {indexes.map((index, position) => {
+            const shown = arrive(frame, Math.max(startFrame, words[index]?.startFrame ?? startFrame), 6, endFrame);
+            return (
+              <span key={index}>
+                {position > 0 && " "}
+                <span style={{ display: "inline-block", opacity: shown, transform: `translateY(${(1 - shown) * 0.2 * theme.motion.rise}em)`, ...paint(color, theme, true) }}>{texts[index]}</span>
+              </span>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 const TAPE = "rgba(244, 224, 160, 0.86)";
 
 /** Footage or a photo, taped to the paper or filling its whole area. */
-export function Clip({ element, file, box, frame, startFrame, endFrame, isReturning, theme, radius = 0 }: ElementProps & {
+export function Clip({ element, file, box, frame, startFrame, endFrame, isReturning, theme, radius = 0, label }: ElementProps & {
   element: Extract<SceneElement, { kind: "clip" }>;
   file: AssetFile | undefined;
   /** Of its corners, where it fills a card. */
   radius?: number;
+  /** Words on it, away from the caption. */
+  label?: ClipLabel | undefined;
 }) {
   if (!file) return null;
   const shown = isReturning ? 1 : arrive(frame, startFrame, 8, endFrame);
@@ -44,6 +90,7 @@ export function Clip({ element, file, box, frame, startFrame, endFrame, isReturn
     return (
       <div style={{ position: "absolute", left: box.x, top: box.y, width: box.width, height: box.height, overflow: "hidden", borderRadius: radius, clipPath: shown < 1 ? `inset(0 ${(1 - shown) * 100}% 0 0)` : "none" }}>
         {inner}
+        {label && label.words.length > 0 && <Label {...label} box={box} frame={frame} startFrame={startFrame} endFrame={endFrame} theme={theme} />}
       </div>
     );
   }

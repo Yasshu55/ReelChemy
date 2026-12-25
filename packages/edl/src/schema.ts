@@ -209,6 +209,10 @@ export const ICONS = [
 /** The way a line goes. It shows a direction and no figures. */
 export const LINE_SHAPES = ["rising", "falling", "flat", "peak", "dip", "late"] as const;
 const LineShapeSchema = z.enum(LINE_SHAPES);
+/** What a speaker counts. The app counts the chapters itself. */
+export const CHAPTER_UNITS = ["step", "part", "tip", "reason", "rule", "skill", "mistake", "question", "lesson", "myth"] as const;
+/** Clips that share the picture in the layout cover. */
+export const MAX_FULL_CLIPS = 3;
 
 export const SceneElementSchema = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -280,6 +284,8 @@ export const SceneElementSchema = z.discriminatedUnion("kind", [
     version: elementVersion,
     assetId: z.uuid(),
     treatment: z.enum(["photo", "full"]),
+    /** Written on a full clip. Missing in older documents. */
+    labelWordIds: PhraseSchema.max(4).nullable().optional(),
   }),
   z.strictObject({
     /** One line of thought, set small and large. Every word comes as it is said. */
@@ -325,6 +331,14 @@ export const SceneElementSchema = z.discriminatedUnion("kind", [
     version: elementVersion,
     wordIds: WordIdsSchema.max(3),
   }),
+  z.strictObject({
+    /** The title of the part that begins here, alone on the page. */
+    kind: z.literal("chapter"),
+    version: elementVersion,
+    wordIds: PhraseSchema,
+    /** Null where nothing is counted, or the speaker has another language. */
+    unit: z.enum(CHAPTER_UNITS).nullable(),
+  }),
 ]);
 
 /** The phrases of an element whose parts are phrases, in order. Each comes when it is said. */
@@ -346,8 +360,8 @@ export function assetIdsOf(element: SceneElement): string[] {
 
 /** The phrases of spoken words that an element writes. */
 export function phrasesOfElement(element: SceneElement): string[][] {
-  if (element.kind === "takeaway" || element.kind === "phrase" || element.kind === "giant") return [element.wordIds];
-  if (element.kind === "figure") return element.labelWordIds ? [element.labelWordIds] : [];
+  if (element.kind === "takeaway" || element.kind === "phrase" || element.kind === "giant" || element.kind === "chapter") return [element.wordIds];
+  if (element.kind === "figure" || element.kind === "clip") return element.labelWordIds ? [element.labelWordIds] : [];
   if (element.kind === "card") return [element.wordIds, ...(element.detailWordIds ? [element.detailWordIds] : [])];
   return rowsOf(element) ?? [];
 }
@@ -417,11 +431,15 @@ function checkScene(
     if (element.kind === "giant" && (scene.layout !== "speaker" || scene.elements.length > 1)) {
       refuse(["elements", index], "giant words stand alone in the speaker layout");
     }
-    const isFull = element.kind === "clip" && element.treatment === "full";
-    if (isFull && ((scene.layout !== "cover" && scene.layout !== "band") || scene.elements.length > 1)) {
-      refuse(["elements", index], "a full clip stands alone, in the layout cover or band");
+    if (element.kind === "chapter" && (scene.layout !== "graphic" || scene.elements.length > 1)) {
+      refuse(["elements", index], "a chapter stands alone in the layout graphic");
     }
-    if (scene.layout === "cover" && !isFull) refuse(["elements", index], "the cover layout shows only a full clip");
+    const isFull = element.kind === "clip" && element.treatment === "full";
+    const most = scene.layout === "cover" ? MAX_FULL_CLIPS : scene.layout === "band" ? 1 : 0;
+    if (isFull && scene.elements.length > most) {
+      refuse(["elements", index], `full clips stand alone: one in the layout band, up to ${MAX_FULL_CLIPS} in the layout cover`);
+    }
+    if (scene.layout === "cover" && !isFull) refuse(["elements", index], "the cover layout shows only full clips");
   });
   scene.elements.forEach((element, index) => {
     if (element.kind === "phrase" && element.bigWordIds.some((id) => !element.wordIds.includes(id))) {

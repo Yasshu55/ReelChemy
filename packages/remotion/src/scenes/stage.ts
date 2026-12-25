@@ -1,6 +1,6 @@
 import { buildSchedule, type EdlV1, FORMATS, formatOf, type Scene, sceneStatus, STYLE_LAYOUTS, type StyleBox, StyleSchema, type VideoFormat } from "@reelchemy/edl";
 import { Easing } from "remotion";
-import { ORIGINAL, type Theme } from "../theme.ts";
+import { hasPanel, ORIGINAL, type Theme, themeIn, themeOfTiles } from "../theme.ts";
 
 /*
  * Where everything is at a frame (SPEC.md §7.7). All of it is worked out from
@@ -31,10 +31,16 @@ const sharesOf =
     height: ((bottom - top) / 100) * height,
   });
 
-type Layout = Scene["layout"];
+export type Layout = Scene["layout"];
 export interface LayoutPlan {
   /** The window of the speaker, with the radius of its corners. */
   speaker: Box & { radius: number };
+  /** The speaker fills the picture, but only as the blurred page. */
+  isHidden: boolean;
+  /** For the graphics. A sheet can have other colors than the page. */
+  theme: Theme;
+  /** For graphics that are made of small cards. */
+  tiles: Theme;
   graphic: Box;
   /** The card behind the graphic, if the style has one. */
   panel: (Box & { radius: number }) | null;
@@ -61,7 +67,7 @@ const upright = sharesOf(FORMATS.vertical);
 const wide = sharesOf(FORMATS.horizontal);
 
 /** The usual places. A style may move them. */
-type Places = Omit<Stage, "theme" | "layouts"> & { layouts: Record<Layout, Omit<LayoutPlan, "panel">> };
+type Places = Omit<Stage, "theme" | "layouts"> & { layouts: Record<Layout, Omit<LayoutPlan, "panel" | "isHidden" | "theme" | "tiles">> };
 
 /** Measured on the reference videos, then moved clear of the captions. */
 const VERTICAL: Places = {
@@ -127,6 +133,11 @@ const HORIZONTAL: Places = {
 
 const PLACES: Record<VideoFormat, Places> = { vertical: VERTICAL, horizontal: HORIZONTAL };
 
+const wholePixels = ({ x, y, width, height }: Box): Box => {
+  const [left, top] = [Math.round(x), Math.round(y)];
+  return { x: left, y: top, width: Math.round(x + width) - left, height: Math.round(y + height) - top };
+};
+
 function buildStage(format: VideoFormat, theme: Theme): Stage {
   const usual = PLACES[format];
   const share = sharesOf(FORMATS[format]);
@@ -135,16 +146,25 @@ function buildStage(format: VideoFormat, theme: Theme): Stage {
   const { panel } = theme.graphics;
   const planOf = (layout: Layout): LayoutPlan => {
     const [plan, change] = [usual.layouts[layout], changes[layout]];
-    const speaker = change?.speaker ? { ...at(change.speaker), radius: 44 } : plan.speaker;
+    // A page of footage is the same shot, so it blurs where it is.
+    const isHidden = theme.background.pattern === "footage" && (layout === "graphic" || layout === "cover");
+    const wanted = isHidden ? usual.layouts.speaker.speaker : change?.speaker ? { ...at(change.speaker), radius: 44 } : plan.speaker;
+    // Between two pixels, a soft window would end in a thin line.
+    const speaker = theme.window.edge === "soft" ? { ...wanted, ...wholePixels(wanted) } : wanted;
     // A window from edge to edge has no corners.
     const isWindow = speaker.x > 0 && speaker.x + speaker.width < usual.width;
+    // Neither has one that a style puts at the edge of the picture.
+    const usualRadius = isHidden || (change?.speaker && !isWindow) ? 0 : plan.speaker.radius;
     const edge = change?.graphic ? at(change.graphic) : plan.graphic;
-    const hasPanel = panel !== null && layout !== "speaker" && layout !== "cover";
-    const inset = hasPanel ? panel.padding : 0;
+    const isCard = panel !== null && hasPanel(theme, layout);
+    const inset = isCard ? panel.padding : 0;
     return {
-      speaker: { ...speaker, radius: isWindow ? (theme.window.radius ?? speaker.radius) : plan.speaker.radius },
+      speaker: { ...speaker, radius: isWindow ? (theme.window.radius ?? speaker.radius) : usualRadius },
+      isHidden,
+      theme: themeIn(theme, layout),
+      tiles: themeOfTiles(themeIn(theme, layout)),
       graphic: { x: edge.x + inset, y: edge.y + inset, width: edge.width - 2 * inset, height: edge.height - 2 * inset },
-      panel: hasPanel ? { ...edge, radius: panel.radius } : null,
+      panel: isCard ? { ...edge, radius: panel.radius } : null,
       caption: change?.caption ?? plan.caption,
     };
   };
@@ -239,6 +259,8 @@ export interface Camera {
   window: Box & { radius: number };
   /** Of the picture inside the window. */
   zoom: number;
+  /** Below 1 while the speaker turns into the page. */
+  opacity: number;
 }
 
 function zoomAt({ scene, framingFrame, endFrame }: Shot, frame: number): number {
@@ -285,15 +307,18 @@ export function movingInto(shots: readonly Shot[], frame: number) {
   return { index, since, isMoving: frame < since + MOVE_FRAMES - 1 };
 }
 
+/** How far a move is that began at `since`, from 0 to 1. */
+export const moveShare = (frame: number, since: number) => glide((frame - since + 1) / MOVE_FRAMES);
+
 /** Where the speaker is. A move starts from wherever the picture was. */
 export function cameraAt(shots: Shots, frame: number): Camera {
   const { layouts } = shots.stage;
   const { index, since, isMoving } = movingInto(shots, frame);
   const shot = shots[index];
-  if (!shot) return { window: layouts.speaker.speaker, zoom: 1 };
-  const goal = { window: layouts[shot.layout].speaker, zoom: zoomAt(shot, frame) };
+  if (!shot) return { window: layouts.speaker.speaker, zoom: 1, opacity: 1 };
+  const goal = { window: layouts[shot.layout].speaker, zoom: zoomAt(shot, frame), opacity: layouts[shot.layout].isHidden ? 0 : 1 };
   if (!isMoving) return goal;
-  const moved = glide((frame - since + 1) / MOVE_FRAMES);
+  const moved = moveShare(frame, since);
   const from = cameraAt(shots, since - 1);
   const mix = (a: number, b: number) => a + (b - a) * moved;
   return {
@@ -305,6 +330,7 @@ export function cameraAt(shots: Shots, frame: number): Camera {
       radius: mix(from.window.radius, goal.window.radius),
     },
     zoom: mix(from.zoom, goal.zoom),
+    opacity: mix(from.opacity, goal.opacity),
   };
 }
 
@@ -316,7 +342,7 @@ export function panelAt(shots: Shots, frame: number): (NonNullable<LayoutPlan["p
   if (!shot || !shots.stage.theme.graphics.panel) return null;
   const goal = layouts[shot.layout].panel;
   if (!isMoving) return goal && { ...goal, opacity: 1 };
-  const moved = glide((frame - since + 1) / MOVE_FRAMES);
+  const moved = moveShare(frame, since);
   const from = panelAt(shots, since - 1);
   if (!from) return goal && { ...goal, opacity: moved };
   if (!goal) return { ...from, opacity: from.opacity * (1 - moved) };
@@ -339,7 +365,7 @@ const DEFAULT_FOCUS = { x: 50, y: 35 };
  * speaker in the middle as far as the edges of the picture allow.
  */
 export function placePicture(
-  { window, zoom }: Camera,
+  { window, zoom }: Pick<Camera, "window" | "zoom">,
   { width, height }: Pick<Stage, "width" | "height">,
   focus: EdlV1["speakerFocus"] = DEFAULT_FOCUS,
 ) {
@@ -350,7 +376,7 @@ export function placePicture(
 }
 
 /** What is behind a point of the picture. */
-export function surfaceAt({ window }: Camera, x: number, y: number) {
+export function surfaceAt({ window, opacity }: Camera, x: number, y: number) {
   const isInside = x >= window.x && x <= window.x + window.width && y >= window.y && y <= window.y + window.height;
-  return isInside ? ("footage" as const) : ("paper" as const);
+  return isInside && opacity >= 0.5 ? ("footage" as const) : ("paper" as const);
 }

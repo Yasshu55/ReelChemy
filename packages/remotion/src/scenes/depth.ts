@@ -1,6 +1,7 @@
 import { type CutoutPart, type EdlV1, mapOutputFrameToSourceFrame, buildSchedule, placeWords } from "@reelchemy/edl";
 import { canWriteNarrow } from "../fonts.ts";
 import { textWidth } from "../measure.ts";
+import type { Theme } from "../theme.ts";
 import { planFilm, type Reel } from "./film.ts";
 import { type Box, MOVE_FRAMES, type Shot, type Shots, type Stage } from "./stage.ts";
 
@@ -55,7 +56,7 @@ const WORTH_IT = 1.7;
 export function placeGiant(text: string, heads: readonly Box[], { format, width, height, theme }: Stage): GiantPlace | null {
   const isNarrow = theme.giant.letters === "narrow" && canWriteNarrow(text);
   const { capital: share } = LETTERS[isNarrow ? "narrow" : "sans"];
-  const length = textWidth(isNarrow ? text.toUpperCase() : text, isNarrow ? "narrow" : "sans");
+  const length = textWidth(isNarrow || isGiantUpper(theme) ? text.toUpperCase() : text, isNarrow ? "narrow" : "sans");
   const hair = Math.min(...heads.map(({ y }) => y));
   const largest = Math.min(((width * 0.89) / length) * share, MOST[format] * height);
   const kind = theme.giant.outline ? "outlined" : "plain";
@@ -113,6 +114,9 @@ export function planDepth(edl: EdlV1, shots: Shots, cutouts: Cutouts): DepthPlan
   });
   return { scenes, behind: new Set(scenes.map(({ shot }) => shot.scene!.id)) };
 }
+
+/** Whether the sans is set in capitals. The narrow letters always are. */
+export const isGiantUpper = ({ captions }: Theme) => captions.focus.uppercase;
 
 /** Without the mark at its end, unless that is a question or a cry. */
 export const writeGiant = (words: readonly { text: string }[]) => words.map(({ text }) => text).join(" ").replace(/(?<=.)[.,;:…]+$/u, "");

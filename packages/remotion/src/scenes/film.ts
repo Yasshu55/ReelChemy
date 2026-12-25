@@ -1,6 +1,6 @@
 import { buildSchedule, type EdlV1, mapOutputFrameToSourceFrame, quantizeMs, type Schedule, type View } from "@reelchemy/edl";
-import { framePeople, type Pane, type Strip, zoomInto } from "./people.ts";
-import { type Box, type Camera, cameraAt, movingInto, placePicture, type Shots } from "./stage.ts";
+import { betweenPanes, framePeople, middle, type Pane, type Strip, zoomInto } from "./people.ts";
+import { type Box, type Camera, cameraAt, type Layout, moveShare, movingInto, placePicture, type Shots, type Stage } from "./stage.ts";
 
 /** One picture of the speaker's video in its window. */
 export interface Take {
@@ -12,6 +12,8 @@ export interface Take {
   x: number;
   y: number;
   isBackdrop: boolean;
+  /** The people in it with a little air, in the window. Null if nobody is known. */
+  people: Box | null;
 }
 /** A run of source frames that a layer plays. */
 export interface Reel {
@@ -26,9 +28,9 @@ type FilmEdl = Pick<EdlV1, "meta" | "keepSegments" | "captionStyle" | "speakerFo
 const BRIDGE_FRAMES = 30;
 
 /** Two lines of a caption, where the user put it. Null if it lies beside the picture. */
-function captionStrip({ captionStyle }: FilmEdl, shots: Shots, frame: number, window: Camera["window"]): Strip {
-  const { stage } = shots;
-  const layout = shots[movingInto(shots, frame).index]?.layout ?? "speaker";
+function captionStrip({ captionStyle }: FilmEdl, stage: Stage, given: Layout, window: Camera["window"]): Strip {
+  // A speaker who turns into the page must not move as well.
+  const layout = stage.layouts[given].isHidden ? "speaker" : given;
   if (stage.layouts[layout].caption || layout === "cover") return null;
   const center = layout === "band" ? Math.max(captionStyle.positionY, stage.bandCaption.center) : captionStyle.positionY;
   const middle = (center / 100) * stage.height - window.y;
@@ -49,34 +51,54 @@ export function planFilm(edl: FilmEdl, shots: Shots) {
     index = index < 0 ? starts.length - 1 : Math.max(0, index - 1);
     return edl.views?.[index];
   };
-  const panesAt = (frame: number, window: Camera["window"]): Pane[] | null => {
+  /** How the shot of a frame fills a window that stands still in a layout. */
+  const framed = (frame: number, layout: Layout, window: Camera["window"]): Pane[] | null => {
     const view = viewAt(mapOutputFrameToSourceFrame(schedule, frame) ?? 0);
     if (!view || !picture) return null;
-    const strip = captionStrip(edl, shots, frame, window);
+    const strip = captionStrip(edl, shots.stage, layout, window);
     const key = [view.id, window.width, window.height, strip?.top, strip?.bottom].join();
     const panes = known.get(key) ?? framePeople(view, picture, window, strip, edl.speakerFocus);
     known.set(key, panes);
     return panes;
   };
+  const layoutAt = (index: number) => shots[index]?.layout ?? "speaker";
+  const panesAt = (frame: number, window: Camera["window"]): Pane[] | null => {
+    const { index, since, isMoving } = movingInto(shots, frame);
+    const layout = layoutAt(index);
+    if (isMoving && picture) {
+      // One picture glides from its old crop to the new one. A crop for every size on the way would jump.
+      const from = framed(frame, layoutAt(movingInto(shots, since - 1).index), cameraAt(shots, since - 1).window);
+      const to = framed(frame, layout, shots.stage.layouts[layout].speaker);
+      if (from?.length === 1 && to?.length === 1) return [betweenPanes(from[0]!, to[0]!, moveShare(frame, since), window, picture)];
+    }
+    return framed(frame, layout, window);
+  };
 
   /** The window and what is in it. The first picture is always there. */
-  const takesAt = (frame: number): { window: Camera["window"]; takes: Take[] } => {
+  const takesAt = (frame: number): Pick<Camera, "window" | "opacity"> & { takes: Take[] } => {
     const camera = cameraAt(shots, frame);
-    const { window } = camera;
+    const { window, opacity } = camera;
     const panes = panesAt(frame, window);
     if (!panes || !picture) {
       const { width, height } = shots.stage;
       const box = { x: 0, y: 0, width: window.width, height: window.height };
-      return { window, takes: [{ box, size: { width, height }, isBackdrop: false, ...placePicture(camera, shots.stage, edl.speakerFocus) }] };
+      return { window, opacity, takes: [{ box, size: { width, height }, isBackdrop: false, people: null, ...placePicture(camera, shots.stage, edl.speakerFocus) }] };
     }
-    return {
-      window,
-      takes: panes.map((pane) => {
-        const crop = zoomInto(pane, camera.zoom);
-        const scale = pane.box.width / crop.width;
-        return { box: pane.box, size: picture, scale, x: -crop.x * scale, y: -crop.y * scale, isBackdrop: pane.isBackdrop ?? false };
-      }),
-    };
+    return { window, opacity, takes: panes.map((pane) => takeOf(pane, picture, camera.zoom)) };
+  };
+
+  /** The shot of the speaker as a page behind the graphics. Null while nobody sees the page. */
+  const pageAt = (frame: number): Take | null => {
+    const { width, height, theme, layouts } = shots.stage;
+    const { window, opacity } = cameraAt(shots, frame);
+    if (theme.background.pattern !== "footage" || (opacity === 1 && window.width >= width && window.height >= height)) return null;
+    const box = { x: 0, y: 0, width, height };
+    const full = layouts.speaker.speaker;
+    // As the speaker fills the picture, so that it blurs without a jump.
+    const panes = framed(frame, "speaker", full);
+    if (!panes || !picture) return { box, size: { width, height }, isBackdrop: false, people: null, ...placePicture({ window: full, zoom: 1 }, shots.stage, edl.speakerFocus) };
+    const only = panes.find(({ isBackdrop }) => isBackdrop) ?? (panes.length === 1 ? panes[0] : undefined);
+    return takeOf({ box, crop: only?.crop ?? middle(picture, width / height), people: null }, picture);
   };
 
   /**
@@ -98,16 +120,21 @@ export function planFilm(edl: FilmEdl, shots: Shots) {
   };
 
   /** What each further layer plays, from the second picture on. */
-  const furtherReels = (): Reel[][] => {
+  const furtherReels = (): Reel[][] =>
+    !picture || starts.length === 0 ? [] : collect((frame) => (panesAt(frame, cameraAt(shots, frame).window)?.length ?? 1) - 1);
+  /** What the page plays. */
+  const pageReels = (): Reel[] => collect((frame) => (pageAt(frame) ? 1 : 0))[0] ?? [];
+
+  /** The parts of the video in which each of several layers is needed. */
+  const collect = (countAt: (frame: number) => number): Reel[][] => {
     const layers: Reel[][] = [];
-    if (!picture || starts.length === 0) return layers;
     for (const range of schedule.ranges) {
       const length = range.sourceEndFrame - range.sourceStartFrame;
       const fresh = new Set<number>();
       for (let offset = 0; offset < length; offset += 1) {
         const frame = range.outputStartFrame + offset;
-        const count = panesAt(frame, cameraAt(shots, frame).window)?.length ?? 1;
-        for (let layer = 0; layer < count - 1; layer += 1) {
+        const count = countAt(frame);
+        for (let layer = 0; layer < count; layer += 1) {
           const reels = (layers[layer] ??= []);
           const last = reels.at(-1);
           const gap = last ? frame - (last.outputStartFrame + last.length) : Infinity;
@@ -119,5 +146,13 @@ export function planFilm(edl: FilmEdl, shots: Shots) {
     }
     return layers;
   };
-  return { takesAt, placeAt, furtherReels };
+  return { takesAt, placeAt, pageAt, furtherReels, pageReels };
+}
+
+function takeOf(pane: Pane, picture: { width: number; height: number }, zoom = 1): Take {
+  const { box, people } = pane;
+  const crop = zoomInto(pane, zoom);
+  const scale = box.width / crop.width;
+  const seen = people && { x: box.x + (people.x - crop.x) * scale, y: box.y + (people.y - crop.y) * scale, width: people.width * scale, height: people.height * scale };
+  return { box, size: picture, scale, x: -crop.x * scale, y: -crop.y * scale, isBackdrop: pane.isBackdrop ?? false, people: seen };
 }

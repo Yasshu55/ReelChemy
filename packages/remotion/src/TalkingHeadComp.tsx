@@ -8,6 +8,7 @@ import type { AssetFiles } from "./scenes/Picture.tsx";
 import type { Reel } from "./scenes/film.ts";
 import { type Cutouts, getDepth } from "./scenes/depth.ts";
 import { DepthLayer } from "./scenes/DepthLayer.tsx";
+import { FootagePage } from "./scenes/FootagePage.tsx";
 import { SceneLayer } from "./scenes/SceneLayer.tsx";
 import { SpeakerLayer } from "./scenes/SpeakerLayer.tsx";
 import { getShots } from "./scenes/stage.ts";
@@ -91,6 +92,7 @@ export function TalkingHeadComp({
   return (
     <AbsoluteFill style={{ backgroundColor: "black" }}>
       {usesDesignFonts(edl) && <LoadFonts />}
+      {shots.stage.theme.background.pattern === "footage" && <FootagePage edl={edl} shots={shots} play={play} />}
       <SceneLayer on="paper" shots={shots} edl={edl} assets={assets} />
       <SpeakerLayer edl={edl} shots={shots} play={play}>
         {play(buildSchedule(edl.keepSegments).ranges.map(({ sourceStartFrame, sourceEndFrame, outputStartFrame }) => ({

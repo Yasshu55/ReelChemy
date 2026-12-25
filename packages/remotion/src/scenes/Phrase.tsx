@@ -1,5 +1,6 @@
 import { fitWords, LINE_HEIGHT } from "./words.ts";
 import { at, type ElementProps, LETTERS, type SaidWords } from "./element.ts";
+import { paint } from "../theme.ts";
 import { arrive } from "./stage.ts";
 
 const SMALL = 68;
@@ -26,7 +27,9 @@ function planPhrase(words: SaidWords, isBig: readonly boolean[], width: number, 
 
 /** One line of thought, set small and large. Every word comes as it is said. */
 export function Phrase({ words, big, box, frame, endFrame, isReturning, accent, theme }: ElementProps & { words: SaidWords; big: ReadonlySet<number> }) {
-  const runs = planPhrase(words, words.map((_, index) => big.has(index)), box.width, box.height);
+  const { uppercase } = theme.captions.focus;
+  const drawn = words.map((word, index) => (uppercase && big.has(index) ? { ...word, text: word.text.toUpperCase() } : word));
+  const runs = planPhrase(drawn, words.map((_, index) => big.has(index)), box.width, box.height);
   return (
     <div dir="auto" style={{ ...at(box), ...LETTERS, display: "flex", flexDirection: "column", justifyContent: "center", textAlign: "center", lineHeight: LINE_HEIGHT }}>
       {runs.flatMap(({ big: isBig, size, lines }) =>
@@ -37,7 +40,7 @@ export function Phrase({ words, big, box, frame, endFrame, isReturning, accent, 
               return (
                 <span key={index}>
                   {position > 0 && " "}
-                  <span style={{ display: "inline-block", opacity: shown, transform: isBig ? `scale(${0.86 + 0.14 * shown})` : "none" }}>{words[index]!.text}</span>
+                  <span style={{ display: "inline-block", opacity: shown, transform: isBig ? `scale(${0.86 + 0.14 * shown})` : "none", ...(isBig ? paint(accent, theme) : {}) }}>{drawn[index]!.text}</span>
                 </span>
               );
             })}

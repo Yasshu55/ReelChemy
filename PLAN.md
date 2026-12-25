@@ -116,7 +116,7 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
 
 ### Studio
 
-Approved by the owner on 2026-12-25, for S1 to S5. The plan is [docs/studio-plan.md](docs/studio-plan.md).
+Approved by the owner on 2026-12-25, for S1 to S6. The plan is [docs/studio-plan.md](docs/studio-plan.md).
 
 - [x] **S1 Formats.** Vertical and horizontal videos, chosen by the upload or the user, and changed in the editor at any time. Check with `pnpm exec vitest run packages tests/run.test.ts tests/ingest-worker.test.ts`.
   - Status: stills of every layout were rendered in 1920x1080 and looked at. Not tried yet: a whole horizontal video through the real services.
@@ -156,6 +156,16 @@ Approved by the owner on 2026-12-25, for S1 to S5. The plan is [docs/studio-plan
   - Files: M/cutout/*, M/{threads,process,render,job,run}.ts, workers/media-worker/{dispatch,modal_app}.py, workers/media-worker/models/*, E/{cutouts,schema,style}.ts, R/scenes/{depth.ts,DepthLayer.tsx,film.ts,SpeakerLayer.tsx,SceneLayer.tsx,stage.ts}, R/{fonts,measure,style-check}.ts, packages/editorial/src/{instructions,check}.ts, W/lib/{cutouts,review,worker}.ts, W/db/{schema,cutouts}.ts, W/app/editor/[id]/{useCutouts.ts,Preview,Studio,Sample}, W/app/api/**/cutout*, styles/kinetic-noir/*.
   - Schema: migration 0010, a table `cutouts`. Env: none. The Modal worker must be deployed again, if one is used.
   - Open: black hair on a black wall gives no reliable outline, and then the words are in front. So they are in a vertical video if the head is close to the top edge. The preview needs up to about two minutes for the outlines after an edit with new giant words, and shows them in front until then.
+
+- [x] **S6 Explainer, Documentary, Editorial.** Three styles: Clean Explainer, Golden Documentary and Bold Editorial. For them: a page of the speaker's own shot, chapters, up to three clips that share the picture, a window that fades into the page, white cards on a dark page, and gold or block-colored focus words. Check with `pnpm exec vitest run packages apps`, `pnpm styles:check` and `pnpm exec playwright test`.
+  - Status: done. Type checks, style checks, 755 unit tests and 485 tests of the whole chain passed. In the browser 39 of 40 passed at once; the last one, a chat answer that gets lost, timed out while the computer was busy with other work and passed alone. No metered service was used.
+  - Compared with the references: stills of all three styles in both formats, next to sheets with one picture for each second of the reference. The moments in `beats.json` have their times from those sheets. Looked at with drawn scenes that have every new part, and with plans of a real model for the podcast in `Raw-Clips`.
+  - Real model: five plans (`director-8`). On the podcast, which has no parts, it made no chapter in any style. On a made-up talk with three tips it gave each tip one. With a clip search it put two clips side by side where the speaker names two things ("smaller cities, smaller countries"). The clips themselves were not fetched, so a whole video with found clips is still to be seen.
+  - Fixed on the way: while a window grew, single frames could show another framing with a blurred bar (since S2). Old graphics no longer show through new ones when the layout changes, in every style. A chapter was refused if only the speaker was between two of them. The words on a clip lay too close to a large caption. A soft window ended in a thin line where its edge was between two pixels, and faded over the chin where no face was known.
+  - Not made: footage that loses its color for one scene, timelines and branching diagrams, drawings such as a brain, and end cards. The page can be a run of colors but not a texture.
+  - Files: E/{style,schema}.ts, R/scenes/{chapters.ts,stack.ts,Chapter.tsx,FootagePage.tsx,film.ts,people.ts,stage.ts,SceneLayer.tsx,SpeakerLayer.tsx,Clip.tsx,Heading.tsx,Paper.tsx,Phrase.tsx,Takeaway.tsx,Figure.tsx}, R/captions/*, R/{theme,typeset,style-check}.ts, packages/editorial/src/{instructions,check,plan}.ts, W/lib/{run,review}.ts, W/app/editor/[id]/Sample.tsx, styles/{clean-explainer,golden-documentary,bold-editorial}/*.
+  - Schema: none in the database. Env: none. The Modal worker must be deployed again, if one is used.
+  - Open: on a dark shot the blurred page is dark too. In a vertical video the fade above the head is short if the face is close to the top. Giant words are sometimes weak ones ("work"), which is for S7.
 
 ### Complete the reference workflows
 

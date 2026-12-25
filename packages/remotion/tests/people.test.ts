@@ -190,6 +190,6 @@ describe("the film of a podcast", () => {
   it("keeps the picture of an older edit as it was", () => {
     const { views: _, ...old } = edit("vertical", null);
     const { takes } = planFilm(old, getShots(old)).takesAt(50);
-    expect(takes).toEqual([{ box: { x: 0, y: 0, ...TALL }, size: { width: STAGES.vertical.width, height: STAGES.vertical.height }, scale: 1, x: 0, y: 0, isBackdrop: false }]);
+    expect(takes).toEqual([{ box: { x: 0, y: 0, ...TALL }, size: { width: STAGES.vertical.width, height: STAGES.vertical.height }, scale: 1, x: 0, y: 0, isBackdrop: false, people: null }]);
   });
 });

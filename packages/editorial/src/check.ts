@@ -6,6 +6,7 @@ import {
   type EdlV1,
   extractFacts,
   FPS,
+  MAX_FULL_CLIPS,
   mentionsNumber,
   type PatchErrorCode,
   partsOf,
@@ -93,12 +94,13 @@ function tidyScene(scene: Json, context: PlanContext, wanted: Footage[]): Json {
   const { edl } = context;
   const all = (Array.isArray(scene.elements) ? scene.elements : []).map((element: unknown) => tidyElement(element, context, wanted));
   // They fill the picture, so nothing else fits next to them.
-  const giant = all.find((element: unknown) => isObject(element) && element.kind === "giant");
-  const elements = giant ? [giant] : all;
+  const alone = all.find((element: unknown) => isObject(element) && (element.kind === "giant" || element.kind === "chapter"));
+  const [giant, chapter] = ["giant", "chapter"].map((kind) => isObject(alone) && alone.kind === kind);
+  const elements = alone ? [alone] : all;
   const only = (...kinds: unknown[]) => elements.length > 0 && elements.every((one: unknown) => isObject(one) && kinds.includes(one.kind));
-  const isFilling = elements.length === 1 && only("clip") && (scene.layout === "cover" || scene.layout === "band");
+  const isFilling = only("clip") && elements.length <= (scene.layout === "cover" ? MAX_FULL_CLIPS : scene.layout === "band" ? 1 : 0);
   const heading = typeof scene.heading === "string" ? scene.heading : null;
-  const reveals = giant ? [] : tidyReveals(scene.reveals, elements);
+  const reveals = alone ? [] : tidyReveals(scene.reveals, elements);
   const used = [
     isObject(scene.framing) ? scene.framing.wordId : null,
     ...reveals.map((reveal) => (isObject(reveal) ? reveal.wordId : null)),
@@ -113,12 +115,12 @@ function tidyScene(scene: Json, context: PlanContext, wanted: Footage[]): Json {
     purpose: clip(scene.purpose, 120),
     // Beside a graphic, words alone leave an empty page until they are said.
     // The other way round, a graphic would lie on the face.
-    layout: giant || only("takeaway", "card") ? "speaker" : scene.layout === "speaker" && elements.length > 0 && !only("takeaway", "card") ? "split" : scene.layout,
+    layout: chapter ? "graphic" : giant || only("takeaway", "card") ? "speaker" : scene.layout === "speaker" && elements.length > 0 && !only("takeaway", "card") ? "split" : scene.layout,
     framing: isObject(scene.framing) ? { wordId: null, ...scene.framing } : { move: "hold", wordId: null },
     // A title is decoration. A bad one is left out rather than repaired.
     heading: heading !== null && ScenePatchSchema.safeParse({ heading }).success ? heading : null,
     // The layout says how large a clip is.
-    elements: elements.map((element: unknown) => (isObject(element) && element.kind === "clip" ? { ...element, treatment: isFilling ? "full" : "photo" } : element)),
+    elements: elements.map((element: unknown) => (isObject(element) && element.kind === "clip" ? { ...(isFilling ? element : without(element, "labelWordIds")), treatment: isFilling ? "full" : "photo" } : element)),
     reveals,
     returnsTo: typeof scene.returnsTo === "string" ? scene.returnsTo : null,
   };
@@ -176,8 +178,9 @@ function tidyElement(value: unknown, { edl, images, newClipId }: PlanContext, wa
     case "card":
       return phrase(element, "detail");
     case "clip": {
-      const { search, named, ...rest } = element;
-      if (typeof element.assetId === "string") return { ...rest, assetId: idOf(element.assetId) };
+      const { search, named, labelWordIds, ...plainly } = phrase(element, "label") as Json;
+      const rest = labelWordIds === null ? plainly : { ...plainly, labelWordIds };
+      if (typeof rest.assetId === "string") return { ...rest, assetId: idOf(rest.assetId) };
       if (!newClipId) return rest;
       const footage = FootageSchema.safeParse({ assetId: newClipId(), search: clip(search, 80), named: named === true });
       if (!footage.success) return rest;
@@ -389,6 +392,8 @@ const SEEN_AT_ONCE: readonly SceneElement["kind"][] = ["asset", "paper_stack", "
 
 /** More, and they are no longer giant. */
 const MOST_GIANT_LETTERS = 14;
+/** Longer, and it is a sentence. */
+const MOST_CHAPTER_LETTERS = 40;
 
 /** Rules for a scene that the reducer does not know. Null if it is fine. */
 function sceneObjection(group: Pick<Group, "operations">, after: EdlV1): string | null {
@@ -412,6 +417,9 @@ function sceneObjection(group: Pick<Group, "operations">, after: EdlV1): string 
     const letters = giant.wordIds.map((id) => plain(after.words.find((word) => word.id === id)?.text ?? "")).join(" ").length;
     if (letters > MOST_GIANT_LETTERS) return `giant words have at most ${MOST_GIANT_LETTERS} letters together, and these have ${letters}. Take the one word that counts, or use a takeaway`;
   }
+  const chapter = scene.elements.find((element) => element.kind === "chapter");
+  const title = chapter?.wordIds.map((id) => after.words.find((word) => word.id === id)?.text ?? "").join(" ") ?? "";
+  if (title.length > MOST_CHAPTER_LETTERS) return `the title of a chapter has at most ${MOST_CHAPTER_LETTERS} letters, and this one has ${title.length}. Take only the words that name the part`;
   const status = sceneStatus(after).get(after.scenes?.find((one) => one.firstWordId === scene.firstWordId)?.id ?? "");
   if (!status?.active) return null;
   const mustRead = scene.layout !== "speaker" && scene.elements.some(({ kind }) => !SEEN_AT_ONCE.includes(kind));
@@ -431,6 +439,7 @@ function sceneObjection(group: Pick<Group, "operations">, after: EdlV1): string 
 const MAY_REPEAT: readonly SceneElement["kind"][] = ["clip", "evidence"];
 const LIST_EVERY_SECONDS = 60;
 const GIANT_EVERY_SECONDS = 15;
+const CHAPTER_EVERY_SECONDS = 8;
 /** A stretch as long as this should have this many kinds of graphics. */
 const VARIED_SECONDS = 40;
 const LEAST_KINDS = 4;
@@ -464,6 +473,8 @@ export function repetition(edl: EdlV1, firstWordId: string): string | null {
   if (!scene) return null;
   const has = (index: number, kind: SceneElement["kind"]) => shown[index]?.kinds.includes(kind) ?? false;
   for (const kind of new Set(scene.kinds)) {
+    // Between two chapters there may be only the speaker. They have a distance of their own.
+    if (kind === "chapter") continue;
     const [before, after] = [has(at - 1, kind), has(at + 1, kind)];
     const isThird = (before && after) || (before && has(at - 2, kind)) || (after && has(at + 2, kind));
     if (MAY_REPEAT.includes(kind) ? isThird : before || after) {
@@ -474,6 +485,9 @@ export function repetition(edl: EdlV1, firstWordId: string): string | null {
     scene.kinds.includes(kind) && shown.some((other) => other !== scene && other.kinds.includes(kind) && Math.abs(other.startFrame - scene.startFrame) < seconds * FPS);
   if (isNear("list", LIST_EVERY_SECONDS)) {
     return `there is another "list" less than a minute away. Use steps, icons or a contrast if that is what the words say, or leave the group out`;
+  }
+  if (isNear("chapter", CHAPTER_EVERY_SECONDS)) {
+    return `another chapter begins less than ${CHAPTER_EVERY_SECONDS} seconds away. Parts this short are a list or steps, so show them together in one scene, or leave the group out`;
   }
   if (isNear("giant", GIANT_EVERY_SECONDS)) {
     return `there are other giant words less than ${GIANT_EVERY_SECONDS} seconds away, and they are only strong while they are rare. Use a kind that shows what the words mean, or leave the group out`;
@@ -496,7 +510,8 @@ export function monotony(edl: EdlV1): { firstWordIds: string[]; kinds: string[] 
   const repeated = shown.filter((scene) => {
     const isNew = scene.kinds.some((kind) => !seen.has(kind));
     scene.kinds.forEach((kind) => seen.add(kind));
-    return !isNew;
+    // Chapters are alike on purpose.
+    return !isNew && !scene.kinds.includes("chapter");
   });
   const ids = new Set(repeated.slice(0, missing).map(({ id }) => id));
   return { firstWordIds: (edl.scenes ?? []).flatMap(({ id, firstWordId }) => (ids.has(id) ? [firstWordId] : [])), kinds };

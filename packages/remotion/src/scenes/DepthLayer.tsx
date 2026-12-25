@@ -3,7 +3,7 @@ import { type ReactNode, useMemo } from "react";
 import { useCurrentFrame } from "remotion";
 import { DESIGN_FONT, NARROW_FONT } from "../fonts.ts";
 import { SANS_SPACING } from "../measure.ts";
-import { type Depth, LETTERS, writeGiant } from "./depth.ts";
+import { type Depth, isGiantUpper, LETTERS, writeGiant } from "./depth.ts";
 import { planFilm, type Reel, type Take } from "./film.ts";
 import { Picture } from "./SpeakerLayer.tsx";
 import { arrive, shotIndexAt, type Shots } from "./stage.ts";
@@ -48,7 +48,7 @@ export function DepthLayer({
         const color = theme.giant.color === "accent" ? theme.colors.accent : edl.captionStyle.textColor;
         const outline = (take: Take | undefined) => <Picture take={take}>{play(reels, url)}</Picture>;
         const take = isNow ? film.takesAt(frame).takes[0] : undefined;
-        const line = { ...giant, frame, startFrame: shot.startFrame, endFrame: shot.endFrame, opacity: stays };
+        const line = { ...giant, frame, startFrame: shot.startFrame, endFrame: shot.endFrame, opacity: stays, isUpper: isGiantUpper(theme) };
         return (
           <div key={shot.scene!.id} style={isNow ? {} : { visibility: "hidden" }}>
             <div style={{ ...FILL, isolation: "isolate", mixBlendMode: "multiply", backgroundColor: `rgb(${level}, ${level}, ${level})` }}>
@@ -68,12 +68,13 @@ export function DepthLayer({
   );
 }
 
-function Line({ words, place, heads, frame, startFrame, endFrame, opacity, color, isOutline = false }: Pick<Depth, "words" | "place" | "heads"> & {
+function Line({ words, place, heads, frame, startFrame, endFrame, opacity, color, isUpper, isOutline = false }: Pick<Depth, "words" | "place" | "heads"> & {
   frame: number;
   startFrame: number;
   endFrame: number;
   opacity: number;
   color: string;
+  isUpper: boolean;
   /** Only the edge of the letters, and never on a face. */
   isOutline?: boolean;
 }) {
@@ -98,7 +99,7 @@ function Line({ words, place, heads, frame, startFrame, endFrame, opacity, color
           fontFamily: isNarrow ? NARROW_FONT : DESIGN_FONT,
           fontWeight: isNarrow ? 400 : 800,
           letterSpacing: isNarrow ? 0 : `${SANS_SPACING}em`,
-          textTransform: isNarrow ? "uppercase" : "none",
+          textTransform: isNarrow || isUpper ? "uppercase" : "none",
           fontSize: size,
           lineHeight: 1,
           color: isOutline ? "transparent" : color,

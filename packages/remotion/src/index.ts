@@ -10,6 +10,7 @@ export { type Cutouts, planDepth } from "./scenes/depth.ts";
 export { placeSides } from "./scenes/Contrast.tsx";
 export { placeIcons } from "./scenes/Icons.tsx";
 export { linePath } from "./scenes/shapes.ts";
+export { placeStack } from "./scenes/stack.ts";
 export { planSteps } from "./scenes/Steps.tsx";
 export { divide } from "./scenes/SceneLayer.tsx";
 export { type Box, speakerSurface, type Stage, stageOf } from "./scenes/stage.ts";

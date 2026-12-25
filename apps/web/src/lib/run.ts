@@ -1,7 +1,7 @@
 // The way from a processed video to the finished MP4 without a click
 // (SPEC.md §6.9). Each step is noted before it starts. If the process ends in
 // the middle, the next one that looks at the project goes on from there.
-import { applyGroups, firstChoice, type Group, groupAt, type Plan, type PlanContext } from "@reelchemy/editorial";
+import { applyGroups, firstChoice, type Group, groupAt, keepClips, type Plan, type PlanContext } from "@reelchemy/editorial";
 import { z } from "zod";
 import { listAssets } from "../db/assets";
 import { findProject } from "../db/projects";
@@ -130,8 +130,8 @@ export async function driveRun(context: RunContext, projectId: string): Promise<
 
 /** The ideas that work together, without the doubtful ones. */
 function settle(context: PlanContext, plan: Plan) {
-  // Scenes whose clip is missing fail here, because the clip is unknown.
-  let groups = plan.groups;
+  // Scenes whose only clip is missing fail here, because the clip is unknown.
+  let groups = plan.groups.map((group) => keepClips(group, (assetId) => context.images.some(({ id }) => id === assetId)));
   for (;;) {
     const accepted = firstChoice(groups);
     if (accepted.size === 0) return null;

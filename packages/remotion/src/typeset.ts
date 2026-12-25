@@ -1,4 +1,4 @@
-import type { WordToken } from "@reelchemy/edl";
+import type { Style, WordToken } from "@reelchemy/edl";
 import { type Face, faceOf, textWidth } from "./measure.ts";
 
 export type TypeWord = Pick<WordToken, "text" | "emphasis" | "lettering">;
@@ -15,6 +15,11 @@ const TALL = /[^\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{Script=Com
 /** The size of a word next to a plain one, without that of the hook. */
 export const faceSize = (word: TypeWord) => FACE_SIZE[faceOf(word)];
 export const hookSize = (word: TypeWord) => (word.emphasis === "hook" ? HOOK_SIZE : 1);
+/** How a style sets the words that matter. */
+export type FocusLook = Style["captions"]["focus"];
+/** The size of a word that matters, next to a plain one in the same face. */
+export const stressSize = (word: TypeWord, focus?: FocusLook) =>
+  Math.max(hookSize(word), focus && isFocus(word) && !isWritten(word) ? focus.scale : 1);
 export const leadingOf = (word: TypeWord) =>
   TALL.test(word.text) ? TALL_LEADING : LEADING[faceOf(word)];
 
@@ -36,19 +41,22 @@ export interface Space {
   width: number;
   height: number;
   uppercase: boolean;
+  /** Without it, a word that matters is only larger if it is the hook. */
+  focus?: FocusLook;
 }
 
-/** Shown as typed: capitals would tear handwriting apart. */
-const drawnText = (word: TypeWord, uppercase: boolean) =>
-  uppercase && !isWritten(word) ? word.text.toUpperCase() : word.text;
+/** Whether a word is written in capitals. They would tear handwriting apart. */
+export const isUpper = (word: TypeWord, { uppercase, focus }: Pick<Space, "uppercase" | "focus">) =>
+  !isWritten(word) && (uppercase || (focus?.uppercase === true && isFocus(word)));
 
 /** Width and height of one line in pixels. */
-function measureLine(words: readonly TypeWord[], { fontSize, uppercase }: Space) {
+function measureLine(words: readonly TypeWord[], space: Space) {
+  const { fontSize } = space;
   let width = 0;
   let height = 0;
   words.forEach((word, index) => {
-    const size = fontSize * hookSize(word) * faceSize(word);
-    width += textWidth(drawnText(word, uppercase), faceOf(word)) * size;
+    const size = fontSize * stressSize(word, space.focus) * faceSize(word);
+    width += textWidth(isUpper(word, space) ? word.text.toUpperCase() : word.text, faceOf(word)) * size;
     // A space of the plain text between two words.
     if (index > 0) width += textWidth(" ", "sans") * fontSize;
     height = Math.max(height, leadingOf(word) * size);

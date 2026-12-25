@@ -1,11 +1,39 @@
 import type { EdlV1 } from "@reelchemy/edl";
-import { type ReactNode, useMemo } from "react";
+import { type CSSProperties, type ReactNode, useMemo } from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
+import type { Theme } from "../theme.ts";
 import { planFilm, type Reel, type Take } from "./film.ts";
-import type { Shots } from "./stage.ts";
+import type { Box, Shots, Stage } from "./stage.ts";
 
 /** What lies behind a picture that does not fill the window. */
 const BLUR = "blur(36px) brightness(0.55)";
+/** How far a soft window fades, in shares of its size. */
+const FADE = { across: 0.3, down: 0.22 };
+/** The same where nobody knows where the face is. */
+const NARROW_FADE = 0.07;
+
+/**
+ * Fades a window into the page on every side that is not at the edge of the
+ * picture. Never over a face: where one is near the side, less of it fades.
+ */
+export function softEdge(window: Box, { width, height }: Pick<Stage, "width" | "height">, people: readonly Box[]): CSSProperties {
+  const fade = (gap: number, wanted: number, room: number) => Math.max(0, Math.min(wanted, gap * 2, room));
+  const isKnown = people.length > 0;
+  const [across, down] = [window.width * (isKnown ? FADE.across : NARROW_FADE), window.height * (isKnown ? FADE.down : NARROW_FADE)];
+  const left = fade(window.x, across, Math.min(...people.map(({ x }) => x)));
+  const right = fade(width - window.x - window.width, across, Math.min(...people.map((one) => window.width - one.x - one.width)));
+  const top = fade(window.y, down, Math.min(...people.map(({ y }) => y)));
+  const bottom = fade(height - window.y - window.height, down, Math.min(...people.map((one) => window.height - one.y - one.height)));
+  if (left + right + top + bottom === 0) return {};
+  // In steps, because a plain run has a visible edge.
+  const run = (from: number, to: number) =>
+    [
+      ...[0, 0.12, 0.5, 0.88, 1].map((alpha, step) => `rgba(0, 0, 0, ${alpha}) ${((from * step) / 4).toFixed(1)}px`),
+      ...[1, 0.88, 0.5, 0.12, 0].map((alpha, step) => `rgba(0, 0, 0, ${alpha}) calc(100% - ${(to * (1 - step / 4)).toFixed(1)}px)`),
+    ].join(", ");
+  const mask = `linear-gradient(90deg, ${run(left, right)}), linear-gradient(180deg, ${run(top, bottom)})`;
+  return { maskImage: mask, WebkitMaskImage: mask, WebkitMaskComposite: "source-in", maskComposite: "intersect" };
+}
 
 /**
  * Moves, scales and clips the video of the speaker. The first picture keeps
@@ -28,10 +56,9 @@ export function SpeakerLayer({
 }) {
   const film = useMemo(() => planFilm(edl, shots), [edl, shots]);
   const further = useMemo(() => film.furtherReels(), [film]);
-  const { window, takes } = film.takesAt(useCurrentFrame());
+  const { window, takes, opacity } = film.takesAt(useCurrentFrame());
   const { width, height } = shots.stage;
-  const { saturation, brightness, contrast } = shots.stage.theme.footage;
-  const isAsFilmed = saturation === 1 && brightness === 1 && contrast === 1;
+  const { theme } = shots.stage;
   const isFull = window.width === width && window.height === height;
   return (
     <div
@@ -42,11 +69,14 @@ export function SpeakerLayer({
         width: window.width,
         height: window.height,
         overflow: "hidden",
-        ...(isAsFilmed ? {} : { filter: `saturate(${saturation}) brightness(${brightness}) contrast(${contrast})` }),
+        ...grade(theme),
+        ...(opacity < 1 ? { opacity } : {}),
         // The order of the pictures counts only among themselves.
         isolation: "isolate",
         ...(isFull
           ? {}
+          : theme.window.edge === "soft"
+          ? softEdge(window, shots.stage, takes.flatMap(({ people }) => people ?? []))
           : { borderRadius: window.radius, boxShadow: "0 18px 48px rgba(68, 48, 20, 0.22)" }),
       }}
     >
@@ -56,6 +86,12 @@ export function SpeakerLayer({
       ))}
     </div>
   );
+}
+
+/** The colors of the footage, as the style wants them. */
+export function grade({ footage: { saturation, brightness, contrast } }: Theme): CSSProperties {
+  const isAsFilmed = saturation === 1 && brightness === 1 && contrast === 1;
+  return isAsFilmed ? {} : { filter: `saturate(${saturation}) brightness(${brightness}) contrast(${contrast})` };
 }
 
 /** Without a take it waits unseen, so that its video can load. */

@@ -149,6 +149,26 @@ export type SceneChange =
 export const isSwappable = (element: SceneElement) =>
   element.kind === "asset" || element.kind === "paper_stack" || element.kind === "clip" || (element.kind === "evidence" && element.pictures.length === 1);
 
+/** Whether a scene can go next to a small picture of the speaker. Some elements have a layout of their own. */
+export const fitsCorner = ({ elements }: Pick<Scene, "elements">) =>
+  elements.length > 0 && elements.every(({ kind }) => kind !== "card" && kind !== "giant" && kind !== "chapter");
+
+/** Several clips can share the picture. If one of them cannot be had, the others take its place. */
+export function keepClips(group: Group, isThere: (assetId: string) => boolean): Group {
+  const scene = sceneOf(group);
+  if (!scene || scene.layout !== "cover") return group;
+  const kept = scene.elements.flatMap((element, index) => (element.kind === "clip" && !isThere(element.assetId) ? [] : [index]));
+  if (kept.length === 0 || kept.length === scene.elements.length) return group;
+  const elements = kept.map((index) => scene.elements[index]!);
+  const reveals = scene.reveals.flatMap((reveal) => (kept.includes(reveal.element) ? [{ ...reveal, element: kept.indexOf(reveal.element) }] : []));
+  return withScene(group, { ...scene, elements, reveals });
+}
+
+const withScene = (group: Group, scene: Omit<Scene, "id">): Group => ({
+  ...group,
+  operations: group.operations.map((operation) => (operation.op === "add_scene" ? { ...operation, scene } : operation)),
+});
+
 /** The group with its scene changed, or null if this scene cannot be changed so. */
 export function changeScene(group: Group, change: SceneChange): Group | null {
   const scene = sceneOf(group);
@@ -157,8 +177,12 @@ export function changeScene(group: Group, change: SceneChange): Group | null {
   if (change.change === "speaker_only") {
     next = { ...scene, layout: "speaker", heading: null, elements: [], reveals: [], returnsTo: null };
   } else if (change.change === "speaker_corner") {
-    if (scene.elements.length === 0 || scene.elements.some(({ kind }) => kind === "card")) return null;
-    const elements = scene.elements.map((element) => (element.kind === "clip" ? { ...element, treatment: "photo" as const } : element));
+    if (!fitsCorner(scene)) return null;
+    const elements = scene.elements.map((element): SceneElement => {
+      if (element.kind !== "clip") return element;
+      const { labelWordIds: _, ...clip } = element;
+      return { ...clip, treatment: "photo" };
+    });
     next = { ...scene, layout: "corner", elements };
   } else {
     const slot = scene.elements.findIndex(isSwappable);
@@ -175,10 +199,5 @@ export function changeScene(group: Group, change: SceneChange): Group | null {
     const reveals = scene.reveals.filter((reveal) => reveal.element !== slot || reveal.part === 0);
     next = { ...scene, elements: scene.elements.with(slot, element), reveals };
   }
-  return {
-    ...group,
-    operations: group.operations.map((operation) =>
-      operation.op === "add_scene" ? { ...operation, scene: next } : operation,
-    ),
-  };
+  return withScene(group, next);
 }

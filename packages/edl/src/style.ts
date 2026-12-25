@@ -8,7 +8,8 @@ import { INITIAL_PLACE, type VideoFormat } from "./format.ts";
  */
 
 export const STYLE_LAYOUTS = ["speaker", "split", "corner", "graphic", "band", "cover"] as const;
-export const STYLE_GRAPHICS = ["asset", "paper_stack", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "icons", "chat", "giant"] as const;
+export const STYLE_GRAPHICS = ["asset", "paper_stack", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "icons", "chat", "giant", "chapter"] as const;
+const PANEL_LAYOUTS = ["split", "corner", "graphic", "band"] as const;
 
 const Color = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
 /** May reach outside, where a window waits unseen. */
@@ -38,6 +39,18 @@ const LayoutsSchema = z.strictObject({
   cover: LayoutSchema.optional(),
 });
 
+/** What is missing is as on the page. */
+const SheetColorsSchema = z.strictObject({
+  paper: Color.optional(),
+  sheet: Color.optional(),
+  line: Color.optional(),
+  ink: Color.optional(),
+  muted: Color.optional(),
+  accent: Color.optional(),
+  shine: Color.nullable().optional(),
+  bar: Color.optional(),
+});
+
 const PlaceSchema = z.strictObject({
   positionY: z.number().min(15).max(85).optional(),
   fontSize: z.number().int().min(36).max(96).optional(),
@@ -64,6 +77,8 @@ export const StyleSchema = z.strictObject({
       muted: Color.default("#6F6557"),
       /** Used where the color that the user chose cannot be read. */
       accent: Color.default("#D9480F"),
+      /** Large words in the accent run from it to this color, like gold. */
+      shine: Color.nullable().default(null),
       /** The bars that a comparison is not about. */
       bar: Color.default("#1A1714"),
       /** Of a marker pen. It lies over print, so it multiplies. */
@@ -71,7 +86,14 @@ export const StyleSchema = z.strictObject({
     })
     .prefault({}),
   background: z
-    .strictObject({ pattern: z.enum(["grid", "plain"]).default("grid"), size: z.number().int().min(20).max(200).default(54) })
+    .strictObject({
+      /**
+       * "glow" goes from the color of the grid in the middle to that of the
+       * paper. "footage" is the speaker's own shot, blurred and dark.
+       */
+      pattern: z.enum(["grid", "plain", "glow", "footage"]).default("grid"),
+      size: z.number().int().min(20).max(200).default(54),
+    })
     .prefault({}),
   captions: z
     .strictObject({
@@ -81,6 +103,15 @@ export const StyleSchema = z.strictObject({
       uppercase: z.boolean().default(false),
       /** The corners of the block behind a focus on paper, in parts of the letters. */
       blockRadius: z.number().min(0).max(0.5).default(0),
+      /** The words that matter. Usually a block on paper and only a color on footage. */
+      focus: z
+        .strictObject({
+          as: z.enum(["usual", "text", "block"]).default("usual"),
+          /** Next to a plain word. */
+          scale: z.number().min(1).max(1.8).default(1),
+          uppercase: z.boolean().default(false),
+        })
+        .prefault({}),
       vertical: PlaceSchema.prefault({}),
       horizontal: PlaceSchema.prefault({}),
     })
@@ -89,16 +120,26 @@ export const StyleSchema = z.strictObject({
     .strictObject({
       /** One card that holds the whole graphic. */
       panel: z
-        .strictObject({ radius: z.number().min(0).max(80).default(28), padding: z.number().min(0).max(100).default(48) })
+        .strictObject({
+          radius: z.number().min(0).max(80).default(28),
+          padding: z.number().min(0).max(100).default(48),
+          layouts: z.array(z.enum(PANEL_LAYOUTS)).min(1).default([...PANEL_LAYOUTS]),
+        })
         .nullable()
         .default(null),
-      heading: z.enum(["capitals", "pill"]).default("capitals"),
+      /** The colors on that card and on small ones, for white sheets on a dark page. */
+      onSheet: SheetColorsSchema.prefault({}),
+      heading: z.enum(["capitals", "pill", "title"]).default("capitals"),
       rows: z.enum(["cards", "lines"]).default("cards"),
       share: z.enum(["squares", "dots"]).default("squares"),
       figure: z.enum(["accent", "ink"]).default("accent"),
       card: z.enum(["bar", "plain"]).default("bar"),
       /** Rings, arrows and underlines as if drawn by hand, or none but plain frames. */
       marks: z.enum(["drawn", "clean"]).default("drawn"),
+      /** Whether the title of a chapter stays, small, over the graphics that follow. */
+      chapter: z.enum(["leaves", "stays"]).default("leaves"),
+      /** Clips that fill the picture: from edge to edge, or as cards on the page. */
+      clips: z.enum(["edges", "cards"]).default("edges"),
     })
     .prefault({}),
   /** Giant words behind the speaker. */
@@ -131,7 +172,13 @@ export const StyleSchema = z.strictObject({
       rise: z.number().min(0).max(2).default(1),
     })
     .prefault({}),
-  window: z.strictObject({ radius: z.number().min(0).max(120).optional() }).prefault({}),
+  window: z
+    .strictObject({
+      radius: z.number().min(0).max(120).optional(),
+      /** A soft window fades into the page where it does not touch the edge of the picture. */
+      edge: z.enum(["clean", "soft"]).default("clean"),
+    })
+    .prefault({}),
   /** Only what differs from the usual places. */
   layouts: z.strictObject({ vertical: LayoutsSchema.prefault({}), horizontal: LayoutsSchema.prefault({}) }).prefault({}),
   /** What the AI may use, and how much of it. */

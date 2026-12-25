@@ -4,7 +4,7 @@ import { useCurrentFrame } from "remotion";
 import { FONT_FAMILY } from "../fonts.ts";
 import type { Shots, Stage } from "../scenes/stage.ts";
 import { textColors } from "../theme.ts";
-import { planLines, underlineWidth } from "../typeset.ts";
+import { planLines, stressSize, underlineWidth } from "../typeset.ts";
 import { BoldPop } from "./BoldPop.tsx";
 import { HighlightBox } from "./HighlightBox.tsx";
 import { MinimalClean } from "./MinimalClean.tsx";
@@ -75,7 +75,7 @@ export function Caption({
         <Fragment key={word.id}>
           {index > 0 && " "}
           {index === lines?.secondLineAt && <br />}
-          <span style={{ fontSize: word.emphasis === "hook" ? "1.25em" : "1em" }}>
+          <span style={{ fontSize: `${stressSize(word, isSignature ? stage.theme.captions.focus : undefined)}em` }}>
             <Word
               word={word}
               active={index === activeIndex}
@@ -83,6 +83,7 @@ export function Caption({
               textColor={colors.text}
               highlightColor={colors.focus}
               surface={surface}
+              theme={stage.theme}
               {...(blockRadius > 0 ? { blockRadius: corners(joins(index), joins(index + 1)) } : {})}
               {...(index === page.words.length - 1 ? { underline } : {})}
             />

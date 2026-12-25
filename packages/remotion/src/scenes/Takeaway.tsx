@@ -3,8 +3,8 @@ import { Fragment } from "react";
 import { backing, lettering } from "../captions/Signature.tsx";
 import { DESIGN_FONT } from "../fonts.ts";
 import { faceOf } from "../measure.ts";
-import { type Surface, textColors } from "../theme.ts";
-import { hookSize, isFocus, planLines, underlineWidth } from "../typeset.ts";
+import { paint, type Surface, textColors } from "../theme.ts";
+import { isFocus, isUpper, planLines, stressSize, underlineWidth } from "../typeset.ts";
 import { Underline } from "./Drawn.tsx";
 import type { ElementProps } from "./element.ts";
 import { arrive } from "./stage.ts";
@@ -30,7 +30,7 @@ export function Takeaway({
     index === spoken.length - 1 ? { ...word, text: word.text.replace(/(?<=.)[,;:]$/u, "") } : word,
   );
   const colors = textColors(style, surface, theme);
-  const space = { fontSize: SIZE, width: box.width * 0.98, height: box.height, uppercase: style.uppercase };
+  const space = { fontSize: SIZE, width: box.width * 0.98, height: box.height, uppercase: style.uppercase, focus: theme.captions.focus };
   const lines = planLines(words, space);
   const underline = underlineWidth(words, lines);
   return (
@@ -57,7 +57,7 @@ export function Takeaway({
           <Fragment key={word.id}>
             {index > 0 && " "}
             {index === lines.secondLineAt && <br />}
-            <span style={{ fontSize: `${hookSize(word)}em` }}>
+            <span style={{ fontSize: `${stressSize(word, space.focus)}em` }}>
               <span
                 dir="auto"
                 style={{
@@ -65,6 +65,8 @@ export function Takeaway({
                   position: "relative",
                   color,
                   textShadow: backing(color, surface),
+                  ...(isUpper(word, space) ? { textTransform: "uppercase" } : {}),
+                  ...(color === colors.focus ? paint(color, theme, surface === "footage") : {}),
                   opacity: shown,
                   transform: `translateY(${(1 - shown) * 0.12}em)`,
                 }}

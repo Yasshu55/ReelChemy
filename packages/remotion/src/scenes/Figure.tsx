@@ -1,4 +1,5 @@
 import type { Fact, SceneElement } from "@reelchemy/edl";
+import { paint } from "../theme.ts";
 import { DESIGN_FONT } from "../fonts.ts";
 import { SANS_SPACING, textWidth } from "../measure.ts";
 import { Stroke } from "./Drawn.tsx";
@@ -45,7 +46,7 @@ export function Figure({ element, fact, label, box, frame, startFrame, endFrame,
           opacity: Math.min(1, share * 3),
         }}
       >
-        <div style={{ position: "relative", display: "inline-block", fontSize: size, lineHeight: 1.12, color: graphics.figure === "ink" ? colors.ink : accent, fontVariantNumeric: "tabular-nums" }}>
+        <div style={{ position: "relative", display: "inline-block", fontSize: size, lineHeight: 1.12, ...(graphics.figure === "ink" ? { color: colors.ink } : paint(accent, theme)), fontVariantNumeric: "tabular-nums" }}>
           {write(countTo(fact.value, share))}
           {graphics.marks === "drawn" && <svg aria-hidden width={length} height={size * 0.2} viewBox={`0 0 ${length} ${size * 0.2}`} style={{ position: "absolute", left: 0, bottom: -size * 0.09, overflow: "visible" }}>
             <Stroke path={`M0 ${size * 0.12} C ${length * 0.3} ${size * 0.02}, ${length * 0.7} 0, ${length} ${size * 0.07}`} drawn={drawn} color={colors.ink} width={size * 0.035} />

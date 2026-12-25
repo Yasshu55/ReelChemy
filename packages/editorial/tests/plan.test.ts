@@ -18,6 +18,7 @@ import {
   estimateTokens,
   firstChoice,
   groupAt,
+  keepClips,
   type Plan,
   type PlanContext,
   PlanSchema,
@@ -229,6 +230,34 @@ describe("the elements of a scene", () => {
     expect(read([group("scene", [scene(1, 7, { layout: "cover", elements: [clip], framing: { move: "hold", wordId: "w_9999" } })])], where).footage).toEqual([]);
   });
 
+  it("lets up to three clips share the picture, each with its words, and does without one that is not found", () => {
+    let count = 0;
+    const where = { ...context, newClipId: () => CLIP_ID.replace(/.$/, String((count += 1))) };
+    const clip = (search: string, says: string | null) => ({ kind: "clip", assetId: null, search, named: false, labelSays: says, labelWordIds: says ? [idOf(1)] : null });
+    const clips = [clip("stack of invoices", "Invoices"), clip("sunset over city", "my evenings."), clip("wall calendar", null)];
+    const reveals = clips.map((_, element) => ({ element, part: 0, wordId: idOf([1, 3, 5][element]!), sound: null }));
+    const reading = read([group("scene", [scene(1, 7, { layout: "cover", elements: clips, reveals })])], where);
+    expect(reading.problems).toEqual([]);
+    const [found] = reading.groups;
+    expect(sceneOf(found!)!.elements).toEqual([
+      { kind: "clip", version: 1, assetId: expect.any(String), treatment: "full", labelWordIds: ids(1, 1) },
+      { kind: "clip", version: 1, assetId: expect.any(String), treatment: "full", labelWordIds: ids(3, 4) },
+      { kind: "clip", version: 1, assetId: expect.any(String), treatment: "full" },
+    ]);
+    expect(reading.footage).toHaveLength(3);
+
+    const [first, second, third] = reading.footage.map(({ assetId }) => assetId);
+    const kept = sceneOf(keepClips(found!, (assetId) => assetId !== first))!;
+    expect(kept.elements.map((element) => (element.kind === "clip" ? element.assetId : null))).toEqual([second, third]);
+    expect(kept.reveals.map(({ element, wordId }) => [element, wordId])).toEqual([[0, idOf(3)], [1, idOf(5)]]);
+    expect(keepClips(found!, () => false)).toBe(found);
+
+    // Next to the speaker they are photos without words on them.
+    expect(sceneOf(changeScene(found!, { change: "speaker_corner" })!)!.elements[0]).toEqual({ kind: "clip", version: 1, assetId: first, treatment: "photo" });
+    const four = [...clips, clip("office desk", null)];
+    expect(read([group("scene", [scene(1, 7, { layout: "cover", elements: four })])], where).groups).toEqual([]);
+  });
+
   it("refuses a graphic that hides the speaker for long", () => {
     const paper = [{ kind: "paper_stack", version: 1 }];
     expect(read([group("scene", [scene(1, 32, { layout: "graphic", elements: paper })])]).problems[0]).toMatch(/out of sight/);
@@ -421,6 +450,7 @@ describe("variety", () => {
     chat: (from) => ({ kind: "chat", version: 1, rows: rows(from, { side: "left" }) }),
     icons: (from) => ({ kind: "icons", version: 1, rows: rows(from, { icon: "idea" }) }),
     giant: (from) => ({ kind: "giant", version: 1, wordIds: ids(from, from) }),
+    chapter: (from) => ({ kind: "chapter", version: 1, unit: null, wordIds: ids(from, from + 2) }),
     clip: () => ({ kind: "clip", version: 1, assetId: "image_1" }),
   };
   const show = (sentence: number, kind: string) => group("scene", [scene(start(sentence), start(sentence) + 10, { elements: [of[kind]!(start(sentence))] })]);
@@ -473,6 +503,20 @@ describe("variety", () => {
     // "seven eight nine" has 16 letters with its spaces.
     const wide = group("scene", [scene(1, 11, { layout: "speaker", elements: [{ kind: "giant", version: 1, wordIds: ids(7, 9) }] })]);
     expect(read([wide], long).problems).toEqual([expect.stringMatching(/at most 14 letters/)]);
+  });
+
+  it("puts a chapter alone on the page, and keeps chapters apart and short", () => {
+    const beside = group("scene", [scene(1, 11, { layout: "split", heading: "Parts", elements: [of.steps!(1), { kind: "chapter", version: 1, unit: "tip", wordIds: ids(3, 5) }] })]);
+    const [tidy] = read([beside], long).groups;
+    expect(sceneOf(tidy!)).toMatchObject({ layout: "graphic", reveals: [], elements: [{ kind: "chapter", unit: "tip" }] });
+    const close = read([show(0, "chapter"), show(1, "phrase"), show(2, "chapter"), show(4, "chapter")], long);
+    expect(close.problems).toEqual([]);
+    const crowded = group("scene", [scene(12, 14, { layout: "graphic", elements: [of.chapter!(12)], lastWordId: idOf(16) })]);
+    const next = group("scene", [scene(17, 22, phrase(17, 22))]);
+    const after = group("scene", [scene(23, 33, { layout: "graphic", elements: [of.chapter!(23)] })]);
+    expect(read([crowded, next, after], long).problems).toEqual([expect.stringMatching(/less than 8 seconds/)]);
+    const wordy = contextOf(videoOf("Understanding responsibilities notwithstanding circumstances is a very hard thing to do."));
+    expect(read([group("scene", [scene(1, 11, { layout: "graphic", elements: [of.chapter!(1)] })])], wordy).problems).toEqual([expect.stringMatching(/at most 40 letters/)]);
   });
 
   it("asks once for more kinds, and keeps the idea if none comes", () => {

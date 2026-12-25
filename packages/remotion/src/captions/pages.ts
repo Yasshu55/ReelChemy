@@ -2,7 +2,7 @@ import { buildSchedule, type PlacedWord, placeWords, type WordToken } from "@ree
 import { getShots, layoutMoves, stageOf } from "../scenes/stage.ts";
 import { speakerSpace } from "./placement.ts";
 import { findTies, groupPhrases, type PhraseEdl, takeawayWords } from "./phrases.ts";
-import type { Surface } from "../theme.ts";
+import type { Surface, Theme } from "../theme.ts";
 
 export interface CaptionWord extends Pick<WordToken, "id" | "text" | "emphasis" | "lettering"> {
   startFrame: number;
@@ -89,4 +89,6 @@ export interface CaptionWordProps {
   underline?: number | null;
   /** Signature: the corners of the block behind a focus. */
   blockRadius?: string;
+  /** Signature: how the style sets a focus. Without it, as usual. */
+  theme?: Theme;
 }

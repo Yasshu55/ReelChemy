@@ -2,7 +2,7 @@ import { DESIGN_FONT, SCRIPT_FONT } from "../fonts.ts";
 import { faceOf, SANS_SPACING } from "../measure.ts";
 import { Underline } from "../scenes/Drawn.tsx";
 import { arrive } from "../scenes/stage.ts";
-import { luminance, type Surface } from "../theme.ts";
+import { contrast, luminance, paint, type Surface } from "../theme.ts";
 import { faceSize, isFocus, leadingOf, type TypeWord } from "../typeset.ts";
 import type { CaptionWordProps } from "./pages.ts";
 
@@ -42,11 +42,15 @@ export function Signature({
   surface = "footage",
   underline = null,
   blockRadius,
+  theme,
 }: CaptionWordProps) {
   const isScript = faceOf(word) === "script";
-  // On paper a focus is a block of color. On footage that would hide too much.
-  const isBlock = surface === "paper" && isFocus(word) && !isScript && age >= 0;
-  const color = isBlock ? "#FFFFFF" : isFocus(word) || isScript ? highlightColor : textColor;
+  // On paper a focus is a block of color. On footage that would hide too much, unless the style is made of it.
+  const { as, uppercase } = theme?.captions.focus ?? { as: "usual", uppercase: false };
+  const hasBlock = as === "block" || (as === "usual" && surface === "paper");
+  const isBlock = hasBlock && isFocus(word) && !isScript && age >= 0;
+  const onBlock = contrast("#FFFFFF", highlightColor) >= 2.5 ? "#FFFFFF" : "#111111";
+  const color = isBlock ? onBlock : isFocus(word) || isScript ? highlightColor : textColor;
   // Scales from the middle of its own box, so no other word moves.
   const grown = isFocus(word) && age >= 0 ? 0.94 + 0.06 * arrive(age, 0, 5) : 1;
   return (
@@ -56,7 +60,9 @@ export function Signature({
         position: "relative",
         color,
         opacity: age >= 0 ? 1 : surface === "paper" ? 0.35 : 0.55,
-        textShadow: backing(color, surface),
+        textShadow: isBlock ? "none" : backing(color, surface),
+        ...(uppercase && isFocus(word) && !isScript ? { textTransform: "uppercase" as const } : {}),
+        ...(theme && !isBlock && color === highlightColor ? paint(color, theme, surface === "footage") : {}),
         ...(isBlock
           ? {
               // The shadows reach the next word of the same focus.

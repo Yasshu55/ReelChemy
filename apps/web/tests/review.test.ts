@@ -101,6 +101,16 @@ describe("in words", () => {
     expect(linesOf(chart!)["Appears with"]).toMatch(/“ten” \(pop sound\)/);
   });
 
+  it("names the words on clips and of a chapter", () => {
+    const scene = sceneOf(paper!)!;
+    const [first, second] = wordsOf(scene, edited).map(({ id }) => id) as [string, string];
+    const clip = { kind: "clip" as const, version: 1 as const, assetId: "a", treatment: "full" as const };
+    const clips = describeScene({ ...scene, layout: "cover", elements: [{ ...clip, labelWordIds: [first] }, clip] }, edited, () => "a desk");
+    expect(clips.filter(({ label }) => label === "Clip").map(({ text }) => text)).toEqual([expect.stringMatching(/^“a desk”, with “.+” on it$/), "“a desk”"]);
+    const chapter = describeScene({ ...scene, layout: "graphic", elements: [{ kind: "chapter", version: 1, wordIds: [first, second], unit: "step" }] }, edited, () => "");
+    expect(chapter[0]).toEqual({ label: "New part", text: expect.stringMatching(/^“.+”, counted as a step$/) });
+  });
+
   it("says that the drawn paper is not the user's, and how the picture moves", () => {
     expect(linesOf(paper!).Picture).toContain("shows none of yours");
     expect(linesOf(opening!)).toEqual({ You: "You fill the picture.", Movement: "A slow move closer from “evenings”." });

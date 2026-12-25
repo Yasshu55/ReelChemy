@@ -1,6 +1,6 @@
 // What the review of a suggested edit shows, SPEC.md §6.7. The browser tries
 // out the ideas with the same code that the server approves them with.
-import { applyGroups, type Group, groupAt, isSwappable, type Plan, type PlanContext, sceneOf, withNeeds } from "@reelchemy/editorial";
+import { applyGroups, fitsCorner, type Group, groupAt, isSwappable, type Plan, type PlanContext, sceneOf, withNeeds } from "@reelchemy/editorial";
 import {
   assetIdsOf,
   buildSchedule,
@@ -99,7 +99,7 @@ const LAYOUT: Record<Scene["layout"], string> = {
   corner: "You small in the corner.",
   graphic: "Only the graphic, with your voice.",
   band: "You below, as wide as the picture.",
-  cover: "Only the clip, with your voice.",
+  cover: "Only clips, with your voice.",
 };
 const LINE = { rising: "a rising line", falling: "a falling line", flat: "a flat line", peak: "a line that goes up and then down", dip: "a line that goes down and then up", late: "a line that stays flat and then goes up" };
 const RESULT = { difference: "the difference", sum: "the sum", ratio: "how many times as much" };
@@ -143,7 +143,8 @@ export function describeScene(
     if (element.kind === "icons") add("Drawings", element.rows.map(({ wordIds, icon }) => `${said(wordIds)} (${icon})`).join(", "));
     if (element.kind === "chat") add("Messages", element.rows.map(({ wordIds, side }) => `${said(wordIds)}${side === "right" ? " (you)" : ""}`).join(", "));
     if (element.kind === "card") add(element.role === "name" ? "Name" : "Call to action", [element.wordIds, element.detailWordIds].flatMap((ids) => (ids ? [said(ids)] : [])).join(", "));
-    if (element.kind === "clip") add("Clip", `“${imageOf(element.assetId)}”`);
+    if (element.kind === "clip") add("Clip", `“${imageOf(element.assetId)}”${element.labelWordIds ? `, with ${said(element.labelWordIds)} on it` : ""}`);
+    if (element.kind === "chapter") add("New part", `${said(element.wordIds)}${element.unit ? `, counted as a ${element.unit}` : ""}`);
     if (element.kind === "comparison") {
       const bars = element.factIds.flatMap((id) => facts.find((fact) => fact.id === id) ?? []);
       const reading = readComparison(element, facts);
@@ -199,7 +200,7 @@ export function possibleChanges(group: Group, images: readonly { id: string }[])
   const slot = scene.elements.find(isSwappable);
   const shown = slot ? assetIdsOf(slot) : [];
   return {
-    corner: scene.elements.length > 0 && scene.layout !== "corner" && scene.elements.every(({ kind }) => kind !== "card"),
+    corner: scene.layout !== "corner" && fitsCorner(scene),
     speakerOnly: scene.layout !== "speaker" || scene.elements.length > 0,
     images: slot ? images.filter(({ id }) => !shown.includes(id)) : [],
   };
