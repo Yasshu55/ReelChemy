@@ -89,6 +89,7 @@ async function retry(project: Project) {
 const runOf = async ({ id }: { id: string }) => (await db.select().from(editRuns).where(eq(editRuns.projectId, id)))[0]!;
 const viewOf = async (project: Project) => (await tools.show(project)).body;
 
+const shots = [{ startMs: 0, endMs: DURATION_MS, faces: [{ x: 30, y: 25, width: 30, height: 20 }] }];
 /** An uploaded project with a request, then its finished ingest. */
 async function processed(choice: object = { mode: "full" }, { withPicture = false, picture = { width: 1_080, height: 1_920 } } = {}) {
   const project = await newProject();
@@ -97,7 +98,7 @@ async function processed(choice: object = { mode: "full" }, { withPicture = fals
   const analysis = { sourceDurationMs: DURATION_MS, silences };
   expect(
     await ingest.report({
-      type: "succeeded", jobId: job.jobId, latencyMs: 5, durationMs: DURATION_MS, analysis, transcriptRaw: {}, picture,
+      type: "succeeded", jobId: job.jobId, latencyMs: 5, durationMs: DURATION_MS, analysis, transcriptRaw: {}, picture, shots,
       playbackKey: `derived/${project.id}/${job.jobId}/master.mp4`, audioKey: `derived/${project.id}/${job.jobId}/audio.wav`,
       transcript: { provider: job.stt.provider, model: "m", mode: "default", providerRequestId: "r", words },
     }),
@@ -161,7 +162,7 @@ describe("the request", () => {
     const edls = await Promise.all((["gentle", "tight"] as const).map(async (pace) => {
       const project = await processed({ mode: "captions", pace });
       const [version] = await versionsOf(project.id);
-      expect(version!.edlJson).toEqual(compileInitialEdl(words, { sourceDurationMs: DURATION_MS, silences }, pace, { picture: { width: 1_080, height: 1_920 } }));
+      expect(version!.edlJson).toEqual(compileInitialEdl(words, { sourceDurationMs: DURATION_MS, silences }, pace, { picture: { width: 1_080, height: 1_920 }, shots }));
       return version!.edlJson.keepSegments;
     }));
     expect(edls[0]).not.toEqual(edls[1]);

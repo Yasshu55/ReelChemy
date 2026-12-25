@@ -16,6 +16,7 @@ import {
   sceneWordIds,
   type Silence,
   type UserField,
+  type View,
   type WordToken,
 } from "./schema.ts";
 import { buildSchedule, FPS, placeWords } from "./timeline.ts";
@@ -36,6 +37,8 @@ export type PatchErrorCode =
   | "unknown_sfx"
   | "unknown_scene"
   | "unknown_gap"
+  /** No such shot, or nobody there to show. */
+  | "unknown_view"
   /** The speaker does not give this figure, or no longer. */
   | "unknown_fact"
   /** The project has no such image that is ready. */
@@ -100,7 +103,7 @@ class PatchRejection extends Error {
 }
 
 function unknownId(
-  kind: "word" | "segment" | "overlay" | "sfx" | "scene" | "gap" | "fact" | "asset",
+  kind: "word" | "segment" | "overlay" | "sfx" | "scene" | "gap" | "fact" | "asset" | "view",
   id: string,
   operationIndex: number | null = null,
 ): PatchRejection {
@@ -298,6 +301,19 @@ function applyOperation(
         meta: { ...edl.meta, ...FORMATS[format] },
         captionStyle: moveCaptions(edl.captionStyle, formatOf(edl.meta), format),
       };
+    }
+
+    case "set_view": {
+      if (requestedBy === "director") {
+        throw new PatchRejection("not_allowed", null, "only the user can choose who is shown");
+      }
+      const { viewIds, show } = operation;
+      const chosen = new Set(viewIds);
+      const views = edl.views ?? [];
+      const fits = ({ faces }: View) => typeof show !== "number" || show < faces.length;
+      const missing = viewIds.find((id) => !views.some((view) => view.id === id && fits(view)));
+      if (missing !== undefined) throw unknownId("view", missing);
+      return { ...edl, views: views.map((view) => (chosen.has(view.id) ? { ...view, show } : view)) };
     }
 
     case "add_scene": {

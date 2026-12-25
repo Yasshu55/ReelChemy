@@ -124,6 +124,13 @@ Approved by the owner on 2026-12-25, for S1 and S2. The plan is [docs/studio-pla
   - Schema: migration 0008, a column `format` in `edit_runs`. Env: none. The Modal worker must be deployed again, if one is used.
   - Fixed after looking at the stills: the last caption of a paper scene before a `band` was white on the paper. It now keeps the place and the colors of its scene.
 
+- [x] **S2 People.** Nobody is cut in half, with one person or several. Check with `pnpm exec vitest run packages/remotion/tests/people.test.ts tests/faces.test.ts` and `pnpm exec playwright test tests/people.spec.ts`.
+  - Status: all offline browser tests pass. In the preview, both people are on the same exact frame after every seek. Checked on 2026-12-25 with three podcast clips from `References/Style-1`, which are not in the repository. YuNet looked at every one of their 1,256 frames, in both formats and four layouts. No real face is cut. What remains are three frames in which a hand or a cup was taken for a face for a moment. Stills of halves, windows and wide shots were looked at.
+  - Files: M/faces/*, M/{ingest,process}.ts, workers/media-worker/models/*, E/{schema,compiler,patcher}.ts, R/scenes/{people,film,SpeakerLayer}.ts*, R/TalkingHeadComp.tsx, W/lib/ingest.ts, W/app/editor/[id]/{People,Studio}.tsx.
+  - Schema: migrations none, the views are in the EDL. Env: none. No new dependency: the usual runtime for the model is 300 MB, and ours is about 250 lines. About 8 s for a 16 s clip on this computer.
+  - Older projects keep their crop until the video is uploaded again.
+  - Open: "Follow the speaker" from the plan is not there, because nothing knows yet who is speaking. Someone who moves far, or a camera that pans, is followed in steps and not smoothly. If the face then does not fit the crop, the whole picture is shown.
+
 ### Complete the reference workflows
 
 - [ ] **AE.7 Footage and B-roll.** Extend M analysis and the verified asset flow to muted clips, shot and face bounds, safe crops and optional bounded vision through the provider. Run `pnpm exec playwright test tests/broll.spec.ts` for missing assets, corner placement, text-only fallback, URL renewal and frozen downloads.

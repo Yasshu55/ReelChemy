@@ -262,6 +262,7 @@ describe("a finished job", { timeout: 60_000 }, () => {
         durationMs: 4_000,
         frames: 120,
         picture: { width: 90, height: 160 },
+        shots: [{ startMs: 0, endMs: 4_000, faces: [] }],
         playbackKey,
         audioKey,
         analysis: { sourceDurationMs: 4_000, silences: [] },

@@ -1,25 +1,35 @@
 import type { EdlV1 } from "@reelchemy/edl";
-import type { ReactNode } from "react";
+import { type ReactNode, useMemo } from "react";
 import { AbsoluteFill, useCurrentFrame } from "remotion";
-import { cameraAt, placePicture, type Shots } from "./stage.ts";
+import { planFilm, type Reel, type Take } from "./film.ts";
+import type { Shots } from "./stage.ts";
+
+/** What lies behind a picture that does not fill the window. */
+const BLUR = "blur(36px) brightness(0.55)";
 
 /**
- * Moves, scales and clips the one video of the speaker. The elements stay the
- * same with and without scenes, so a change of the edit never restarts it.
+ * Moves, scales and clips the video of the speaker. The first picture keeps
+ * its elements in every layout, so a change of the edit never restarts it. A
+ * second person or a blurred background is another picture of the same video,
+ * which is there only while it is needed.
  */
 export function SpeakerLayer({
+  edl,
   shots,
-  focus,
   children,
+  play,
 }: {
+  edl: EdlV1;
   shots: Shots;
-  focus: EdlV1["speakerFocus"];
+  /** The video of the first picture. */
   children: ReactNode;
+  /** The video of another picture. */
+  play: (reels: readonly Reel[]) => ReactNode;
 }) {
-  const camera = cameraAt(shots, useCurrentFrame());
-  const { window } = camera;
+  const film = useMemo(() => planFilm(edl, shots), [edl, shots]);
+  const further = useMemo(() => film.furtherReels(), [film]);
+  const { window, takes } = film.takesAt(useCurrentFrame());
   const { width, height } = shots.stage;
-  const { scale, x, y } = placePicture(camera, shots.stage, focus);
   const isFull = window.width === width && window.height === height;
   return (
     <div
@@ -30,16 +40,44 @@ export function SpeakerLayer({
         width: window.width,
         height: window.height,
         overflow: "hidden",
+        // The order of the pictures counts only among themselves.
+        isolation: "isolate",
         ...(isFull
           ? {}
           : { borderRadius: window.radius, boxShadow: "0 18px 48px rgba(68, 48, 20, 0.22)" }),
       }}
     >
+      <Picture take={takes[0]}>{children}</Picture>
+      {further.map((reels, index) => (
+        <Picture key={index} take={takes[index + 1]}>{play(reels)}</Picture>
+      ))}
+    </div>
+  );
+}
+
+/** Without a take it waits unseen, so that its video can load. */
+function Picture({ take, children }: { take: Take | undefined; children: ReactNode }) {
+  const { box, size, scale, x, y, isBackdrop } = take ?? { box: { x: 0, y: 0, width: 2, height: 2 }, size: { width: 2, height: 2 }, scale: 1, x: 0, y: 0, isBackdrop: false };
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: box.x,
+        top: box.y,
+        width: box.width,
+        height: box.height,
+        overflow: "hidden",
+        zIndex: isBackdrop ? 0 : 1,
+        ...(take ? {} : { opacity: 0 }),
+        // Larger than the window, because a blur fades at its own edge.
+        ...(isBackdrop ? { filter: BLUR, transform: "scale(1.12)" } : {}),
+      }}
+    >
       <div
         style={{
           position: "absolute",
-          width,
-          height,
+          width: size.width,
+          height: size.height,
           ...(scale === 1 && x === 0 && y === 0
             ? {}
             : { transformOrigin: "0 0", transform: `translate(${x}px, ${y}px) scale(${scale})` }),

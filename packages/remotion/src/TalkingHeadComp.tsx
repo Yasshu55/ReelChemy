@@ -5,6 +5,7 @@ import { Cues } from "./Cues.tsx";
 import { usesDesignFonts } from "./fonts.ts";
 import { LoadFonts } from "./LoadFonts.tsx";
 import type { AssetFiles } from "./scenes/Picture.tsx";
+import type { Reel } from "./scenes/film.ts";
 import { SceneLayer } from "./scenes/SceneLayer.tsx";
 import { SpeakerLayer } from "./scenes/SpeakerLayer.tsx";
 import { getShots } from "./scenes/stage.ts";
@@ -58,36 +59,37 @@ export function TalkingHeadComp({
   assets,
 }: TalkingHeadProps) {
   const shots = getShots(edl);
+  const play = (reels: readonly Reel[]) =>
+    reels.map(({ sourceStartFrame, outputStartFrame, length }) => (
+      <Sequence
+        // The source position, so an edit elsewhere keeps this one loaded.
+        key={sourceStartFrame}
+        from={outputStartFrame}
+        durationInFrames={length}
+        premountFor={PREMOUNT_FRAMES}
+      >
+        <OffthreadVideo
+          src={videoUrl}
+          muted
+          trimBefore={sourceStartFrame + INSIDE_FRAME}
+          durationInFrames={length}
+          pauseWhenBuffering
+          acceptableTimeShiftInSeconds={MAX_DRIFT_SECONDS}
+          {...(onVideoError ? { onError: onVideoError } : {})}
+          // Older edits do not know the shape of the video. Theirs fills the
+          // format and loses its sides. The others are cropped by their view.
+          style={{ width: "100%", height: "100%", objectFit: "cover" }}
+        />
+      </Sequence>
+    ));
   return (
     <AbsoluteFill style={{ backgroundColor: "black" }}>
       {usesDesignFonts(edl) && <LoadFonts />}
       <SceneLayer on="paper" shots={shots} edl={edl} assets={assets} />
-      <SpeakerLayer shots={shots} focus={edl.speakerFocus}>
-        {buildSchedule(edl.keepSegments).ranges.map((range) => {
-          const durationInFrames = range.sourceEndFrame - range.sourceStartFrame;
-          return (
-            <Sequence
-              // The source position, so an edit elsewhere keeps this one loaded.
-              key={range.sourceStartFrame}
-              from={range.outputStartFrame}
-              durationInFrames={durationInFrames}
-              premountFor={PREMOUNT_FRAMES}
-            >
-              <OffthreadVideo
-                src={videoUrl}
-                muted
-                trimBefore={range.sourceStartFrame + INSIDE_FRAME}
-                durationInFrames={durationInFrames}
-                pauseWhenBuffering
-                acceptableTimeShiftInSeconds={MAX_DRIFT_SECONDS}
-                {...(onVideoError ? { onError: onVideoError } : {})}
-                // Fills 9:16 and crops the rest evenly, so wide clips lose their
-                // sides instead of getting black bars.
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
-            </Sequence>
-          );
-        })}
+      <SpeakerLayer edl={edl} shots={shots} play={play}>
+        {play(buildSchedule(edl.keepSegments).ranges.map(({ sourceStartFrame, sourceEndFrame, outputStartFrame }) => ({
+          sourceStartFrame, outputStartFrame, length: sourceEndFrame - sourceStartFrame,
+        })))}
       </SpeakerLayer>
       <SceneLayer on="footage" shots={shots} edl={edl} assets={assets} />
       <CaptionLayer edl={edl} shots={shots} />

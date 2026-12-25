@@ -10,6 +10,7 @@ import {
   type KeepSegment,
   MAX_WORD_LENGTH,
   MIN_SILENCE_THRESHOLD_MS,
+  type SeenShot,
   type TranscriptWord,
   type WordToken,
 } from "./schema.ts";
@@ -180,7 +181,7 @@ export function compileInitialEdl(
   transcript: readonly TranscriptWord[],
   evidence: Analysis,
   pace: Pace = "tight",
-  { format = "vertical", picture }: { format?: VideoFormat; picture?: EdlV1["meta"]["picture"] } = {},
+  { format = "vertical", picture, shots }: { format?: VideoFormat; picture?: EdlV1["meta"]["picture"]; shots?: readonly SeenShot[] | undefined } = {},
 ): EdlV1 {
   const analysis = AnalysisSchema.parse(evidence);
   const settings = {
@@ -218,5 +219,6 @@ export function compileInitialEdl(
       emphasis: emphasis.get(word.id) ?? "none",
     })),
     captionStyle: { ...INITIAL_STYLE, ...INITIAL_PLACE[format] },
+    ...(picture && shots?.length ? { views: shots.map((shot) => ({ id: `view_${shot.startMs}`, ...shot, show: "all" })) } : {}),
   });
 }

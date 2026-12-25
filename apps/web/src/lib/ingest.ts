@@ -2,6 +2,7 @@ import {
   AnalysisSchema,
   compileInitialEdl,
   formatOf,
+  SeenShotsSchema,
   TranscriptSchema,
 } from "@reelchemy/edl";
 import { z } from "zod";
@@ -232,6 +233,7 @@ const EventSchema = z.discriminatedUnion("type", [
     latencyMs,
     durationMs: z.int(),
     picture: z.object({ width: z.int().positive().max(8_192), height: z.int().positive().max(8_192) }),
+    shots: SeenShotsSchema,
     playbackKey: z.string(),
     audioKey: z.string(),
     analysis: AnalysisSchema,
@@ -268,7 +270,7 @@ export async function receiveIngestEvent(
 
   const project = await findAttempt(db, jobId);
   if (!project) throw stale();
-  const { analysis, transcript, playbackKey, audioKey, picture } = event;
+  const { analysis, transcript, playbackKey, audioKey, picture, shots } = event;
   const keys = mediaKeys(project.id, jobId);
   if (
     playbackKey !== keys.playbackKey ||
@@ -282,7 +284,7 @@ export async function receiveIngestEvent(
   const { pace, format } = (await findRunCut(db, project.id)) ?? { pace: "gentle", format: "auto" };
   let edl;
   try {
-    edl = compileInitialEdl(transcript.words, analysis, pace, { format: format === "auto" ? formatOf(picture) : format, picture });
+    edl = compileInitialEdl(transcript.words, analysis, pace, { format: format === "auto" ? formatOf(picture) : format, picture, shots });
   } catch {
     throw new HttpError(400, "invalid_event");
   }

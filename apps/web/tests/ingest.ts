@@ -218,6 +218,7 @@ export function success(
     durationMs: 3_000,
     frames: 90,
     picture: { width: 1080, height: 1920 },
+    shots: [{ startMs: 0, endMs: 3_000, faces: [{ x: 30, y: 25, width: 30, height: 20 }] }],
     ...mediaKeys(job.projectId, job.jobId),
     analysis: {
       sourceDurationMs: 3_000,

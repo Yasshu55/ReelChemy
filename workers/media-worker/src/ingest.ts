@@ -7,12 +7,13 @@ import { z } from "zod";
 import { analyzeAudio } from "./analysis.ts";
 import { downloadSource, rawStoragePrefix } from "./download.ts";
 import { errorCode, JobError } from "./job.ts";
+import { findPeople } from "./faces/index.ts";
 import { createMaster } from "./master.ts";
 import { probeMedia } from "./probe.ts";
 import { withJobDirectory } from "./process.ts";
 import { transcribe } from "./stt/index.ts";
 import { uploadOnce } from "./upload.ts";
-import type { Analysis, Transcript } from "@reelchemy/edl";
+import type { Analysis, SeenShot, Transcript } from "@reelchemy/edl";
 import type { WorkerEnv } from "./env.ts";
 import type { Job, JobContext, JobHandler } from "./run.ts";
 
@@ -38,6 +39,8 @@ type IngestResult = {
   frames: number;
   /** The size of the master. */
   picture: { width: number; height: number };
+  /** Where the camera cuts, and where the faces are. */
+  shots: SeenShot[];
   playbackKey: string;
   audioKey: string;
   analysis: Analysis;
@@ -84,47 +87,61 @@ async function ingest(
     const info = await probeMedia(env, file, { signal });
     const { durationMs } = info;
     const master = await createMaster(env, file, info, directory, { signal });
-    const analysis = await analyzeAudio(env, master.audioFile, durationMs, {
-      signal,
+    // Takes a while, so it goes on beside the upload and the transcription.
+    const stop = new AbortController();
+    const shots = findPeople(env, master, durationMs, { signal: AbortSignal.any([signal, stop.signal]) }).catch((error: unknown) => {
+      if (!stop.signal.aborted && !signal.aborted) console.warn(`faces were not looked for: ${error instanceof Error ? error.message : "unknown"}`);
+      // Nobody is known to be anywhere, so the video is shown whole.
+      return [{ startMs: 0, endMs: durationMs, faces: [] }];
     });
-    await uploadOnce(
-      env,
-      master.masterFile,
-      { key: playbackKey, url: outputs.masterUrl, contentType: "video/mp4" },
-      { signal },
-    );
-    await uploadOnce(
-      env,
-      master.audioFile,
-      { key: audioKey, url: outputs.audioUrl, contentType: "audio/wav" },
-      { signal },
-    );
+    try {
+      const analysis = await analyzeAudio(env, master.audioFile, durationMs, {
+        signal,
+      });
+      await uploadOnce(
+        env,
+        master.masterFile,
+        { key: playbackKey, url: outputs.masterUrl, contentType: "video/mp4" },
+        { signal },
+      );
+      await uploadOnce(
+        env,
+        master.audioFile,
+        { key: audioKey, url: outputs.audioUrl, contentType: "audio/wav" },
+        { signal },
+      );
 
-    const { transcript, raw } = await transcribe(env, stt.provider, {
-      wav: new Uint8Array(await readFile(master.speechFile)),
-      durationMs,
-      mode: stt.mode,
-      signal,
-      jobId,
-      batchId: stt.batchId,
-      // The provider starts, and bills, only after the web app has this ID.
-      onBatchId: (batchId) => {
-        const event: IngestEvent = { type: "batch", batchId };
-        return send(event).catch(() => {
-          throw new JobError("ingest", "callback_failed");
-        });
-      },
-    });
-    return {
-      durationMs,
-      frames: master.frames,
-      picture: master.picture,
-      playbackKey,
-      audioKey,
-      analysis,
-      transcript,
-      transcriptRaw: raw,
-    };
+      const { transcript, raw } = await transcribe(env, stt.provider, {
+        wav: new Uint8Array(await readFile(master.speechFile)),
+        durationMs,
+        mode: stt.mode,
+        signal,
+        jobId,
+        batchId: stt.batchId,
+        // The provider starts, and bills, only after the web app has this ID.
+        onBatchId: (batchId) => {
+          const event: IngestEvent = { type: "batch", batchId };
+          return send(event).catch(() => {
+            throw new JobError("ingest", "callback_failed");
+          });
+        },
+      });
+      return {
+        durationMs,
+        frames: master.frames,
+        picture: master.picture,
+        shots: await shots,
+        playbackKey,
+        audioKey,
+        analysis,
+        transcript,
+        transcriptRaw: raw,
+      };
+    } finally {
+      // Its programs must end before the folder is deleted.
+      stop.abort();
+      await shots;
+    }
   });
 }
 

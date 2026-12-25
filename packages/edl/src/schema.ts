@@ -79,6 +79,26 @@ function overlapIndexes(intervals: readonly Interval[]): number[] {
   });
 }
 
+/* --------------------------------- People --------------------------------- */
+
+const ShareSchema = z.number().min(0).max(100);
+/** Everywhere a face is during its shot, in percent of the picture. */
+export const FaceSchema = z.strictObject({ x: ShareSchema, y: ShareSchema, width: ShareSchema, height: ShareSchema });
+export const MAX_FACES = 8;
+export const MAX_SHOTS = 600;
+
+const shotFields = { startMs: StartMsSchema, endMs: EndMsSchema, /** From left to right. */ faces: z.array(FaceSchema).max(MAX_FACES) };
+/** What the worker saw between two cuts of the camera. */
+export const SeenShotSchema = z.strictObject(shotFields).refine(hasPositiveLength, positiveLength);
+export const SeenShotsSchema = z.array(SeenShotSchema).max(MAX_SHOTS).refine((shots) => overlapIndexes(shots).length === 0, { error: "shots overlap" });
+
+/** Who is shown: everybody, the whole picture, or one person, counted from the left. */
+export const ShowSchema = z.union([z.enum(["all", "whole"]), z.int().min(0).max(MAX_FACES - 1)]);
+export const ViewSchema = z
+  .strictObject({ id: IdSchema, ...shotFields, show: ShowSchema })
+  .refine(hasPositiveLength, positiveLength)
+  .refine(({ show, faces }) => typeof show !== "number" || show < faces.length, { path: ["show"], error: "nobody is there" });
+
 /* ------------------------------ EDL document ------------------------------ */
 
 export const WordTokenSchema = z
@@ -476,6 +496,8 @@ export const EdlV1Schema = z
     // Auto Edit. Without defaults, so an older document stays exactly itself.
     protectedGaps: z.array(KeepSegmentSchema).max(200).optional(),
     speakerFocus: FocusPointSchema.optional(),
+    /** The shots of the source and who is shown in them. Only with `meta.picture`. */
+    views: z.array(ViewSchema).max(MAX_SHOTS).refine((views) => overlapIndexes(views).length === 0, { error: "views overlap" }).optional(),
     facts: z.array(FactSchema).max(100).optional(),
     scenes: z.array(SceneSchema).max(MAX_SCENES).optional(),
   })
@@ -710,6 +732,11 @@ export const EdlOperationSchema = z.discriminatedUnion("op", [
   }),
   z.strictObject({ op: z.literal("set_format"), format: z.enum(VIDEO_FORMATS) }),
   z.strictObject({
+    op: z.literal("set_view"),
+    viewIds: z.array(IdSchema).min(1).max(MAX_SHOTS).refine(isUnique, { error: "view ids must be unique" }),
+    show: ShowSchema,
+  }),
+  z.strictObject({
     op: z.literal("add_scene"),
     /** `returnsTo` may be "op:3" for a scene that operation 3 adds. */
     scene: z.strictObject(sceneFields).superRefine(checkScene),
@@ -748,6 +775,9 @@ export type CaptionStyle = z.infer<typeof CaptionStyleSchema>;
 export type TitleOverlay = z.infer<typeof TitleOverlaySchema>;
 export type SfxCue = z.infer<typeof SfxCueSchema>;
 export type EdlV1 = z.infer<typeof EdlV1Schema>;
+export type Face = z.infer<typeof FaceSchema>;
+export type SeenShot = z.infer<typeof SeenShotSchema>;
+export type View = z.infer<typeof ViewSchema>;
 export type Silence = z.infer<typeof SilenceSchema>;
 export type Analysis = z.infer<typeof AnalysisSchema>;
 export type TranscriptInputWord = z.infer<typeof TranscriptInputWordSchema>;

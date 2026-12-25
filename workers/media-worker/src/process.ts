@@ -41,6 +41,8 @@ interface RunOptions {
   signal?: AbortSignal;
   /** limit for stdout */
   maxOutputBytes?: number;
+  /** Takes stdout piece by piece instead. The program waits until each is done with. */
+  onOutput?: (chunk: Buffer) => Promise<void>;
   /** text for stdin. Without it, stdin is closed */
   input?: string;
   cwd?: string;
@@ -55,7 +57,7 @@ interface RunOptions {
  * @param args passed as they are, never through a shell
  */
 export function runProcess(file: string, args: string[], options: RunOptions): Promise<string> {
-  const { timeoutMs, signal, maxOutputBytes = 10_000_000, input, cwd, env } = options;
+  const { timeoutMs, signal, maxOutputBytes = 10_000_000, onOutput, input, cwd, env } = options;
   return new Promise((resolve, reject) => {
     if (signal?.aborted) return reject(new ProcessError("aborted"));
     const child = spawn(file, args, {
@@ -80,7 +82,18 @@ export function runProcess(file: string, args: string[], options: RunOptions): P
     const output: Buffer[] = [];
     let size = 0;
     let stderr = "";
+    let taken = Promise.resolve();
     child.stdout.on("data", (chunk: Buffer) => {
+      if (onOutput) {
+        child.stdout.pause();
+        // In a row, because Node.js resumes the output by itself when the program ends.
+        taken = taken.then(async () => {
+          if (failure) return;
+          await onOutput(chunk);
+          child.stdout.resume();
+        }).catch(() => stop("failed"));
+        return;
+      }
       size += chunk.length;
       if (size > maxOutputBytes) stop("output_too_large");
       else output.push(chunk);
@@ -98,7 +111,8 @@ export function runProcess(file: string, args: string[], options: RunOptions): P
       settle();
       reject(new ProcessError(error.code === "ENOENT" ? "not_found" : "failed"));
     });
-    child.on("close", (code) => {
+    child.on("close", async (code) => {
+      await taken;
       if (child.pid === undefined) return;
       settle();
       if (failure) reject(new ProcessError(failure, stderr));

@@ -413,6 +413,7 @@ const ADVICE: Partial<Record<PatchErrorCode, string>> = {
   unknown_asset: "There is no such image.",
   unknown_scene: "There is no such scene.",
   unknown_gap: "There is no such pause.",
+  unknown_view: "There is no such shot.",
   user_choice: "The user chose this. Leave it.",
   zero_frames: "This would remove the whole video.",
 };

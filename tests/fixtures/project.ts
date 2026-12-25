@@ -55,6 +55,17 @@ async function numberedClip() {
   const { durationMs, master, audio } = await numbered;
   return { title: "Numbered clip", master, audio, words, analysis: { sourceDurationMs: durationMs, silences } };
 }
+let wide: ReturnType<typeof makeNumberedMedia> | undefined;
+/** One person for two and a half seconds, then two of them. */
+async function peopleClip() {
+  wide ??= makeNumberedMedia(SECONDS, true);
+  const { durationMs, master, audio } = await wide;
+  const face = (x: number) => ({ x, y: 25, width: 12, height: 24 });
+  return {
+    title: "Two people", master, audio, words, analysis: { sourceDurationMs: durationMs, silences },
+    shots: [{ startMs: 0, endMs: 2_500, faces: [face(19)] }, { startMs: 2_500, endMs: durationMs, faces: [face(14), face(70)] }],
+  };
+}
 async function invoiceClip() {
   return { title: "Invoice clip", words: invoiceWords, ...(await ingestInvoices()) };
 }
@@ -67,10 +78,10 @@ export async function seedProject(
     /** A word whose time the speech provider did not give. */
     estimatedWordId = "",
     /** The invoice clip has a speaker and real speech, but no frame numbers. */
-    clip = "numbered" as "numbered" | "invoices",
+    clip = "numbered" as "numbered" | "invoices" | "people",
   } = {},
 ) {
-  const source = await (clip === "invoices" ? invoiceClip() : numberedClip());
+  const source = await (clip === "invoices" ? invoiceClip() : clip === "people" ? peopleClip() : numberedClip());
   const { title, master, audio, analysis } = source;
   const { sourceDurationMs: durationMs } = analysis;
   const [userId, id, jobId, versionId] = [1, 2, 3, 4].map(() => randomUUID()) as [
@@ -87,7 +98,8 @@ export async function seedProject(
   const spoken = source.words.map((word) =>
     word.id === estimatedWordId ? { ...word, timing: "interpolated" as const } : word,
   );
-  let edl = compileInitialEdl(spoken, analysis);
+  const seen = clip === "people" ? { picture: { width: 1_920, height: 1_080 }, shots: (await peopleClip()).shots } : {};
+  let edl = compileInitialEdl(spoken, analysis, "tight", seen);
   if (operations.length > 0) {
     const patched = applyPatch(edl, { summary: "seed", operations }, analysis, "seed");
     if (!patched.ok) throw new Error(patched.error.message);

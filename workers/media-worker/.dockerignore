@@ -12,4 +12,5 @@
 !packages/remotion/public/**
 !workers/media-worker/package.json
 !workers/media-worker/src/**
+!workers/media-worker/models/**
 !workers/media-worker/scripts/**

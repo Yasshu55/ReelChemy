@@ -10,6 +10,7 @@ import { ffmpeg, mediaTools } from "./media.ts";
 
 /** Nine bars of equal width. The first one is the lowest bit. */
 const BITS = 9;
+export const BARS = BITS;
 const BAR = 12;
 
 /** @param grayAt brightness at a share of the width */
@@ -24,15 +25,18 @@ export function numberAt(grayAt: (share: number) => number) {
 /**
  * The master and sound that ingest would store. At most 17 seconds, because
  * the bars count to 511.
+ *
+ * @param isWide 16:9, with the same number in its left and its right half
  */
-export function makeNumberedMedia(seconds: number) {
+export function makeNumberedMedia(seconds: number, isWide = false) {
   const { signal } = new AbortController();
   return withJobDirectory(async (directory) => {
     const clip = path.join(directory, "clip.mp4");
-    const width = BITS * BAR;
+    const width = BITS * BAR * (isWide ? 2 : 1);
+    const [height, size] = isWide ? [120, "1920:1080"] : [192, "1080:1920"];
     await ffmpeg([
       "-f", "lavfi", "-i",
-      `nullsrc=size=${width}x192:rate=30:duration=${seconds},format=gray,geq=lum='235*mod(floor(N/pow(2,floor(X/${BAR}))),2)',scale=1080:1920:flags=neighbor,format=yuv420p`,
+      `nullsrc=size=${width}x${height}:rate=30:duration=${seconds},format=gray,geq=lum='235*mod(floor(N/pow(2,mod(floor(X/${BAR}),${BITS}))),2)',scale=${size}:flags=neighbor,format=yuv420p`,
       // Never repeats, so a test can tell where in the clip a sound is from.
       "-f", "lavfi", "-i", `anoisesrc=color=pink:seed=7:amplitude=0.4:sample_rate=48000:duration=${seconds},lowpass=f=4000`,
       "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", clip,
@@ -53,12 +57,20 @@ export function makeNumberedMedia(seconds: number) {
  * @param png as wide as the picture
  */
 export function readFrameNumber(png: Buffer, width: number) {
-  const gray = execFileSync(
+  const gray = grayLine(png, width);
+  return numberAt((share) => gray[Math.floor(share * width)] ?? 0);
+}
+
+/** The brightness of each bar, by its position in the number. */
+export const readBits = (bars: ReadonlyMap<number, number>) => numberAt((share) => bars.get(Math.floor(share * BITS)) ?? 0);
+
+/** One line of brightness from a screenshot of a strip. */
+export function grayLine(png: Buffer, width: number): Buffer {
+  return execFileSync(
     mediaTools.FFMPEG_PATH,
     ["-v", "error", "-i", "-", "-vf", `scale=${width}:1`, "-f", "rawvideo", "-pix_fmt", "gray", "-"],
     { input: png, windowsHide: true },
   );
-  return numberAt((share) => gray[Math.floor(share * width)] ?? 0);
 }
 
 /** Reads the number of every frame of an exported video. */

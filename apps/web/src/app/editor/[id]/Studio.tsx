@@ -26,6 +26,7 @@ import { Export, lastJob } from "./Export";
 import { History } from "./History";
 import { Images } from "./Images";
 import { LeftOut } from "./LeftOut";
+import { People } from "./People";
 import { Preview, type Trial } from "./Preview";
 import { Transcript } from "./Transcript";
 import { useAssets } from "./useAssets";
@@ -219,6 +220,7 @@ function Workspace({
         <Export project={project} snapshot={snapshot} job={job} setJob={setJob} />
         <Images projectId={projectId} images={images} />
         <Chat snapshot={snapshot} store={store} />
+        <People edl={edl} store={store} player={player} />
         <Controls edl={edl} store={store} />
         <Transcript edl={edl} store={store} player={player} />
       </div>

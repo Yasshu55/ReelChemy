@@ -211,8 +211,13 @@ export const EdlV1Schema = z.strictObject({
   speakerFocus: z.strictObject({ x: Percent, y: Percent }).optional(), // integers 0–100
   facts: z.array(FactSchema).max(100).optional(),
   scenes: z.array(SceneSchema).max(80).optional(),
+  views: z.array(ViewSchema).max(600).optional(),   // ordered, no overlap. See "People"
 });
 ```
+
+### People
+
+A view is one shot of the source and who is shown in it: `{id, startMs, endMs, faces, show}`. `faces` has up to 8 boxes in percent of the picture, from left to right. Each covers every place where that face is during the shot. The worker finds them (§7.1), the first EDL copies them, and no operation changes them. `show` is `all` (the default), `whole` (the whole picture) or the position of one face. The user chooses who is shown. A model never does. How it is drawn is worked out from the faces and the window (§7.7), so no crop is stored.
 
 ### Scenes, facts and lettering
 
@@ -310,6 +315,7 @@ The following table defines the allowed fields after the literal `op` discrimina
 | set_gap_protected | gapId, protected boolean |
 | set_speaker_focus | focus with x and y, or null. Manual edits only |
 | set_format | format, `vertical` or `horizontal`. Manual edits only. Captions that are still where a new project puts them move to their place in the other format |
+| set_view | viewIds, show. Manual edits only. `show` must name a face that every one of these shots has |
 | add_scene | scene matching Scene without id |
 | update_scene | id, patch with a nonempty subset of Scene fields except id |
 | remove_scene | id |
@@ -536,7 +542,11 @@ The dashboard has one box for the video, up to 8 pictures with a note each, a wi
 
 In workers/media-worker/src/ingest.ts, use shell-free spawn or execFile with explicit argument arrays. Probe actual video and audio streams with ffprobe before any paid transcription. Enforce 1–524288000 bytes, up to 300 s inclusive. Reject above 305 s immediately as a hard safety guard. Reject (300,305] before STT as over product limit. Set meta.sourceDurationMs.max to 300000. Deadlines grow with the file (4 s for each MiB over 100) and with the export (7.5 s for each second over a minute), up to one hour. Reject missing or inconsistent durations unless bounded decoding establishes the actual duration. Cap decoded dimensions, frames, execution time and scratch space. Check actual streams, rotation and decodability.
 
-Align video and audio to one zero-based presentation clock, preserving relative stream offsets with padding or trimming. From that clock create a private, immutable fast-start H.264 yuv420p 30 fps CFR playback master with rotation applied and a 48 kHz PCM audio sidecar. Convert every kind of color, including HDR, to limited-range BT.709 and tag it, because browsers and the renderer read other kinds differently. The worker reports the size of the master, and the first EDL keeps it in `meta.picture`. Use this master for both preview and export to avoid browser codec gaps, variable-frame-rate seek errors and raw PUT replacement. Derive 16 kHz mono PCM WAV for STT and silencedetect=noise=-32dB:d=0.15 from the same audio. Clamp, sort and union overlapping silences, close trailing silence at EOF and store even the 150–349 ms events. Keep millisecond source time throughout analysis.
+Align video and audio to one zero-based presentation clock, preserving relative stream offsets with padding or trimming. From that clock create a private, immutable fast-start H.264 yuv420p 30 fps CFR playback master with rotation applied and a 48 kHz PCM audio sidecar. Convert every kind of color, including HDR, to limited-range BT.709 and tag it, because browsers and the renderer read other kinds differently. The worker reports the size of the master, and the first EDL keeps it in `meta.picture`. Use this master for both preview and export to avoid browser codec gaps, variable-frame-rate seek errors and raw PUT replacement. 
+
+**Shots and faces.** `workers/media-worker/src/faces` looks at the master while the files are uploaded and transcribed. FFmpeg measures how much each frame differs from the one before. YuNet finds the faces in every 10th frame (every 15th above 90 s) and at both ends of each sure cut. A cut that is hard to see, as between two cameras in a dark studio, is recognized when the faces jump at the same time. The network runs in plain TypeScript in worker threads, without a native library, and its numbers are checked against ONNX Runtime. If this fails, the job goes on, and the video is shown whole.
+
+Derive 16 kHz mono PCM WAV for STT and silencedetect=noise=-32dB:d=0.15 from the same audio. Clamp, sort and union overlapping silences, close trailing silence at EOF and store even the 150–349 ms events. Keep millisecond source time throughout analysis.
 
 [FFmpeg filter definitions](https://ffmpeg.org/ffmpeg-filters.html#silencedetect)
 
@@ -587,10 +597,11 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 ### 7.7 Scenes
 
 - **One composition.** Layouts and elements are components in `packages/remotion/src/scenes`. Every value they draw is a function of the frame and the props. No clock, no randomness, no state from the frame before, no network at draw time.
-- **The speaker never restarts.** A layout change moves, scales and clips the one muted video layer of §7.4. It does not mount a second video, and the sequence and seek rules stay the same.
+- **The speaker never restarts.** A layout change moves, scales and clips the one muted video layer of §7.4, and the sequence and seek rules stay the same. A second person or a blurred background is a further layer of the same video. It is mounted only while it is needed.
+- **Nobody is cut in half.** In every window and frame, a face is completely in the picture or completely out of it. For a view, take the first of these that works: a crop with everybody who is shown; a part of the window for each person, rows in a high window, columns in a wide one, a square for four; the same, smaller, above the caption, with a blurred copy behind it; the whole picture, with a blurred copy filling the rest. The first two must also keep the caption off the faces. A video that already has the shape of its window is not cropped. A zoom stops before it would cut a face.
 - **Formats.** Everything that depends on the shape of the picture is in one `Stage` in `stage.ts`. In a horizontal video the graphic is beside the speaker, not above. The scenes stay the same when the format changes.
 - **Movement.** Layout changes take 10 frames. They start 7 frames before the first word of the scene, so the caption finds its place clear, and a finished phrase leaves before the move. `push_in` grows the picture by 5 % over the scene. `punch_in` grows it by 8 % within 6 frames of its word. Every element holds still for at least 12 frames before it leaves. A `full` clip that comes within 15 frames of the start of its scene is there from the start of the move, so no empty page shows.
-- **Crop.** Center the speaker on `speakerFocus`, in percent of the picture as it is cropped to the format. Without one, use 50 % across and 35 % down, where a face is in most selfie videos. Keep the existing crop for documents without scenes.
+- **Crop.** Center the speaker on `speakerFocus`, in percent of the picture as it is cropped to the format. In a video with views it applies to shots of one person. Without one, use 50 % across and 35 % down, where a face is in most selfie videos. Documents without views keep this crop.
 - **Style.** `packages/remotion/src/theme.ts` holds the one default style: off-white grid paper, ink, white cards and one accent. The accent is the highlight color of the user if it can be read on paper. On paper, a focus in a caption is white text on a block of the accent.
 - **Evidence.** The newest picture is large. Earlier ones step aside, small and pale, with an arrow to the next. A circle or highlight is drawn on its word. If the marked part would be too small to read on a phone, the picture moves closer to it.
 - **Images.** The Player and the export load the same normalized files, named by asset ID. The editor waits for them before it plays a scene, and shows which image is missing.
