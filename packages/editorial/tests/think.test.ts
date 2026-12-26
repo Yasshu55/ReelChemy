@@ -2,7 +2,7 @@
 import { applyPatch, compileInitialEdl, type EdlV1, normalizeWords } from "@reelchemy/edl";
 import { describe, expect, it } from "vitest";
 import {
-  applyGroups, askForBetter, askToCheck, chooseStills, describeCamera, describePlan, firstChoice, type Group, MAX_STILLS,
+  applyGroups, askForBetter, askToCheck, CHECK_SYSTEM, CHECK_WITH_REFERENCE_SYSTEM, chooseStills, describeCamera, describePlan, firstChoice, type Group, MAX_STILLS,
   type PlanContext, readBetter, readCriticism, readFaults, readPlan, readStory, sceneOf, storyPart, withoutWeak,
 } from "../src/index.ts";
 
@@ -126,6 +126,26 @@ describe("the last look", () => {
     expect(question).toContain('"giant"');
     expect(question).toContain("only the speaker, with the caption");
     expect(question).not.toContain(id(3));
+  });
+
+  it("keeps the stills of a reference apart from those of the video", () => {
+    const stills = chooseStills(done);
+    const question = askToCheck(stills, done, [], 5);
+    expect(question).toMatch(/^The first 5 pictures are from the reference and have no number\. .* still 1 is picture 6\.\nThe stills:\n/);
+    expect(question.endsWith(askToCheck(stills, done, []))).toBe(true);
+    // Without one, nothing has changed.
+    expect(CHECK_SYSTEM).not.toMatch(/reference/);
+    expect(CHECK_WITH_REFERENCE_SYSTEM.startsWith(CHECK_SYSTEM)).toBe(true);
+  });
+
+  it("takes a fault against the reference only if there is one, and only for a scene", () => {
+    const stills = [{ frame: 5, firstWordId: id(0) }, { frame: 90, firstWordId: null }];
+    const answer = JSON.stringify({ faults: [1, 2].map((still) => ({ still, fault: "off_reference", what: "Pale colors.", caption: null })) });
+    expect(readFaults(answer, stills, 4)).toEqual([{ still: stills[0], kind: "off_reference", what: "Pale colors.", caption: null }]);
+    expect(readFaults(answer, stills)).toEqual([]);
+    // Another fault of the same still counts then.
+    const both = JSON.stringify({ faults: [{ still: 2, fault: "off_reference", what: "x", caption: null }, { still: 2, fault: "covers_face", what: "y", caption: "up" }] });
+    expect(readFaults(both, stills, 4)).toMatchObject([{ kind: "covers_face", caption: "up" }]);
   });
 
   it("reads one fault for each still, and moves the caption only where the speaker is alone", () => {

@@ -53,6 +53,8 @@ const replace = (plan: Plan, id: string, group: Group): Plan => ({ ...plan, grou
 const leaveOut = (plan: Plan, group: Group): Plan => replace(plan, group.id, { ...group, uncertain: true });
 
 export interface Look {
+  /** Stills of the reference of the style. None if it has none. */
+  references?: readonly LlmImage[];
   draw: (edl: EdlV1, frames: readonly number[], endsAt: number) => Promise<LlmImage[] | null>;
 }
 
@@ -62,7 +64,7 @@ export async function checkEdit(
   run: ModelRun,
   context: PlanContext,
   { plan, settled }: { plan: Plan; settled: Settled },
-  { draw }: Look,
+  { draw, references = [] }: Look,
 ): Promise<{ plan: Plan; settled: Settled | null; checks: EditChecks }> {
   const endsAt = Date.now() + CHECK_TIME_MS;
   const unseen = (skipped: EditChecks["skipped"], stills = 0) => ({ plan, settled, checks: { skipped, stills, found: 0, fixed: 0 } });
@@ -71,7 +73,7 @@ export async function checkEdit(
   const look = async (edl: EdlV1, stills: readonly Still[]): Promise<Fault[] | "no_stills" | "no_answer"> => {
     const pictures = await draw(edl, stills.map(({ frame }) => frame), endsAt);
     if (!pictures) return "no_stills";
-    return (await findFaults(llm, run, { stills, pictures, edl, images: context.images, guide: context.guide })) ?? "no_answer";
+    return (await findFaults(llm, run, { stills, pictures, references, edl, images: context.images, guide: context.guide })) ?? "no_answer";
   };
 
   const stills = chooseStills(settled.edl);

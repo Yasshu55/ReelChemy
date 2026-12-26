@@ -30,6 +30,7 @@ import { makePlan, readBase, recordRun } from "./proposals";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
 import { beginRender } from "./render";
+import { readReferences } from "./references";
 import { drawStills } from "./stills";
 import { ownStyle } from "./style-rules";
 import { recordWorkerTime } from "./telemetry";
@@ -273,7 +274,9 @@ async function makeEdit(
   if (!first) return "no_ideas";
   await move({ step: "checking" });
   const looking = newRun();
+  const references = llm.canSee ? await readReferences(context, userId, first.edl.style?.id) : [];
   const { settled, checks, plan: checked } = await checkEdit(llm, looking, sees, { plan, settled: first }, {
+    references,
     draw: async (edl, frames, endsAt) => {
       const startedAt = Date.now();
       const stills = await drawStills(context, owner, edl, frames, endsAt);

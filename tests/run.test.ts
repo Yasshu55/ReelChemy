@@ -17,7 +17,7 @@ import { ingestTools } from "../apps/web/tests/ingest.ts";
 import { createTestDb } from "../apps/web/tests/pglite.ts";
 import { failed, renderTools } from "../apps/web/tests/render.ts";
 import { findStyle } from "../apps/web/src/styles/index.ts";
-import { CHECK_SYSTEM, CRITIC_SYSTEM, LOOK_SYSTEM, PICK_SYSTEM, STORY_SYSTEM, SYSTEM } from "../packages/editorial/src/index.ts";
+import { CHECK_SYSTEM, CHECK_WITH_REFERENCE_SYSTEM, CRITIC_SYSTEM, LOOK_SYSTEM, PICK_SYSTEM, STORY_SYSTEM, SYSTEM } from "../packages/editorial/src/index.ts";
 import { assetIdsOf, compileInitialEdl } from "../packages/edl/src/index.ts";
 import { STOCK_HOSTS as WORKER_HOSTS } from "../workers/media-worker/src/clip.ts";
 import { commonsVideo } from "./fixtures/commons.ts";
@@ -48,7 +48,9 @@ let wikimedia: "up" | "down";
 let looks: ((question: string) => object)[];
 let stillsOutcome: "drawn" | "refused" | "broken";
 let framesOutcome: typeof stillsOutcome;
-const NAMES = new Map([[LOOK_SYSTEM, "look"], [STORY_SYSTEM, "story"], [CRITIC_SYSTEM, "critic"], [PICK_SYSTEM, "pick"], [CHECK_SYSTEM, "check"]]);
+/** What storage holds of references, by the end of the key. */
+let references: Record<string, () => Response>;
+const NAMES = new Map([[LOOK_SYSTEM, "look"], [STORY_SYSTEM, "story"], [CRITIC_SYSTEM, "critic"], [PICK_SYSTEM, "pick"], [CHECK_SYSTEM, "check"], [CHECK_WITH_REFERENCE_SYSTEM, "check"]]);
 const kindOf = ({ system }: LlmRequest) => NAMES.get(system) ?? "plan";
 const kinds = () => asked.map(kindOf);
 const plans = () => asked.filter((one) => kindOf(one) === "plan");
@@ -64,7 +66,7 @@ const llm: LlmProvider = {
     if (request.system === PICK_SYSTEM) return { text: JSON.stringify({ picks }), usage, latencyMs: 5 };
     if (request.system === STORY_SYSTEM) return { text: JSON.stringify(story()), usage, latencyMs: 5 };
     if (request.system === CRITIC_SYSTEM) return { text: JSON.stringify({ weak: [], missing: [] }), usage, latencyMs: 5 };
-    if (request.system === CHECK_SYSTEM) return { text: JSON.stringify(looks.shift()?.(request.messages[0]!.content) ?? { faults: [] }), usage, latencyMs: 5 };
+    if (kindOf(request) === "check") return { text: JSON.stringify(looks.shift()?.(request.messages[0]!.content) ?? { faults: [] }), usage, latencyMs: 5 };
     if (request.messages[0]!.content.includes("Somebody looked at the finished video")) return { text: JSON.stringify(another), usage, latencyMs: 5 };
     if (plan instanceof Error) throw plan;
     return { text: JSON.stringify(plan), usage, latencyMs: 5 };
@@ -86,6 +88,10 @@ const send: typeof fetch = async (input, init) => {
     return framesOutcome === "broken" ? new Response("{}") : Response.json({ stills: job.frames.map(() => "BBBB") });
   }
   if (url.pathname === "/jobs/frames" && framesOutcome === "refused") return new Response(null, { status: 404 });
+  if (url.pathname.includes("/styles/")) {
+    const key = Object.keys(references).find((end) => url.pathname.endsWith(end));
+    return key ? references[key]!() : new Response(null, { status: 404 });
+  }
   if (url.pathname.endsWith("/stills.json")) {
     const job = tools.jobs.findLast(({ kind }) => kind === "stills") as unknown as { frames: number[] };
     return stillsOutcome === "broken" ? new Response("{}") : Response.json({ stills: job.frames.map(() => "AAAA") });
@@ -157,7 +163,7 @@ const withClip = () => {
 
 beforeEach(() => {
   [plan, picks, asked, searches, clipOutcome, wikimedia] = [goodAnswer(), [1], [], [], "ready", "up"];
-  [another, looks, stillsOutcome, framesOutcome] = [{}, [], "drawn", "drawn"];
+  [another, looks, stillsOutcome, framesOutcome, references] = [{}, [], "drawn", "drawn", {}];
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -572,6 +578,55 @@ describe("the run", () => {
     await driveRun(context, third.id);
     expect(scenesOf(third)).toContain("comparison+takeaway");
     expect((await runOf(third)).checks).toMatchObject({ found: 1, fixed: 0 });
+  });
+
+  it("compares the edit with the stills of its reference, if the style has them", async () => {
+    const theme = Array.from({ length: 8 }, (_, index) => `REF${index}`);
+    references = { "/styles/themes/paper/stills.json": () => Response.json({ stills: theme }) };
+    let question = "";
+    looks = [(asks) => {
+      question = asks;
+      return faultIn("comparison", "off_reference")(asks.slice(asks.indexOf("The stills:")));
+    }];
+    another = calmer();
+    const project = await processed();
+    await driveRun(context, project.id);
+    // Six at most, first, and named as what they are. The edit has its own stills after them.
+    const checks = asked.filter((one) => kindOf(one) === "check");
+    expect(checks.map(({ system }) => system)).toEqual([CHECK_WITH_REFERENCE_SYSTEM, CHECK_WITH_REFERENCE_SYSTEM]);
+    const images = checks[0]!.messages[0]!.images!.map(({ base64 }) => base64);
+    expect(images.slice(0, 7)).toEqual([...theme.slice(0, 6), "AAAA"]);
+    expect(question).toContain("The first 6 pictures are from the reference");
+    expect(checks[1]!.messages[0]!.images).toHaveLength(7);
+    // The scene gets another idea, and the records count every picture.
+    expect(scenesOf(project)).toEqual(["", "paper_stack", "", ""]);
+    const { checks: told } = await runOf(project);
+    expect(told).toMatchObject({ skipped: null, stills: images.length - 6, found: 1, fixed: 1 });
+    const rows = await db.select().from(pipelineRuns).where(eq(pipelineRuns.projectId, project.id));
+    expect(rows.filter(({ step }) => step === "check").map(({ images: count }) => count).sort()).toEqual([images.length, 7].sort());
+    // They are for the model alone.
+    expect(JSON.stringify(tools.jobs)).not.toMatch(/styles\/themes|REF0/);
+  });
+
+  it("keeps a scene that is only unlike the reference if no idea is better, and checks as before without stills", async () => {
+    references = { "/styles/themes/paper/stills.json": () => Response.json({ stills: ["REF"] }) };
+    looks = [(asks) => faultIn("comparison", "off_reference")(asks.slice(asks.indexOf("The stills:")))];
+    another = { summary: "x", groups: [] };
+    const project = await processed();
+    await driveRun(context, project.id);
+    expect(scenesOf(project)).toContain("comparison+takeaway");
+    expect((await runOf(project)).checks).toMatchObject({ found: 1, fixed: 0 });
+
+    for (const answer of [undefined, () => new Response("{}"), () => new Response(null, { status: 500 })]) {
+      references = answer ? { "/styles/themes/paper/stills.json": answer } : {};
+      [asked, looks] = [[], [faultIn("comparison", "off_reference")]];
+      const plain = await processed();
+      await driveRun(context, plain.id);
+      const [check] = asked.filter((one) => kindOf(one) === "check");
+      expect(check!.system).toBe(CHECK_SYSTEM);
+      expect(check!.messages[0]!.images!.every(({ base64 }) => base64 === "AAAA")).toBe(true);
+      expect((await runOf(plain)).checks).toMatchObject({ skipped: null, found: 0 });
+    }
   });
 
   it("moves a caption off a face, looks again, and moves it further if it has to", async () => {

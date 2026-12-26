@@ -2,7 +2,7 @@
 // whether the finished edit has a fault.
 // What is asked, and how the answers are checked, is in packages/editorial.
 import {
-  askToCheck, askToLook, askToPick, CHECK_SYSTEM, type ClipChoice, type Fault, LOOK_SYSTEM, PICK_SYSTEM, type PlanImage, readFaults, readLook, readPicks, type Seen, type Still, stylePart,
+  askToCheck, askToLook, askToPick, CHECK_SYSTEM, CHECK_WITH_REFERENCE_SYSTEM, type ClipChoice, type Fault, LOOK_SYSTEM, PICK_SYSTEM, type PlanImage, readFaults, readLook, readPicks, type Seen, type Still, stylePart,
 } from "@reelchemy/editorial";
 import type { EdlV1 } from "@reelchemy/edl";
 import { CALLS } from "./limits";
@@ -47,11 +47,16 @@ export async function pickClips(
   return answer.ok ? answer.reading.picks : null;
 }
 
-/** The faults in stills of a finished edit. Null if nobody could look at any. */
+/**
+ * The faults in stills of a finished edit. Null if nobody could look at any.
+ * @param references stills of the video whose look is wanted. They go with every
+ * question, before the others, so that a vendor that keeps the start of a
+ * message has them the next time.
+ */
 export async function findFaults(
   llm: LlmProvider,
   run: ModelRun,
-  { stills, pictures, edl, images, guide }: { stills: readonly Still[]; pictures: readonly LlmImage[]; edl: EdlV1; images: readonly PlanImage[]; guide: string | undefined },
+  { stills, pictures, references = [], edl, images, guide }: { stills: readonly Still[]; pictures: readonly LlmImage[]; references?: readonly LlmImage[]; edl: EdlV1; images: readonly PlanImage[]; guide: string | undefined },
 ): Promise<Fault[] | null> {
   const style = stylePart(edl.style, guide);
   const parts = Array.from({ length: Math.ceil(stills.length / STILLS_AT_ONCE) }, (_, index) => index * STILLS_AT_ONCE);
@@ -64,12 +69,12 @@ export async function findFaults(
         {
           step: "check",
           ...CALLS.check,
-          system: CHECK_SYSTEM,
+          system: references.length > 0 ? CHECK_WITH_REFERENCE_SYSTEM : CHECK_SYSTEM,
           style,
-          messages: [{ role: "user", content: askToCheck(own, edl, images), images: pictures.slice(from, from + STILLS_AT_ONCE) }],
+          messages: [{ role: "user", content: askToCheck(own, edl, images, references.length), images: [...references, ...pictures.slice(from, from + STILLS_AT_ONCE)] }],
         },
         (text) => {
-          const faults = readFaults(text, own);
+          const faults = readFaults(text, own, references.length);
           return { faults, isValid: faults !== null };
         },
       );

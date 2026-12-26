@@ -15,6 +15,7 @@ import { respond } from "../apps/web/src/lib/http.ts";
 import type { LlmProvider, LlmRequest } from "../apps/web/src/lib/llm/types.ts";
 import { LlmError } from "../apps/web/src/lib/llm/types.ts";
 import { driveRun, requestRun } from "../apps/web/src/lib/run.ts";
+import { readReferences } from "../apps/web/src/lib/references.ts";
 import { guideFor } from "../apps/web/src/lib/style-rules.ts";
 import { addReference, receiveReferenceEvent, type ReferenceTicket, removeUserStyle, showUserStyles, startReference, type UserStyleView, writeStyle } from "../apps/web/src/lib/user-styles.ts";
 import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
@@ -288,6 +289,28 @@ describe("the style", () => {
     expect(calls.map(({ method, path }) => `${method} ${path}`).sort()).toEqual([...keys, `raw/${user.id}/${id}.mp4`].map((key) => `DELETE /${env.R2_BUCKET}/${key}`).sort());
     expect(await list(user)).toEqual([]);
     expect(await guideFor(db, user.id, style, [])).toBeUndefined();
+  });
+});
+
+describe("the stills for the check", () => {
+  it("go only to an edit of their owner, and are missing rather than in the way", async () => {
+    const { user, id, styleId } = await made();
+    const { stillKeys } = (await rowOf(id))!;
+    const seen: string[] = [];
+    let answer = () => new Response(new Uint8Array([1, 2]));
+    const reading = { env, db, send: (async (url) => (seen.push(new URL(String(url)).pathname), answer())) as typeof fetch };
+    expect(await readReferences(reading, user.id, styleId)).toEqual(stillKeys.map(() => ({ type: "image/jpeg", base64: "AQI=" })));
+    expect(seen.sort()).toEqual(stillKeys.map((key) => `/${env.R2_BUCKET}/${key}`).sort());
+    seen.length = 0;
+    expect(await readReferences(reading, (await tools.newUser()).id, styleId)).toEqual([]);
+    expect(await readReferences(reading, user.id, undefined)).toEqual([]);
+    expect(seen).toEqual([]);
+    answer = () => new Response(null, { status: 404 });
+    expect(await readReferences(reading, user.id, styleId)).toEqual([]);
+    answer = () => {
+      throw new TypeError("offline");
+    };
+    expect(await readReferences(reading, user.id, styleId)).toEqual([]);
   });
 });
 

@@ -30,7 +30,8 @@ Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for ea
   - Still open, for the owner: run `pnpm styles:reference` with `--store` for our own styles, because their reference videos are not in the repository.
 - [x] **U.9 Keyframes.** Up to 20 for the storyboard and 6 for each part of the plan.
   - Schema: `0016_keyframes` adds the stage `keyframes` to `pipeline_runs`. Env: none. Deploy the worker too: it has a new kind of job, `frames`. Without it an edit is planned from the words alone. Instructions `director-12`.
-- [ ] **U.10 Compare with the reference.** The stills of the style in the check for faults. Limits unchanged: 36 stills, 6 fixes, two looks.
+- [x] **U.10 Compare with the reference.** The stills of the style in the check for faults. Limits unchanged: 36 stills, 6 fixes, two looks.
+  - No migration and no env change. Instructions `director-14`. Our own styles have no stills until the owner runs `pnpm styles:reference <style> <video> --store`. Until then the check is as before.
 - [x] **U.11 Whisper on Modal.** In the image, checked by `scripts/check-container.ts`. Selectable for each project.
   - Status: the image was built and checked with Docker on Linux, without a network. It was not deployed to Modal. A second FFmpeg (9.1) runs Whisper, so the other jobs keep theirs. With two or more in `STT_PROVIDERS`, the start box offers the choice.
   - Found on the way: FFmpeg 8 cuts words in pieces, so it is refused now. No database change. Env: `STT_PROVIDERS` (web), `WHISPER_FFMPEG_PATH` and `WHISPER_THREADS` (worker), all optional.
