@@ -38,3 +38,7 @@ Thumbs.db
 
 # Test clips can hold a real person's voice
 tests/fixtures/local/
+
+# Videos of others and of the owner. Only measured numbers and our own words go into styles/.
+References/
+Raw-Clips/

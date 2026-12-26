@@ -77,7 +77,7 @@ describe("the summary of a run", () => {
       row({ step: "idea", runId: null }), row({ runId: null }),
     ]);
     const counts = Object.fromEntries(Object.entries(result.stages).map(([name, stage]) => [name, stage?.calls ?? 0]));
-    expect(counts).toEqual({ pictures: 1, storyboard: 1, plan: 2, critic: 1, better: 1, clips: 1, check: 2, chat: 2, other: 2 });
+    expect(counts).toEqual({ style: 0, pictures: 1, storyboard: 1, plan: 2, critic: 1, better: 1, clips: 1, check: 2, chat: 2, other: 2 });
     expect(result.total).toMatchObject({ calls: 9, failed: 1, images: 17, cost: { known: expect.closeTo(0.09, 9), missing: 0 }, uncachedInput: { known: 900, missing: 0 } });
   });
 
@@ -94,7 +94,7 @@ describe("the summary of a run", () => {
       row({ ...other, stage: "render", attemptId: "e1", latencyMs: 99_000, createdAt: at(200) }),
       row({ ...other, stage: "render", attemptId: "e2", latencyMs: 70_000, createdAt: at(300) }),
     ]);
-    expect(worker).toEqual({ ingest: 30_000, transcription: 12_000, keyframes: 2_000, stills: 9_000, export: 70_000 });
+    expect(worker).toEqual({ ingest: 30_000, transcription: 12_000, reference: null, keyframes: 2_000, stills: 9_000, export: 70_000 });
     expect(total.calls).toBe(0);
     // The transcription is a part of the ingest.
     expect(workedMs).toBe(111_000);
@@ -158,7 +158,7 @@ describe("the script", async () => {
     await db.insert(users).values({ id: userId, email: "a@report.test" });
     for (const model of ["sonnet", "opus"]) {
       const { id: projectId } = await createUploadProject(db, { userId, title: "Invoices", extension: "mp4", expectedBytes: 1 });
-      await saveRun(db, { userId, projectId }, { mode: "full", model, pace: "gentle", format: "auto", style: "paper", footage: false, wish: null, tag: "clip 1" });
+      await saveRun(db, { userId, projectId }, { mode: "full", model, pace: "gentle", format: "auto", style: "paper", footage: false, wish: null, tag: "clip 1", referenceStyleId: null });
       const call = { step: "plan", startedAt: now, latencyMs: 1_500, usage: usage({ uncachedInputTokens: 1_000, outputTokens: 1_000 }), images: 0, retry: 0, errorCode: null } as const;
       const run: ModelRun = { calls: [call, { ...call, usage: NO_USAGE, errorCode: "llm_timeout" }], latencyMs: 3_000, usage: NO_USAGE, schemaValidFirstPass: true, repairs: 0 };
       await recordModelRun(db, { stage: "ai_plan", userId, projectId, attemptId: randomUUID(), runId: randomUUID() }, { name: "anthropic", model: `claude-${model}-5-6`, effort: "high" }, run, "llm_timeout");

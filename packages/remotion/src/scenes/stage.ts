@@ -1,5 +1,4 @@
 import { buildSchedule, type EdlV1, FORMATS, formatOf, type Scene, sceneStatus, STYLE_LAYOUTS, type StyleBox, StyleSchema, type Transition, type VideoFormat } from "@reelchemy/edl";
-import { Easing } from "remotion";
 import { hasPanel, ORIGINAL, type Theme, themeIn, themeOfTiles } from "../theme.ts";
 
 /*
@@ -246,8 +245,11 @@ export const shotIndexAt = (shots: readonly Shot[], frame: number) =>
   shots.findIndex(({ startFrame, endFrame }) => frame >= startFrame && frame < endFrame);
 
 const clamp = (value: number) => Math.min(1, Math.max(0, value));
-const glide = Easing.inOut(Easing.cubic);
-const settle = Easing.out(Easing.cubic);
+// As Remotion's Easing. Written here, because the server checks styles with this
+// file, where the parts of Remotion that need a browser's React do not load.
+const cubic = (value: number) => value * value * value;
+const glide = (value: number) => (value < 0.5 ? cubic(value * 2) / 2 : 1 - cubic((1 - value) * 2) / 2);
+const settle = (value: number) => 1 - cubic(1 - value);
 
 /**
  * How far an arrival is, from 0 to 1. Visible from its first frame. Shortened

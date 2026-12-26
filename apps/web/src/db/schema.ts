@@ -5,7 +5,10 @@ import type {
   EdlPatchResponse,
   EdlV1,
   Silence,
+  ReferenceMeasures,
   Stretch,
+  Style,
+  StyleBeat,
   Transcript,
 } from "@reelchemy/edl";
 import type { EditChecks } from "../lib/check";
@@ -60,7 +63,7 @@ const STT_MODES = [
 const EDL_SOURCES = ["initial_auto", "manual_ui", "ai_prompt", "ai_director"] as const;
 const RENDER_STATUSES = ["queued", "rendering", "completed", "failed"] as const;
 /** "transcription" is a part of the ingest with the same attempt, so their times must not be added. */
-const PIPELINE_STAGES = ["ingest", "transcription", "ai_patch", "render", "ai_plan", "asset", "stills", "keyframes"] as const;
+const PIPELINE_STAGES = ["ingest", "transcription", "ai_patch", "render", "ai_plan", "asset", "stills", "keyframes", "reference"] as const;
 const ASSET_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
 const CUTOUT_STATUSES = ["processing", "ready", "failed"] as const;
 const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4", "audio/mpeg", "audio/mp4", "audio/wav"] as const;
@@ -70,7 +73,8 @@ export const RUN_PACES = ["gentle", "tight"] as const;
 /** "auto" takes the format that is nearest to the shape of the upload. */
 export const RUN_FORMATS = ["auto", "vertical", "horizontal"] as const;
 /** In this order. A captions run goes from "waiting" to "export". */
-const RUN_STEPS = ["waiting", "pictures", "storyboard", "planning", "clips", "checking", "saving", "export", "rendering", "failed"] as const;
+const RUN_STEPS = ["waiting", "style", "pictures", "storyboard", "planning", "clips", "checking", "saving", "export", "rendering", "failed"] as const;
+const USER_STYLE_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
 const PROPOSAL_STATUSES = ["planning", "ready", "failed", "approved", "dismissed"] as const;
 const PIPELINE_STATUSES = ["success", "error"] as const;
 const CREDIT_REASONS = [
@@ -319,7 +323,7 @@ export const styleRules = pgTable(
   {
     id: id(),
     userId: userId(),
-    /** The ID of a folder. A rule outlives a folder that is taken away. */
+    /** The ID of a folder or of a private style. A rule outlives a folder that is taken away. */
     styleId: text().notNull(),
     rule: text().notNull(),
     /** The look of the captions that came with it. */
@@ -340,6 +344,48 @@ export const stockSearches = pgTable("stock_searches", {
   expiresAt: timestamptz().notNull(),
 });
 
+/** Private styles, each made from a reference video of the user (SPEC.md §6.10). */
+export const userStyles = pgTable(
+  "user_styles",
+  {
+    id: id(),
+    userId: userId(),
+    /** With whose raw footage it was uploaded. What it costs is recorded there. */
+    projectId: uuid(),
+    status: text({ enum: USER_STYLE_STATUSES }).notNull().default("uploading"),
+    /** When the user confirmed the right to use the video. Nothing is taken without it. */
+    rightsConfirmedAt: timestamptz().notNull(),
+    rawKey: text().notNull(),
+    expectedBytes: integer().notNull(),
+    // Set when it is processed.
+    rawEtag: text(),
+    jobId: uuid().unique(),
+    /** Of the worker, and then of the model that writes the style. */
+    deadline: timestamptz(),
+    measuresJson: jsonb().$type<ReferenceMeasures>(),
+    // Set once it is ready.
+    name: text(),
+    styleJson: jsonb().$type<Style>(),
+    /** What the AI reads: the rules, the measured numbers and the beats. */
+    guide: text(),
+    beatsJson: jsonb().$type<StyleBeat[]>(),
+    /** Under a prefix that does not expire. */
+    stillKeys: text().array().notNull().default(sql`'{}'::text[]`),
+    errorCode: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index().on(t.userId),
+    foreignKey({
+      name: "user_styles_project_fk",
+      columns: [t.projectId, t.userId],
+      foreignColumns: [projects.id, projects.userId],
+    }),
+    oneOf("user_styles_status_check", t.status, USER_STYLE_STATUSES),
+    check("user_styles_ready_check", sql`${t.status} <> 'ready' or (${t.name} is not null and ${t.styleJson} is not null and ${t.guide} is not null)`),
+  ],
+);
+
 /** The way of one project from upload to MP4 without a click. */
 export const editRuns = pgTable(
   "edit_runs",
@@ -353,8 +399,10 @@ export const editRuns = pgTable(
     model: text().notNull(),
     pace: text({ enum: RUN_PACES }).notNull(),
     format: text({ enum: RUN_FORMATS }).notNull().default("auto"),
-    /** The folder in styles/. It can be gone later, so nothing here checks it. */
+    /** The folder in styles/, or a private style. It can be gone later, so nothing here checks it. */
     style: text().notNull().default("paper"),
+    /** A style that is still being made from a reference video. If that fails, `style` stays. */
+    referenceStyleId: uuid().references(() => userStyles.id, { onDelete: "set null" }),
     /** Whether clips from public libraries may be shown. */
     footage: boolean().notNull(),
     wish: text(),

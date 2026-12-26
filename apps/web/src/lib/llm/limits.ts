@@ -15,6 +15,8 @@ const LOOKING = { maxOutputTokens: 8_000, timeoutMs: 180_000 };
  */
 export const CALLS = {
   picture: LOOKING,
+  /** A style from the pictures of a reference video. */
+  style: THINKING,
   storyboard: THINKING,
   plan: PLANNING,
   critic: THINKING,

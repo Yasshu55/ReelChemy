@@ -16,6 +16,7 @@ import {
 } from "../db/projects";
 import { findRunCut } from "../db/runs";
 import { listRules } from "../db/style-rules";
+import { findReadyStyle } from "../db/user-styles";
 import { DEFAULT_STYLE, findStyle } from "../styles";
 import { requireAuth } from "./auth";
 import type { WebEnv } from "./env";
@@ -124,7 +125,7 @@ const accepted = () =>
 const MAX_DEADLINE_SECONDS = 3_600;
 const MIB = 1_048_576;
 /** The setting is for files up to 100 MiB. Larger ones get more time. */
-const ingestSeconds = ({ INGEST_DEADLINE_SECONDS: base }: AuthContext["env"], bytes: number) =>
+export const ingestSeconds = ({ INGEST_DEADLINE_SECONDS: base }: AuthContext["env"], bytes: number) =>
   Math.min(MAX_DEADLINE_SECONDS, base + Math.ceil(4 * Math.max(0, bytes / MIB - 100)));
 
 /** Starts processing an upload, or a new attempt after a failure. */
@@ -288,7 +289,7 @@ export async function receiveIngestEvent(
   }
   // Without a run there was no choice, for example after an upload by script.
   const { pace, format, style } = (await findRunCut(db, project.id)) ?? { pace: "gentle", format: "auto", style: DEFAULT_STYLE };
-  const chosen = findStyle(style) ?? findStyle(DEFAULT_STYLE);
+  const chosen = findStyle(style) ?? (await findReadyStyle(db, project.userId, style))?.styleJson ?? findStyle(DEFAULT_STYLE);
   const rules = await listRules(db, project.userId);
   let edl;
   try {

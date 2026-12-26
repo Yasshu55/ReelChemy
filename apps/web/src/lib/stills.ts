@@ -70,13 +70,21 @@ export async function awaitPictures({ env, send = fetch }: Pick<IngestContext, "
   }
   while (Date.now() < deadline.getTime()) {
     const file = await read(send, readUrl);
-    if (file !== "missing") return file?.length === count ? file.map((base64) => ({ type: "image/jpeg", base64 })) : null;
+    if (file !== "missing") return file?.length === count ? toImages(file) : null;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
   return null;
 }
 
 /** Null if the file is there and holds something else. */
+const toImages = (file: readonly string[]) => file.map((base64): LlmImage => ({ type: "image/jpeg", base64 }));
+
+/** The pictures of such a file that is there already. Null if it is not. */
+export async function readPictures(send: typeof fetch, url: string): Promise<LlmImage[] | null> {
+  const file = await read(send, url);
+  return file === "missing" || file === null ? null : toImages(file);
+}
+
 async function read(send: typeof fetch, url: string): Promise<string[] | "missing" | null> {
   try {
     const response = await send(url, { redirect: "manual", signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });

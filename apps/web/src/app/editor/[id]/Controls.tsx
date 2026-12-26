@@ -10,6 +10,7 @@ import {
   type VideoFormat,
 } from "@reelchemy/edl";
 import { StylePicker } from "@/components/StylePicker";
+import { useOwnStyles } from "@/components/useOwnStyles";
 import type { EditStore } from "@/lib/edit-store";
 import { DEFAULT_STYLE, findStyle } from "@/styles";
 import { heading, panel } from "./styles";
@@ -42,13 +43,15 @@ export function Controls({ edl, store }: { edl: EdlV1; store: EditStore }) {
   const [look, chooseLook] = useDraft(edl.style?.id ?? DEFAULT_STYLE, (value) =>
     store.edit("Change style", { op: "set_style", styleId: value }),
   );
+  const { styles: own } = useOwnStyles();
+  const isKnown = findStyle(look) !== undefined || own.some(({ styleId, status }) => styleId === look && status === "ready");
   /** Then the user's place counts only where a clip or the speaker fills the picture. */
   const placesCaptions = edl.style?.layouts[formatOf(edl.meta)].speaker?.caption !== undefined;
   return (
     <section aria-label="Style and pauses" className={`${panel} flex flex-col gap-5`}>
       <fieldset className="flex flex-col gap-2">
         <legend className={`${heading} mb-2`}>Style</legend>
-        <StylePicker name="style" value={look} removed={findStyle(look) ? undefined : edl.style?.name} onChoose={chooseLook} />
+        <StylePicker name="style" value={look} own={own} removed={isKnown ? undefined : edl.style?.name} onChoose={chooseLook} />
       </fieldset>
       <Options legend="Format" name="format" options={FORMAT_NAMES} value={format} onChoose={chooseFormat} />
       <Options legend="Caption style" name="preset" options={PRESETS} value={preset} onChoose={choosePreset} />

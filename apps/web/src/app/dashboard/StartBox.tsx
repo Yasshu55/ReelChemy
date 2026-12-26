@@ -4,13 +4,14 @@ import { useRouter } from "next/navigation";
 import { type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { IMAGE_TYPES, isImageType, MAX_DESCRIPTION_LENGTH, MAX_IMAGES } from "@/lib/asset-rules";
 import { StylePicker } from "@/components/StylePicker";
+import { useOwnStyles } from "@/components/useOwnStyles";
 import { describeFailure } from "@/lib/ingest-client";
 import { MAX_PROMPT_LENGTH, MAX_TAG_LENGTH } from "@/lib/limits";
 import type { ModelChoice } from "@/lib/llm";
 import { sessionClient } from "@/lib/session-client";
 import type { SpeechChoice } from "@/lib/speech";
-import { checkPicture, createStart, type StartChoice, type StartPicture } from "@/lib/start-client";
-import { putWithProgress, readVideoDuration, type UploadError } from "@/lib/upload-client";
+import { checkPicture, createStart, describeReferenceFailure, type StartChoice, type StartPicture } from "@/lib/start-client";
+import { checkFile, putWithProgress, readVideoDuration, type UploadError } from "@/lib/upload-client";
 import { ACCEPTED_FILES } from "@/lib/upload-rules";
 import { DEFAULT_STYLE } from "@/styles";
 
@@ -29,7 +30,7 @@ type State =
   | { step: "idle" }
   | { step: "uploading"; name: string; fraction: number }
   | { step: "failed"; error: UploadError }
-  | { step: "done"; name: string; problem: string | null; lostPictures: string[] };
+  | { step: "done"; name: string; problem: string | null; lostFiles: string[] };
 
 const FIRST_CHOICE: Omit<StartChoice, "wish" | "model"> = { mode: "full", pace: "gentle", format: "auto", style: DEFAULT_STYLE, footage: true };
 const quiet = "rounded-lg border border-edge px-3 py-1.5 text-sm hover:bg-raised disabled:opacity-50";
@@ -43,6 +44,8 @@ export function StartBox({ models, speech }: { models: ModelChoice[]; speech: Sp
   const [wish, setWish] = useState("");
   const first = models[0]?.id;
   const [choice, setChoice] = useState<Omit<StartChoice, "wish">>({ ...FIRST_CHOICE, ...(first ? { model: first } : {}) });
+  const [reference, setReference] = useState<{ file: File; isAllowed: boolean } | null>(null);
+  const { styles, remove, again: readStyles } = useOwnStyles();
   const [problem, setProblem] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const controller = useRef<AbortController | null>(null);
@@ -52,6 +55,8 @@ export function StartBox({ models, speech }: { models: ModelChoice[]; speech: Sp
   const mounted = useRef(false);
   const busy = state.step === "uploading";
   const isFull = choice.mode === "full";
+  /** For the user to confirm the right to use the reference video. */
+  const isWaiting = reference !== null && !reference.isAllowed;
 
   useEffect(() => {
     // A file chosen before this code had loaded is still waiting in the input.
@@ -99,12 +104,22 @@ export function StartBox({ models, speech }: { models: ModelChoice[]; speech: Sp
     else if (good.length > MAX_IMAGES - pictures.length) setProblem(`A video can have ${MAX_IMAGES} pictures.`);
   }
 
+  async function takeReference([file]: File[]) {
+    if (!file) return;
+    changed();
+    setReference({ file, isAllowed: false });
+    const wrong = await checkFile(file, readVideoDuration);
+    if (!wrong) return;
+    setReference(null);
+    setProblem(`${file.name}: ${describeReferenceFailure(wrong)}`);
+  }
+
   async function start(event: FormEvent) {
     event.preventDefault();
-    if (!video || busy) return;
+    if (!video || busy || isWaiting) return;
     const { name } = video;
     again.current ??= createStart(
-      { video, pictures, choice: { ...choice, wish } },
+      { video, pictures, reference: reference?.isAllowed ? reference.file : null, choice: { ...choice, wish } },
       { apiFetch: sessionClient().apiFetch, put: putWithProgress, readDuration: readVideoDuration },
     );
     const abort = new AbortController();
@@ -118,7 +133,9 @@ export function StartBox({ models, speech }: { models: ModelChoice[]; speech: Sp
     setVideo(null);
     setPictures([]);
     setWish("");
-    setState({ step: "done", name, problem: result.processing, lostPictures: result.lostPictures });
+    setReference(null);
+    readStyles();
+    setState({ step: "done", name, problem: result.processing, lostFiles: result.lostFiles });
     router.push(`/dashboard?project=${result.projectId}`, { scroll: false });
     router.refresh();
   }
@@ -243,7 +260,52 @@ export function StartBox({ models, speech }: { models: ModelChoice[]; speech: Sp
         <fieldset className="flex min-w-0 flex-col gap-2 border-t border-line pt-4">
           <legend className="sr-only">Style</legend>
           <span aria-hidden className="text-sm text-muted">Style</span>
-          <StylePicker name="new-style" value={choice.style} onChoose={(style) => set({ style })} />
+          <StylePicker
+            name="new-style"
+            value={choice.style}
+            own={styles}
+            onChoose={(style) => set({ style })}
+            onRemove={async (id) => {
+              const isGone = await remove(id);
+              if (isGone) set({ style: DEFAULT_STYLE });
+              return isGone;
+            }}
+          />
+          {reference ? (
+            <div role="group" aria-label="Reference video" className="flex flex-col gap-2 rounded-lg border border-edge p-3 text-sm">
+              <span className="flex items-center gap-3">
+                <span className="min-w-0 flex-1 truncate font-medium">{reference.file.name}</span>
+                <button type="button" className="underline" aria-label={`Remove ${reference.file.name}`} onClick={() => {
+                  changed();
+                  setReference(null);
+                }}>
+                  Remove
+                </button>
+              </span>
+              <label className="flex items-start gap-2">
+                <input
+                  type="checkbox"
+                  checked={reference.isAllowed}
+                  onChange={({ target }) => {
+                    changed();
+                    setReference({ ...reference, isAllowed: target.checked });
+                  }}
+                  className="mt-0.5 size-4 accent-accent"
+                />
+                I have the right to use this video as a reference.
+              </label>
+              <p className="text-muted">
+                The AI learns a style from it and keeps the style and a few stills for you. The video itself is never shown and is deleted after 7 days. Its speech is transcribed and its pictures go to the AI model, which costs extra. If it does not work, your video gets the style chosen above.
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2">
+              <FileButton label="Add a reference video">
+                <input type="file" accept={ACCEPTED_FILES} className="sr-only" onChange={({ target }) => takeInput(target, (files) => void takeReference(files))} />
+              </FileButton>
+              <span className="text-sm text-muted">A video whose look you want. It becomes a style of your own.</span>
+            </div>
+          )}
         </fieldset>
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-4 text-sm">
@@ -275,7 +337,7 @@ export function StartBox({ models, speech }: { models: ModelChoice[]; speech: Sp
           </label>
           <button
             type="submit"
-            disabled={!video || busy}
+            disabled={!video || busy || isWaiting}
             className="ml-auto rounded-full bg-accent px-5 py-2 font-medium text-on-accent hover:bg-accent-strong disabled:opacity-40"
           >
             {state.step === "failed" ? "Try again" : "Create video"}
@@ -310,7 +372,7 @@ export function StartBox({ models, speech }: { models: ModelChoice[]; speech: Sp
             Uploaded {state.name}.{" "}
             {state.problem === null ? "Processing has started." : `${describeFailure(state.problem).message} Try again below.`}
           </p>
-          {state.lostPictures.map((line) => (
+          {state.lostFiles.map((line) => (
             <p key={line} className="text-warn">
               Not added: {line}
             </p>

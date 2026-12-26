@@ -1,8 +1,11 @@
 // The user's own copy of a style: the folder, and what the user asked for in
 // the chat with "always". The folder itself never changes.
+import { OWN_STYLE_NOTE } from "@reelchemy/editorial";
 import type { EdlOperation, Style } from "@reelchemy/edl";
 import { z } from "zod";
+import type { Db } from "../db/client";
 import { listRules, type OwnCaptions, removeRule, type StyleRule } from "../db/style-rules";
+import { findReadyStyle, readyStyles } from "../db/user-styles";
 import { DEFAULT_STYLE, STYLES } from "../styles";
 import { guideOf } from "../styles/guide";
 import { requireAuth } from "./auth";
@@ -19,11 +22,17 @@ export function ownStyle(style: Style, rules: readonly StyleRule[]): Style {
   const wanted = rules.filter(isFor(style.id)).flatMap(({ captions }) => captions ?? []);
   return wanted.length === 0 ? style : { ...style, captions: Object.assign({}, style.captions, ...wanted) as Style["captions"] };
 }
-export const ownStyles = (rules: readonly StyleRule[]): Style[] => STYLES.map((style) => ownStyle(style, rules));
+/** Every style that the user can choose: the folders, and those made from their own reference videos. */
+export async function stylesOf(db: Db, userId: string, rules: readonly StyleRule[]): Promise<Style[]> {
+  return [...STYLES, ...(await readyStyles(db, userId))].map((style) => ownStyle(style, rules));
+}
 
-/** The rules of the style, and those of the user. */
-export function ownGuide(style: Style | undefined, rules: readonly StyleRule[]): string | undefined {
-  const guide = guideOf(style);
+/** The rules of the style, and those of the user. A private style that was deleted has only its settings. */
+export async function guideFor(db: Db, userId: string, style: Style | undefined, rules: readonly StyleRule[]): Promise<string | undefined> {
+  const own = await findReadyStyle(db, userId, style?.id);
+  return ownGuide(style, rules, own?.guide ? `${OWN_STYLE_NOTE}\n\n${own.guide}` : guideOf(style));
+}
+function ownGuide(style: Style | undefined, rules: readonly StyleRule[], guide: string | undefined): string | undefined {
   const own = rules.filter(isFor(style?.id ?? DEFAULT_STYLE)).map(({ rule }) => `- ${rule.replace(/\s+/g, " ")}`);
   if (own.length === 0) return guide;
   return [guide, `What this user always wants in this style. It counts more than the style, but never more than the facts and the limits above:\n${own.join("\n")}`].filter(Boolean).join("\n\n");

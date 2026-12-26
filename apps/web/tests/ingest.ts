@@ -12,6 +12,7 @@ import {
   rateLimits,
   renderJobs,
   users,
+  userStyles,
 } from "../src/db/schema.ts";
 import { signAccessToken } from "../src/lib/auth.ts";
 import type { WebEnv } from "../src/lib/env.ts";
@@ -172,6 +173,7 @@ export function ingestTools(env: WebEnv, db: Db) {
     await db.delete(pipelineRuns).where(inArray(pipelineRuns.userId, userIds));
     await db.delete(renderJobs).where(inArray(renderJobs.userId, userIds));
     await db.delete(editRuns).where(inArray(editRuns.userId, userIds));
+    await db.delete(userStyles).where(inArray(userStyles.userId, userIds));
     await db.delete(editProposals).where(inArray(editProposals.userId, userIds));
     await db
       .update(projects)
@@ -183,7 +185,7 @@ export function ingestTools(env: WebEnv, db: Db) {
     await db.delete(rateLimits).where(
       inArray(
         rateLimits.bucket,
-        userIds.flatMap((id) => [`ingest:${id}`, `render:${id}`, `asset:${id}`, `asset-upload:${id}`, `plan:${id}`, `run:${id}`]),
+        userIds.flatMap((id) => [`ingest:${id}`, `render:${id}`, `asset:${id}`, `asset-upload:${id}`, `plan:${id}`, `run:${id}`, `reference:${id}`, `reference-upload:${id}`]),
       ),
     );
     await db.delete(users).where(inArray(users.id, userIds));

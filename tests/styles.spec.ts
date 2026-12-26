@@ -1,9 +1,16 @@
 /// <reference lib="dom" />
 // The choice of a style, in the real start box and editor. Offline.
+import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
+import { projects, userStyles } from "../apps/web/src/db/schema.ts";
 import { STYLES } from "../apps/web/src/styles/index.ts";
-import { expectSeek, open, position, read } from "./fixtures/editor.ts";
+import { eq } from "../apps/web/tests/drizzle.ts";
+import { readReferenceStyle } from "../packages/editorial/src/index.ts";
+import { ownStyleId } from "../packages/edl/src/index.ts";
+import { db, expectSeek, open, position, read } from "./fixtures/editor.ts";
+import { clipFile } from "./fixtures/invoices.ts";
 import { grayLine } from "./fixtures/numbered.ts";
+import { frames, measures, styleAnswer } from "./fixtures/reference.ts";
 
 test("a style changes the video in the editor, and can be taken back", async ({ page }) => {
   const { id, edl, problems } = await open(page);
@@ -41,3 +48,43 @@ test("a style changes the video in the editor, and can be taken back", async ({ 
 });
 const { preset, textColor, highlightColor, uppercase } = STYLES[0]!.captions;
 const paperCaptions = { preset, textColor, highlightColor, uppercase };
+
+test("a private style can be chosen like any other, and a reference needs the right to use it", async ({ page }) => {
+  const rowId = randomUUID();
+  const made = readReferenceStyle(JSON.stringify(styleAnswer()), rowId, frames, measures, () => []);
+  if (!made.ok) throw new Error(made.problems.join());
+  const { style, guide, beats } = made.value;
+  const { id, problems } = await open(page);
+  const [{ userId }] = (await db.select({ userId: projects.userId }).from(projects).where(eq(projects.id, id))) as [{ userId: string }];
+  await db.insert(userStyles).values({ id: rowId, userId, status: "ready", rightsConfirmedAt: new Date(), rawKey: `raw/${userId}/${rowId}.mp4`, expectedBytes: 9, name: style.name, styleJson: style, guide, beatsJson: beats });
+  await page.reload();
+  const inEditor = page.getByRole("region", { name: "Style and pauses" }).getByRole("radio", { name: "Night Ledger" });
+  await inEditor.check({ force: true, timeout: 60_000 });
+  await expect(page.getByRole("status").filter({ hasText: "Version 2 saved" })).toBeVisible();
+  expect((await read(page, id)).current!.edl.style).toMatchObject({ id: ownStyleId(rowId), name: "Night Ledger" });
+  await expect(inEditor).toBeChecked();
+
+  await page.goto("/dashboard");
+  const box = page.getByRole("region", { name: "Upload a video" });
+  const own = box.getByRole("radio", { name: "Night Ledger" });
+  await own.check({ force: true, timeout: 60_000 });
+  await expect(box).toContainText("Dark page, one green accent, quick cuts.");
+  const files = box.locator('input[type="file"]');
+  const create = box.getByRole("button", { name: "Create video" });
+  await files.first().setInputFiles(clipFile);
+  await expect(create).toBeEnabled();
+  await files.last().setInputFiles(clipFile);
+  const reference = box.getByRole("group", { name: "Reference video" });
+  await expect(reference).toContainText("Its speech is transcribed");
+  await expect(create).toBeDisabled();
+  await page.screenshot({ path: test.info().outputPath("reference.png"), fullPage: true });
+  await reference.getByRole("checkbox", { name: "I have the right to use this video as a reference." }).check();
+  await expect(create).toBeEnabled();
+  await reference.getByRole("button", { name: /^Remove/ }).click();
+  await expect(reference).toHaveCount(0);
+
+  await box.getByRole("button", { name: "Delete the style Night Ledger" }).click();
+  await expect(own).toHaveCount(0);
+  await expect(box.getByRole("radio", { name: "Paper" })).toBeChecked();
+  expect(problems).toEqual([]);
+});

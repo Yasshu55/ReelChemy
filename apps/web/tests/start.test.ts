@@ -8,12 +8,12 @@ import { createStart, type StartChoice } from "../src/lib/start-client.ts";
 const choice: StartChoice = { mode: "full", model: "opus", pace: "gentle", format: "auto", style: "paper", footage: false, wish: " " };
 const picture = (name: string, note = "", size = 4) => ({ id: name, note, file: new File([new Uint8Array(size)], name, { type: "image/png" }) });
 
-function start(changes: Partial<StartChoice> = {}, pictures = [picture("IMG_1.png"), picture("b.png", "  After  ")]) {
+function start(changes: Partial<StartChoice> = {}, pictures = [picture("IMG_1.png"), picture("b.png", "  After  ")], reference: File | null = null) {
   const calls: { path: string; body: Record<string, unknown> }[] = [];
   const puts: string[] = [];
   const answers: Record<string, (() => Response | Promise<Response>)[]> = {};
   const video: (number | "offline")[] = [];
-  const run = createStart({ video: new File([new Uint8Array(9)], "clip.mp4"), pictures, choice: { ...choice, ...changes } }, {
+  const run = createStart({ video: new File([new Uint8Array(9)], "clip.mp4"), pictures, reference, choice: { ...choice, ...changes } }, {
     readDuration: async () => 30,
     apiFetch: async (path, init) => {
       const kind = path.split("/").at(-1)!;
@@ -21,6 +21,7 @@ function start(changes: Partial<StartChoice> = {}, pictures = [picture("IMG_1.pn
       const next = answers[kind]?.shift();
       if (next) return next();
       if (kind === "presign") return Response.json({ projectId: "p1", uploadUrl: "https://r2/video", contentType: "video/mp4" });
+      if (kind === "reference") return Response.json({ referenceId: "r1", uploadUrl: "https://r2/reference", contentType: "video/mp4" });
       if (kind === "assets") return Response.json({ assetId: "a1", uploadUrl: "https://r2/picture" });
       return Response.json({}, { status: 202 });
     },
@@ -44,7 +45,7 @@ describe("the start", () => {
 
   it("notes the wishes before the file and starts only when all has arrived", async () => {
     const { run, calls } = start({ wish: "Calm" });
-    expect(await run()).toEqual({ ok: true, projectId: "p1", processing: null, lostPictures: [] });
+    expect(await run()).toEqual({ ok: true, projectId: "p1", processing: null, lostFiles: [] });
     const paths = calls.map(({ path }) => path);
     expect(paths.slice(0, 2)).toEqual(["presign", "run"]);
     expect(paths.at(-1)).toBe("ingest");
@@ -75,7 +76,7 @@ describe("the start", () => {
   it("goes on without a picture that cannot be used, and says so", async () => {
     const { run, answers } = start();
     answers.assets = [() => Response.json({ error: "too_many_images" }, { status: 409 })];
-    expect(await run()).toMatchObject({ ok: true, lostPictures: [expect.stringMatching(/^IMG_1\.png: /)] });
+    expect(await run()).toMatchObject({ ok: true, lostFiles: [expect.stringMatching(/^IMG_1\.png: /)] });
   });
 
   it("sends nothing more if the wishes were not saved", async () => {
@@ -83,6 +84,37 @@ describe("the start", () => {
     answers.run = [() => Response.json({}, { status: 401 })];
     expect(await run()).toEqual({ ok: false, error: "signed_out" });
     expect(puts).toEqual([]);
+  });
+
+  it("sends the reference with the word that it may be used, and reads it before the video", async () => {
+    const { run, calls, puts } = start({ mode: "captions" }, [], new File([new Uint8Array(5)], "look.mov"));
+    expect(await run()).toMatchObject({ ok: true, lostFiles: [] });
+    expect(calls.map(({ path }) => path)).toEqual(["presign", "reference", "run", "start", "ingest"]);
+    expect(calls[1]!.body).toEqual({ filename: "look.mov", contentLength: 5, rightsConfirmed: true });
+    expect(calls[2]!.body).toMatchObject({ style: "paper", referenceId: "r1" });
+    expect(puts).toContain("https://r2/reference");
+  });
+
+  it("goes on without a reference that cannot be used, and says so", async () => {
+    const look = (size = 5, name = "look.mp4") => new File([new Uint8Array(size)], name);
+    const refused = start({ mode: "captions" }, [], look());
+    refused.answers.reference = [() => Response.json({ error: "too_many_styles" }, { status: 409 })];
+    expect(await refused.run()).toMatchObject({ ok: true, lostFiles: [expect.stringMatching(/^look\.mp4: You have 20 styles/)] });
+    expect(refused.calls.find(({ path }) => path === "run")!.body).not.toHaveProperty("referenceId");
+    expect(await start({ mode: "captions" }, [], look(5, "look.txt")).run()).toMatchObject({ ok: true, lostFiles: [expect.stringContaining("Please choose an MP4")] });
+    const late = start({ mode: "captions" }, [], look());
+    late.answers.start = [() => Response.json({}, { status: 502 })];
+    expect(await late.run()).toMatchObject({ ok: true, lostFiles: [expect.stringContaining("could not be sent")] });
+    expect(late.calls.at(-1)!.path).toBe("ingest");
+  });
+
+  it("does not send a reference twice when it tries again", async () => {
+    const { run, calls, video } = start({ mode: "captions" }, [], new File([new Uint8Array(5)], "look.mp4"));
+    video.push("offline");
+    expect(await run()).toEqual({ ok: false, error: "failed" });
+    expect(await run()).toMatchObject({ ok: true });
+    expect(calls.filter(({ path }) => path === "start")).toHaveLength(1);
+    expect(calls.findLast(({ path }) => path === "run")!.body).toMatchObject({ referenceId: "r1" });
   });
 
   it("leaves pictures out of a video with captions only", async () => {
@@ -95,7 +127,7 @@ describe("the start", () => {
 describe("the progress", () => {
   type Run = NonNullable<Project["run"]>;
   const run = (changes: Partial<Run> = {}): Run => ({
-    mode: "full", model: "sonnet", pace: "gentle", format: "auto", style: "paper", footage: true, step: "waiting", note: null, checks: null, errorCode: null, renderJobId: null, leftOut: [], ...changes,
+    mode: "full", model: "sonnet", pace: "gentle", format: "auto", style: "paper", footage: true, step: "waiting", note: null, checks: null, errorCode: null, renderJobId: null, hasReference: false, leftOut: [], ...changes,
   });
   const at = (changes: Partial<Run>, render: ExportState | null = null, status: Project["status"] = "ready") =>
     describeRun({ status, errorCode: null, run: run(changes) }, render);

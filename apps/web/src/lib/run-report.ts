@@ -6,6 +6,7 @@ import type { CallStep } from "./llm/limits";
 
 /** The parts of an edit in which a model works, in their order. */
 export const REPORT_STAGES = {
+  style: "Style of the reference",
   pictures: "Pictures",
   storyboard: "Storyboard",
   plan: "Plan",
@@ -22,6 +23,7 @@ const BY_HAND: readonly ReportStage[] = ["chat", "other"];
 
 /** Where each kind of call belongs. A new kind has to choose here. */
 const STAGE_OF: Record<CallStep, ReportStage> = {
+  style: "style",
   picture: "pictures",
   storyboard: "storyboard",
   plan: "plan",
@@ -154,7 +156,7 @@ export interface RunReport extends Omit<RunFacts, "exportId"> {
   /** The time in which the worker or a model was at work on the edit. */
   workedMs: number;
 }
-export const WORKER_TIMES = { ingest: "Ingest, with the transcription", transcription: "Transcription", keyframes: "Stills of the raw footage", stills: "Stills", export: "Export" } as const;
+export const WORKER_TIMES = { ingest: "Ingest, with the transcription", transcription: "Transcription", reference: "Reference video", keyframes: "Stills of the raw footage", stills: "Stills", export: "Export" } as const;
 
 const isAi = ({ stage }: ReportRow) => stage === "ai_plan" || stage === "ai_patch";
 function stageOf({ stage, step, runId }: ReportRow): ReportStage {
@@ -177,6 +179,8 @@ export function summarize({ exportId, ...facts }: RunFacts, rows: readonly Repor
   };
   const [ingest, transcription] = [last("ingest"), last("transcription")];
   const waited = (name: string) => rows.filter(({ stage, runId }) => stage === name && runId !== null);
+  // Its transcription has a row of its own, and is a part of it.
+  const reference = rows.findLast(({ stage, provider }) => stage === "reference" && provider === "worker");
   const [keyframes, stills] = [waited("keyframes"), waited("stills")];
   const inAll = (all: readonly ReportRow[]) => (all.length === 0 ? null : all.reduce((total, { latencyMs }) => total + latencyMs, 0));
   const exported = rows.find(({ stage, attemptId }) => stage === "render" && attemptId === exportId);
@@ -192,11 +196,12 @@ export function summarize({ exportId, ...facts }: RunFacts, rows: readonly Repor
     worker: {
       ingest: ingest?.latencyMs ?? null,
       transcription: transcription?.latencyMs ?? null,
+      reference: reference?.latencyMs ?? null,
       keyframes: inAll(keyframes),
       stills: inAll(stills),
       export: exported?.latencyMs ?? null,
     },
-    workedMs: sharedTime([...own, ...keyframes, ...stills, ...[ingest, exported].filter((row) => row !== undefined)]),
+    workedMs: sharedTime([...own, ...keyframes, ...stills, ...[ingest, reference, exported].filter((row) => row !== undefined)]),
   };
 }
 

@@ -16,9 +16,10 @@ import {
 } from "./local-cli.ts";
 
 /** Pictures come as base64. */
-const MAX_BODY_BYTES = 12_000_000;
+const MAX_BODY_BYTES = 24_000_000;
 const MAX_AT_ONCE = 4;
-const MAX_IMAGES = 30;
+/** The stills of a reference video, SPEC.md §6.10. */
+const MAX_IMAGES = 40;
 /** Above everything in apps/web/src/lib/llm/limits.ts. */
 const MAX_OUTPUT_TOKENS = 64_000;
 const MAX_TIME_MS = 900_000;

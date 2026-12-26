@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./audio-track": "./src/audio-track.ts",
     "./face-check": "./src/face-check.ts",
+    "./style-check": "./src/style-check.ts",
     "./entry": "./src/entry.ts"
   },
   "scripts": {

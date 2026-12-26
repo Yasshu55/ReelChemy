@@ -54,7 +54,7 @@ export async function listRunReports(db: Db, { owner, tag, limit = 50 }: { owner
     return summarize(
       {
         projectId: run.projectId, title, tag: run.tag, startedAt: run.createdAt, mode: run.mode, model: run.model, exportId: run.renderJobId, sourceMs,
-        state: run.errorCode ?? (run.note ? `captions only (${run.note})` : run.step === "rendering" ? "exported" : run.step),
+        state: run.errorCode ?? (run.note && run.note !== "reference_failed" ? `captions only (${run.note})` : run.step === "rendering" ? "exported" : run.step),
         style: run.style, format: run.format, finalMs: null, scenes: null, clips: null, graphics: null,
         ...(edl ? factsOf(edl) : {}),
         faultsFound: checks && !checks.skipped ? checks.found : null,

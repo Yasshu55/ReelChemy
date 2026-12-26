@@ -53,7 +53,7 @@ test("turns a video, a picture and a wish into a finished MP4", async ({ page })
   await expect(create).toBeDisabled();
 
   await box(page).locator('input[type="file"]').first().setInputFiles(clipFile);
-  await box(page).locator('input[type="file"]').last().setInputFiles([imageFile]);
+  await box(page).locator('input[type="file"]').nth(1).setInputFiles([imageFile]);
   await box(page).getByRole("textbox", { name: /shows$/ }).fill("My unpaid invoices");
   await box(page).getByRole("textbox", { name: "What you want" }).fill("Keep it calm");
   await box(page).getByRole("radio", { name: "Studio Cards" }).check({ force: true });
@@ -106,7 +106,7 @@ test("explains what is wrong with a file before anything is sent", async ({ page
   await files.first().setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
   await box(page).getByRole("button", { name: "Create video" }).click();
   await expect(box(page).getByRole("alert")).toHaveText("Please choose an MP4, MOV or WebM file.");
-  await files.last().setInputFiles({ name: "empty.png", mimeType: "image/png", buffer: Buffer.alloc(0) });
+  await files.nth(1).setInputFiles({ name: "empty.png", mimeType: "image/png", buffer: Buffer.alloc(0) });
   await expect(box(page).getByRole("alert")).toHaveText("empty.png: That file is empty.");
   await expect(page.getByRole("region", { name: "Your projects" })).toContainText("No projects yet.");
   // Captions need no pictures and no model.

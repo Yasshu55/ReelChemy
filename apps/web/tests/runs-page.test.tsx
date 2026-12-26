@@ -28,7 +28,7 @@ it("shows only the runs of the signed-in user", async () => {
   for (const [index, userId] of ids.entries()) {
     await db.insert(users).values({ id: userId, email: `${index}@page.test` });
     const { id: projectId } = await createUploadProject(db, { userId, title: `<b>Video ${index}</b>`, extension: "mp4", expectedBytes: 1 });
-    await saveRun(db, { userId, projectId }, { mode: "full", model: "sonnet", pace: "gentle", format: "auto", style: "paper", footage: false, wish: null, tag: "same" });
+    await saveRun(db, { userId, projectId }, { mode: "full", model: "sonnet", pace: "gentle", format: "auto", style: "paper", footage: false, wish: null, tag: "same", referenceStyleId: null });
   }
   state.userId = ids[0]!;
   const html = renderToStaticMarkup(await RunsPage());

@@ -25,7 +25,9 @@ Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for ea
   - Env: `COVERR_API_KEY` is gone. `WIKIMEDIA_CONTACT` (web) is new and optional, but without it nothing is searched. The worker gets it with each job, so deploy the worker first.
   - Status: one real answer of the API (30 videos) went through the search and the licence check. Real downloads were not possible, because Wikimedia refused the address of the build machine (429, wait 600 s). WebM and OGV were converted from files made with FFmpeg. **One edit with real clips is the owner's test.**
 - [ ] **U.7 Generated graphics.** SPEC.md §7.10.
-- [ ] **U.8 Reference video.** Private styles, SPEC.md §6.10, and the offline script for our own.
+- [x] **U.8 Reference video.** Private styles, SPEC.md §6.10, and the offline script for our own.
+  - Schema: `0017_user_styles` adds the table `user_styles`, `edit_runs.reference_style_id`, the step `style` and the stage `reference`. Env: none. Deploy the worker too: it has a new kind of job, `reference`. Without it a reference fails and the edit uses the chosen style. Instructions `director-13`.
+  - Still open, for the owner: run `pnpm styles:reference` with `--store` for our own styles, because their reference videos are not in the repository.
 - [x] **U.9 Keyframes.** Up to 20 for the storyboard and 6 for each part of the plan.
   - Schema: `0016_keyframes` adds the stage `keyframes` to `pipeline_runs`. Env: none. Deploy the worker too: it has a new kind of job, `frames`. Without it an edit is planned from the words alone. Instructions `director-12`.
 - [ ] **U.10 Compare with the reference.** The stills of the style in the check for faults. Limits unchanged: 36 stills, 6 fixes, two looks.

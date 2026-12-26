@@ -23,7 +23,7 @@ import { planImagesOf } from "./pictures";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
 import { DEFAULT_STYLE } from "../styles";
-import { ownCaptions, ownGuide, ownStyles } from "./style-rules";
+import { guideFor, ownCaptions, stylesOf } from "./style-rules";
 import { recordModelRun } from "./telemetry";
 
 /**
@@ -83,7 +83,7 @@ export async function saveManualEdit(
   const ready = (await listAssets(db, userId, projectId)).filter(({ status }) => status === "ready");
   const result = applyPatch(base.edl, patch, base.analysis, requestId, {
     requestedBy: "user",
-    styles: ownStyles(await listRules(db, userId)),
+    styles: await stylesOf(db, userId, await listRules(db, userId)),
     assetIds: ready.filter(({ contentType }) => !isMusicType(contentType)).map((asset) => asset.id),
     musicIds: ready.filter(({ contentType }) => isMusicType(contentType)).map((asset) => asset.id),
   });
@@ -148,8 +148,8 @@ export async function savePromptEdit(
   const images = planImagesOf(await listAssets(db, userId, projectId));
   const result = await requestPatch({
     llm,
-    context: { edl: base.edl, analysis: base.analysis, images, guide: ownGuide(base.edl.style, rules) },
-    styles: ownStyles(rules),
+    context: { edl: base.edl, analysis: base.analysis, images, guide: await guideFor(db, userId, base.edl.style, rules) },
+    styles: await stylesOf(db, userId, rules),
     prompt,
     requestId,
     signal: request.signal,

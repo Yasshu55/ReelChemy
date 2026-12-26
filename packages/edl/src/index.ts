@@ -5,6 +5,7 @@ export * from "./facts.ts";
 export * from "./format.ts";
 export * from "./normalize.ts";
 export * from "./patcher.ts";
+export * from "./reference.ts";
 export * from "./scenes.ts";
 export * from "./schema.ts";
 export * from "./style.ts";

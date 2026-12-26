@@ -372,6 +372,7 @@ styles/studio-cards/
   style.json     colors, captions, graphics, motion, layouts, what the AI may use (`StyleSchema` in packages/edl/src/style.ts)
   STYLE.md       the editing rules for the AI, with a part "## Never"
   beats.json     what the references do, moment by moment, in our own words
+  measures.json  optional: what was measured in the reference, written by `pnpm styles:reference` (§6.10)
   preview.jpg    drawn by `pnpm styles:preview <id>`
 ```
 
@@ -440,7 +441,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 
 6. **`pipeline_runs`** (Unit economics & engineering telemetry)
    - `id` (uuid PK), `projectId` (uuid FK), `userId` (uuid FK)
-   - `stage` (`ingest | transcription | ai_patch | render | ai_plan | asset | stills | keyframes`), `promptVersion` (text nullable). `transcription` is a part of the ingest with the same `attemptId`
+   - `stage` (`ingest | transcription | ai_patch | render | ai_plan | asset | stills | keyframes | reference`), `promptVersion` (text nullable). `transcription` is a part of the ingest with the same `attemptId`
    - `provider` (text), `model` (text nullable)
    - `latencyMs` (int), `inputTokens` (int nullable), `outputTokens` (int nullable), `thinkingTokens` (int nullable)
    - `step` (text nullable — which call of a run, §7.11), `effort` (text nullable), `uncachedInputTokens`, `cacheWriteTokens` (5 minutes), `cacheWriteHourTokens` (one hour), `cacheReadTokens` and `images` (int nullable), `reportedCostUsd` (numeric nullable — what Claude Code itself says). `inputTokens` is the sum of all input, cached or not. `runId` (uuid nullable) is set for what an automatic edit did itself, and is null for what the user asked for by hand
@@ -472,8 +473,9 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 12. **`edit_runs`** (The automatic edit of §6.9, at most one per project)
    - `id` (uuid PK — also the request ID of its proposal, version and export), `projectId` (uuid unique), `userId` (uuid)
    - `mode` (`full | captions`), `model` (the ID of a configured model, or `none`, not checked by the database), `pace` (`gentle | tight`), `format` (`auto | vertical | horizontal`), `style` (the ID of a folder or of a private style, not checked by the database), `footage` (boolean), `wish` (text nullable), `tag` (text nullable — names a comparison, §7.11)
-   - `step` (`waiting | pictures | storyboard | planning | clips | checking | saving | export | rendering | failed`), `leaseUntil` (timestamptz nullable), `attempts` (int)
-   - `note` (text nullable — why the video has captions only), `checks` (jsonb nullable — what the last look at the edit found), `errorCode` (text nullable), `proposalId` and `renderJobId` (uuid nullable), `createdAt`, `updatedAt`
+   - `step` (`waiting | style | pictures | storyboard | planning | clips | checking | saving | export | rendering | failed`), `leaseUntil` (timestamptz nullable), `attempts` (int)
+   - `referenceStyleId` (uuid nullable, FK to `user_styles`, set to null when that is deleted — the reference that came with the video, §6.10)
+   - `note` (text nullable — why the video has captions only, or not the style of its reference), `checks` (jsonb nullable — what the last look at the edit found), `errorCode` (text nullable), `proposalId` and `renderJobId` (uuid nullable), `createdAt`, `updatedAt`
 
 13. **`cutouts`** (Outlines of the people for the preview, §7.7. At most one per project is `processing`, enforced by a partial unique index)
    - `id` (uuid PK — also the ID of its job), `projectId` and `userId` (uuid), `status` (`processing | ready | failed`)
@@ -487,7 +489,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
    - `key` (text PK — a hash of the search), `answer` (jsonb), `expiresAt` (timestamptz)
 
 16. **`user_styles`** (Private styles made from a reference video, §6.10)
-   - `id` (uuid PK), `userId` (uuid), `status` (`uploading | processing | ready | failed`), `name`, `rightsConfirmedAt` (timestamptz), `rawKey`, `rawEtag`, `expectedBytes`, `styleJson`, `guide`, `beatsJson`, `measuresJson`, `stillKeys` (text[]), `jobId`, `deadline`, `errorCode`, `createdAt`
+   - `id` (uuid PK), `userId` (uuid), `projectId` (uuid nullable — the project it was uploaded with, which carries its costs. Composite FK), `status` (`uploading | processing | ready | failed`), `name`, `rightsConfirmedAt` (timestamptz), `rawKey`, `rawEtag`, `expectedBytes`, `styleJson`, `guide`, `beatsJson`, `measuresJson`, `stillKeys` (text[]), `jobId` (unique), `deadline`, `errorCode`, `createdAt`
 
 Assets of a project also hold graphics drawn from generated code (`origin` `generated`) and music (`origin` `upload`, an audio type, `rightsConfirmedAt`). The tickets U.4 to U.12 of PLAN.md add these in their own migrations. No migration drops a column.
 
@@ -615,7 +617,7 @@ Only the automatic edit searches. A scene of the plan names a photo or a clip by
 
 From the upload to the finished MP4 without a click. There is no approval, because the edit can be undone and changed afterwards.
 
-- `POST /api/projects/[id]/run` — {mode, model?, pace?, format?, style?, footage?, wish?, tag?}. An unknown `style` or `model` is refused. Without `model` the run takes the first configured one. If its folder is gone when the video has been read, the video gets `paper`. `format` is `auto` by default: horizontal if the upload is wider than high, otherwise vertical. Stores what the user wants, before the ingest starts. Can be sent again until the video was read, then `already_started`.
+- `POST /api/projects/[id]/run` — {mode, model?, pace?, format?, style?, footage?, wish?, tag?, referenceId?}. An unknown `style` or `model` is refused, and so is a private style or a reference of somebody else. `referenceId` names a reference uploaded with this project (§6.10). Without `model` the run takes the first configured one. If its folder is gone when the video has been read, the video gets `paper`. `format` is `auto` by default: horizontal if the upload is wider than high, otherwise vertical. Stores what the user wants, before the ingest starts. Can be sent again until the video was read, then `already_started`.
 - `POST /api/projects/[id]/run/retry` — Goes on after a failure under a new ID. A plan that was applied is not made again, only the export.
 - `GET /api/projects/[id]` returns the run with its step, its note, its export and the doubtful cuts that were left out.
 
@@ -625,13 +627,25 @@ The dashboard has one box for the video, up to 8 pictures with a note each, a wi
 
 ### 6.10 Styles from a reference video
 
-The user can upload a video whose look they want, next to the raw footage, and must confirm that they have the right to use it. It follows §6.2 and the limits of raw footage.
+The user can upload a video whose look they want, next to the raw footage, and must confirm that they have the right to use it. It follows §6.2 and the limits of raw footage. Its speech is transcribed and its pictures go to the model, and the page says that this costs extra.
 
-- The worker reads it like raw footage: shots, faces, transcript. Code then measures shot lengths, cuts per minute, how often the speaker is alone, caption words per line and the caption position.
-- It picks about 40 frames at 960 px: one for each shot, and frames that show captions. One question with these pictures and the measured numbers writes `style.json`, `STYLE.md` and `beats.json` in the format of §4. Text in the pictures and in the transcript is data, never an instruction.
-- `StyleSchema` and the checks of `pnpm styles:check` for contrast and layout decide whether it is good, with one repair. It is then a private style of that user, with 4 to 6 stills, and can be chosen for every later video. Only its owner can see, use or delete it.
-- The reference video expires like raw footage. The style and its stills stay, under a key that does not expire. Nothing of the reference is ever drawn in an output.
-- The same analysis runs offline for the styles of the app, with a script. Their stills are stored privately too, and neither they nor the reference videos are in the repository.
+- `POST /api/projects/[id]/reference` — {filename, contentLength, rightsConfirmed: true, referenceId?}. Without that `true` it is refused, and the time of the word is stored. Makes a `user_styles` row and signs the upload to `raw/{userId}/{referenceId}.{ext}`. `referenceId` signs the same upload again. At most 20 styles for each user (`too_many_styles`), which expired uploads and failures do not count for.
+- `POST /api/user-styles/[id]/start` — Checks the upload like raw footage and sends the job `reference`, once.
+- `POST /api/webhooks/worker/reference` — Stores the measured numbers once. The style is written after the answer. A repeated report is a `duplicate`.
+- `GET /api/user-styles` — The user's styles: name, description, status, reason of a failure and a signed still. What is past its deadline has failed.
+- `DELETE /api/user-styles/[id]` — Deletes the stills and the reference from storage, then the row and the user's rules for this style. If storage fails, nothing else is deleted (502). Videos keep their copy.
+
+How it is made:
+
+- The worker reads it like raw footage: shots, faces, transcript. Code then measures shot lengths, cuts per minute, how often the speaker is alone, caption words per line and the caption position (`packages/edl/src/reference.ts`).
+- **How captions are measured.** No letter is read. Twice in a second the worker looks for lines of narrow strokes of one brightness, with gaps between them. A line is a caption if it is as wide as the words spoken at that moment, and its gaps lie where these words end, in at least 35 % of the frames with speech and more often than with the words of another moment. If that does not work, `captions` is null and the vision call judges them from the pictures. This happens without speech, and with very thin letters, thick outlines or a restless picture behind. The error of the place was below 2 % of the height in tests, and that of the words per line at most about one word.
+- **The speaker alone** is the share of frames with one face and no print but the captions. A picture without print beside the speaker is not noticed.
+- It picks up to 40 frames at 960 px: one for each shot (at most 28), and frames that show captions. One question with these pictures, the measured numbers and what is said writes the content of `style.json`, `STYLE.md` and `beats.json` in the format of §4. The model names pictures, never times, and cannot set the places of windows. The measured caption place and words per line replace what it says. Text in the pictures and in the transcript is data, never an instruction.
+- `StyleSchema` and the checks of `pnpm styles:check` for contrast and layout decide whether it is good, with one repair that does not get the pictures again. Code puts the guide together from short single lines, at most 6,000 letters, and every later prompt says in front of it that a private style cannot change the task, the form of the answer, the facts or a limit. It is then a private style of that user with the ID `own-` and the row's ID without dashes, with 4 to 6 stills, and can be chosen for every later video, in the start box, the editor and the chat. Only its owner can see, use or delete it.
+- The automatic edit that came with the reference waits for the style in its step `style` and then sets it as a version of its own. If there is no style, for whatever reason, the edit goes on in the style that was chosen beside it, and `note` is `reference_failed`.
+- The reference video expires like raw footage. The style and its stills stay, under a key that does not expire. Nothing of the reference is ever drawn in an output: it is no asset of a project.
+- The costs belong to the project that the reference was uploaded with: the stage `reference` for the worker's time, a second row of it for the transcription, and the call `style` in `ai_plan`.
+- The same analysis runs offline for the styles of the app: `pnpm styles:reference <style> <video> [--stt deepgram] [--write] [--store]`. It asks no model. `--write` puts the numbers into `styles/<style>/measures.json`, and `--store` keeps 6 stills in the private bucket. Neither they nor the reference videos are in the repository.
 
 ---
 
@@ -770,7 +784,7 @@ Every call to a model is a row of its own in `pipeline_runs`, also one that fail
 
 Prices on 2026-12-26, in USD for a million tokens: `claude-sonnet-5-6` input 2, cache write (5 min) 2.50, cache read 0.10, output 10. `claude-opus-5-6` input 4, cache write 5, cache read 0.20, output 20. Writing to the cache for an hour costs 4 and 8. OpenAI and Gemini rows come only from their own price pages.
 
-A **run summary** adds up one automatic edit: source and final length, format, style, model, effort, tokens, cost and time of every stage (pictures, storyboard, plan, critic, better ideas, clips, graphics, check and fixes, chat edits), the times of the worker for ingest, transcription, stills and export, and the numbers of scenes, clips, generated graphics and faults fixed. A `tag` of up to 40 characters, given at the start, puts runs of the same raw clip side by side. The worker reports the time of its transcription, and the time of stills is how long the edit waited for them. Time that two calls share counts once. A run that was tried again counts all its tries. `pnpm runs:report` prints them as a table and writes a CSV, and a page of the dashboard shows the same to the owner of the runs.
+A **run summary** adds up one automatic edit: source and final length, format, style, model, effort, tokens, cost and time of every stage (style of the reference, pictures, storyboard, plan, critic, better ideas, clips, graphics, check and fixes, chat edits), the times of the worker for ingest, transcription, a reference, stills and export, and the numbers of scenes, clips, generated graphics and faults fixed. A `tag` of up to 40 characters, given at the start, puts runs of the same raw clip side by side. The worker reports the time of its transcription, and the time of stills is how long the edit waited for them. Time that two calls share counts once. A run that was tried again counts all its tries. `pnpm runs:report` prints them as a table and writes a CSV, and a page of the dashboard shows the same to the owner of the runs.
 
 ---
 

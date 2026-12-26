@@ -28,7 +28,7 @@ export interface RunProgress {
 }
 
 /** The number of the step that goes on. A run in the wrong order cannot happen. */
-const POSITION = { waiting: 0, pictures: 1, storyboard: 2, planning: 3, clips: 4, checking: 5, saving: 6, export: 7, rendering: 7, failed: 0 } as const;
+const POSITION = { waiting: 0, style: 0.5, pictures: 1, storyboard: 2, planning: 3, clips: 4, checking: 5, saving: 6, export: 7, rendering: 7, failed: 0 } as const;
 
 export function describeRun({ status, errorCode, run }: Pick<Project, "status" | "errorCode" | "run">, render: ExportState | null): RunProgress {
   const isDone = render?.status === "completed" && render.downloadUrl !== null;
@@ -36,6 +36,7 @@ export function describeRun({ status, errorCode, run }: Pick<Project, "status" |
   const at = status !== "ready" ? 0 : POSITION[run?.step ?? "waiting"];
   const all = [
     { at: 0, label: "Listening to your words" },
+    ...(run?.hasReference ? [{ at: 0.5, label: "Learning the style of your reference video" }] : []),
     ...(run?.mode === "full"
       ? [
           { at: 1, label: "Looking at your pictures" },

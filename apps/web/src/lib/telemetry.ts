@@ -84,7 +84,7 @@ export async function recordModelRun(
 /** Records how long the worker took for a part that has no result of its own. Never throws. */
 export async function recordWorkerTime(
   db: Db,
-  run: Pick<PipelineRun, "userId" | "projectId" | "attemptId" | "provider" | "model" | "latencyMs" | "runId"> & { stage: "transcription" | "stills" | "keyframes"; errorCode?: string | null },
+  run: Pick<PipelineRun, "userId" | "projectId" | "attemptId" | "provider" | "model" | "latencyMs" | "runId"> & { stage: "transcription" | "stills" | "keyframes" | "reference"; errorCode?: string | null },
 ): Promise<void> {
   try {
     await recordPipelineRun(db, { ...run, status: run.errorCode ? "error" : "success" });

@@ -51,10 +51,14 @@ The check uses Node, which sends the same requests a browser would but does not 
 | Prefix | Content | Kept for |
 |---|---|---|
 | `raw/{userId}/{projectId}.{ext}` | Original upload | 7 days |
+| `raw/{userId}/{styleId}.{ext}` | Uploaded reference video. Only the worker reads it, once | 7 days |
 | `raw/{userId}/{projectId}/{assetId}.{ext}` | Uploaded picture or music | 7 days |
 | `derived/{projectId}/{jobId}/` | `picture.png`, `picture.jpg`, `clip.mp4` or `music.m4a`, made from one picture, clip or piece of music | 7 days |
 | `derived/{projectId}/{jobId}/` | `master.mp4` and `audio.wav`, made at ingest. Written once, never replaced | 7 days |
+| `derived/{projectId}/{jobId}/frames.json` | Pictures of the raw footage, or of a reference video, for the AI model | 7 days |
+| `styles/users/{userId}/{styleId}/{random}.jpg` | 4 to 6 stills of a private style | Until the user deletes the style |
+| `styles/themes/{style}/stills.json` | 6 stills of the reference of one of our own styles, put there by `pnpm styles:reference --store` | No limit |
 
-Expired objects are usually removed within 24 hours of their expiry time, so the app must check `mediaExpiresAt` itself. Finished exports must not use either prefix, or they expire too.
+Expired objects are usually removed within 24 hours of their expiry time, so the app must check `mediaExpiresAt` itself. Finished exports must not use either prefix, or they expire too. The same is true for `styles/`: no rule in `infra/r2/lifecycle.json` may cover it. Everything in the bucket is private, and a still is only given out with a signed address.
 
 When you add a deployed origin, add its exact value to `infra/r2/cors.json` and apply it again.

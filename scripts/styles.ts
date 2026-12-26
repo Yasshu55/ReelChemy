@@ -2,7 +2,7 @@
 // `pnpm styles:check` runs it, and so do `pnpm dev` and `pnpm build`.
 import { access, cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { ORIGINAL_STYLE, type Style, StyleBeatsSchema, StyleSchema } from "../packages/edl/src/index.ts";
+import { ORIGINAL_STYLE, OWN_STYLE_ID, type ReferenceMeasures, ReferenceMeasuresSchema, type Style, StyleBeatsSchema, styleGuide, StyleSchema } from "../packages/edl/src/index.ts";
 import { findStyleProblems } from "../packages/remotion/src/style-check.ts";
 
 const root = path.resolve(import.meta.dirname, "..");
@@ -10,12 +10,9 @@ export const STYLE_FOLDERS = path.join(root, "styles");
 export const LISTS = path.join(root, "apps/web/src/styles");
 const PREVIEWS = path.join(root, "apps/web/public/styles");
 
-/** The rules and examples go to the AI with every plan, so they stay short. */
-const MAX_GUIDE_LENGTH = 6_000;
-
 export interface StyleFolder {
   style: Style;
-  /** For the AI: STYLE.md with the beats. */
+  /** For the AI: STYLE.md with the measured numbers and the beats. */
   guide: string;
 }
 
@@ -40,15 +37,15 @@ async function readFolder(folder: string, name: string): Promise<{ found: StyleF
   const style = await parse("style.json", StyleSchema);
   const beats = await parse("beats.json", StyleBeatsSchema);
   const rules = (await readFile(at("STYLE.md"), "utf8").catch(() => "")).replaceAll("\r\n", "\n").trim();
-  if (rules === "") problems.push("STYLE.md is missing or empty");
-  else if (!/^## Never$/m.test(rules)) problems.push('STYLE.md needs a part "## Never"');
+  // Only a style whose reference was measured has it (`pnpm styles:reference`).
+  const measures: ReferenceMeasures | null = await access(at("measures.json")).then(() => parse("measures.json", ReferenceMeasuresSchema), () => null);
+  const { guide, problems: found } = styleGuide(rules, beats ?? [], measures);
+  problems.push(...found);
   await access(at("preview.jpg")).catch(() => problems.push(`preview.jpg is missing. Draw it with: pnpm styles:preview ${name}`));
   if (!style || !beats) return { found: null, problems };
   if (style.id !== name) problems.push(`style.json: the id is "${style.id}", but the folder is "${name}"`);
   problems.push(...findStyleProblems(style).map((line) => `style.json: ${line}`));
-  const examples = beats.map(({ reference, from, to, said, shown }) => `- ${reference}, ${from} to ${to} s. Said: ${said}. Shown: ${shown}.`);
-  const guide = [rules, ...(examples.length > 0 ? ["## What the references do", ...examples] : [])].join("\n");
-  if (guide.length > MAX_GUIDE_LENGTH) problems.push(`STYLE.md and beats.json have ${guide.length} letters together, and ${MAX_GUIDE_LENGTH} at most`);
+  if (OWN_STYLE_ID.test(name)) problems.push("the names that begin with own- are for private styles");
   return { found: { style, guide }, problems };
 }
 
