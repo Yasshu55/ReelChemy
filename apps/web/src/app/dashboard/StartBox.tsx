@@ -5,7 +5,7 @@ import { type ClipboardEvent, type DragEvent, type FormEvent, type ReactNode, us
 import { IMAGE_TYPES, isImageType, MAX_DESCRIPTION_LENGTH, MAX_IMAGES } from "@/lib/asset-rules";
 import { StylePicker } from "@/components/StylePicker";
 import { describeFailure } from "@/lib/ingest-client";
-import { MAX_PROMPT_LENGTH } from "@/lib/limits";
+import { MAX_PROMPT_LENGTH, MAX_TAG_LENGTH } from "@/lib/limits";
 import type { ModelChoice } from "@/lib/llm";
 import { sessionClient } from "@/lib/session-client";
 import { checkPicture, createStart, type StartChoice, type StartPicture } from "@/lib/start-client";
@@ -258,6 +258,17 @@ export function StartBox({ models }: { models: ModelChoice[] }) {
               Add stock clips
             </label>
           )}
+          <label className="flex items-center gap-2">
+            <span className="text-muted">Tag</span>
+            <input
+              value={choice.tag ?? ""}
+              maxLength={MAX_TAG_LENGTH}
+              placeholder="optional"
+              title="Videos with the same tag stand side by side on the page Costs and times"
+              onChange={({ target }) => set({ tag: target.value })}
+              className="w-32 rounded-lg border border-edge bg-page px-2 py-1.5"
+            />
+          </label>
           <button
             type="submit"
             disabled={!video || busy}

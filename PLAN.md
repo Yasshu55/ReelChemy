@@ -15,7 +15,8 @@ Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for ea
   - Env: LLM_REASONING and `reasoning` in LLM_MODELS default to `high`, also take `xhigh` and `max`, and refuse `none` and `minimal` for Claude, with a clear error at the start. Schema: none. The limits are in `apps/web/src/lib/llm/limits.ts`. OpenAI and Gemini are not streamed, so their calls end after 290 s.
 - [x] **U.3 Prompt caching.** Cached system prompts, the style as a second cached block, the first part of a long video alone, and cache tokens recorded on their own. Caching proven on for Claude Code too.
   - Env and schema: none. Until U.4 `pipeline_runs.inputTokens` still holds all input together. Checked with Claude Code 2.1.358 and our own arguments: the second of two calls read 12,557 tokens of the instructions from the cache.
-- [ ] **U.4 Cost and time.** Migration for `pipeline_runs`, the price table, the run summary, the comparison tag, `pnpm runs:report` and the page in the dashboard.
+- [x] **U.4 Cost and time.** A row for every call, the price table, the times of the worker, the run summary, the comparison tag, `pnpm runs:report` and the page `/dashboard/runs`.
+  - Schema: `0013_run_costs` adds `run_id`, `step`, `effort`, four kinds of input tokens, `images` and `reported_cost_usd` to `pipeline_runs`, the stages `transcription` and `stills`, and `edit_runs.tag`. Env: none. U.7 adds its call to `STAGE_OF` in `run-report.ts` and counts its element in `db/run-reports.ts`.
 - [ ] **U.5 No sound effects.** Remove the files, the script, the component, the operations and the prompt. Old documents still load and play.
 - [ ] **U.6 Wikimedia Commons only.** Remove Coverr. Photos and video files, licences, etiquette, a cache of 24 hours in the database, and credits in the video only if the user wants them.
 - [ ] **U.7 Generated graphics.** SPEC.md §7.10.

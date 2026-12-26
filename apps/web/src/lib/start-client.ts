@@ -11,6 +11,8 @@ export type StartChoice = Pick<RunView, "mode" | "pace" | "format" | "style" | "
   /** Left out if no AI model is set up. */
   model?: string;
   wish: string;
+  /** Names a comparison. */
+  tag?: string;
 };
 export interface StartPicture {
   id: string;
@@ -57,8 +59,8 @@ export function createStart(
     };
     let sending = Promise.resolve();
     const result = await upload(signal, onProgress, async (projectId) => {
-      const { wish, ...rest } = choice;
-      const response = await apiFetch(`/api/projects/${projectId}/run`, { ...post({ ...rest, ...(wish.trim() ? { wish } : {}) }), signal });
+      const { wish, tag = "", ...rest } = choice;
+      const response = await apiFetch(`/api/projects/${projectId}/run`, { ...post({ ...rest, ...(wish.trim() ? { wish } : {}), ...(tag.trim() ? { tag } : {}) }), signal });
       if (!response.ok) return response.status === 401 ? "signed_out" : response.status === 429 ? "rate_limited" : "failed";
       if (choice.mode === "full") sending = sendPictures(projectId);
       return null;

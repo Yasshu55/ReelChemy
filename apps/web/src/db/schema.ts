@@ -59,7 +59,8 @@ const STT_MODES = [
 ] as const;
 const EDL_SOURCES = ["initial_auto", "manual_ui", "ai_prompt", "ai_director"] as const;
 const RENDER_STATUSES = ["queued", "rendering", "completed", "failed"] as const;
-const PIPELINE_STAGES = ["ingest", "ai_patch", "render", "ai_plan", "asset"] as const;
+/** "transcription" is a part of the ingest with the same attempt, so their times must not be added. */
+const PIPELINE_STAGES = ["ingest", "transcription", "ai_patch", "render", "ai_plan", "asset", "stills"] as const;
 const ASSET_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
 const CUTOUT_STATUSES = ["processing", "ready", "failed"] as const;
 const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4"] as const;
@@ -343,6 +344,8 @@ export const editRuns = pgTable(
     /** Whether clips from public libraries may be shown. */
     footage: boolean().notNull(),
     wish: text(),
+    /** Runs with the same tag stand side by side in the report. */
+    tag: text(),
     step: text({ enum: RUN_STEPS }).notNull().default("waiting"),
     /** One process at a time works on a run. After this another may take over. */
     leaseUntil: timestamptz(),
@@ -438,12 +441,29 @@ export const pipelineRuns = pgTable(
     provider: text().notNull(),
     model: text(),
     promptVersion: text(),
+    /** Any ID that the automatic edit had, for what it did itself. Null for what the user asked for by hand. */
+    runId: uuid(),
+    /** What a call to a model was for. Null for other work, and for rows from before 2026-12-26, which hold several calls. */
+    step: text(),
+    effort: text(),
     latencyMs: integer().notNull(),
+    /** All input together, the sum of the four below. */
     inputTokens: integer(),
+    uncachedInputTokens: integer(),
+    /** Written to a cache for 5 minutes, and for an hour. */
+    cacheWriteTokens: integer(),
+    cacheWriteHourTokens: integer(),
+    cacheReadTokens: integer(),
+    /** With the thinking tokens. */
     outputTokens: integer(),
     thinkingTokens: integer(),
+    /** Pictures that the model was shown. */
+    images: integer(),
     schemaValidFirstPass: boolean(),
+    /** By the price table of llm/prices.ts. Null if it does not know. */
     estimatedCostUsd: numeric({ precision: 10, scale: 6 }),
+    /** What Claude Code itself says. */
+    reportedCostUsd: numeric({ precision: 10, scale: 6 }),
     retryCount: integer().notNull().default(0),
     errorCode: text(),
     status: text({ enum: PIPELINE_STATUSES }).notNull(),

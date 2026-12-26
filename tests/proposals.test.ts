@@ -122,7 +122,8 @@ describe("a suggestion", () => {
     });
     expect(await runsOf(project)).toMatchObject([{
       userId: project.user.id, provider: "stand-in", model: "m-1", promptVersion: EDITORIAL_VERSION, status: "success",
-      errorCode: null, inputTokens: 9_000, outputTokens: 1_500, estimatedCostUsd: "0.002000", schemaValidFirstPass: true, retryCount: 0,
+      errorCode: null, step: "plan", effort: "high", runId: null, inputTokens: 9_000, uncachedInputTokens: 1_000, cacheWriteTokens: 0, cacheReadTokens: 8_000,
+      outputTokens: 1_500, estimatedCostUsd: null, reportedCostUsd: "0.002000", schemaValidFirstPass: true, retryCount: 0,
     }]);
     expect(await rowOf(id)).toMatchObject({ modelUsed: "m-1", promptVersion: EDITORIAL_VERSION });
   });
@@ -173,7 +174,8 @@ describe("a suggestion", () => {
     const failed = await ask(project, standInModel(cutOff, cutOff).llm);
     expect(failed).toMatchObject({ code: 200, status: "failed", errorCode: "llm_truncated", plan: null });
     expect((await show(project)).body.proposal).toBeNull();
-    expect(await runsOf(project)).toMatchObject([{ status: "error", errorCode: "llm_truncated", inputTokens: 140, estimatedCostUsd: null }]);
+    const billed = { status: "error", errorCode: "llm_truncated", inputTokens: 70, outputTokens: 6_000, estimatedCostUsd: null };
+    expect(await runsOf(project)).toMatchObject([{ ...billed, retryCount: 0 }, { ...billed, retryCount: 1 }]);
     expect(await ask(project, standInModel(goodAnswer()).llm)).toMatchObject({ status: "ready" });
     await expectUntouched(project);
   });

@@ -218,8 +218,10 @@ test("traces totals and codes, and nothing private", async ({ page }) => {
     expect(text).not.toContain(secret);
   }
   // The same totals as in the database, under the same ID.
-  const runs = await db.select().from(pipelineRuns).where(eq(pipelineRuns.projectId, id));
-  expect(runs).toMatchObject([{ stage: "ai_patch", retryCount: 1, inputTokens: 1_800, outputTokens: 80 }]);
+  // A row for each call. The first has the ID of the trace.
+  const runs = (await db.select().from(pipelineRuns).where(eq(pipelineRuns.projectId, id))).sort((a, b) => a.retryCount - b.retryCount);
+  const call = { stage: "ai_patch", step: "chat", inputTokens: 900, outputTokens: 40 };
+  expect(runs).toMatchObject([{ ...call, retryCount: 0, status: "error" }, { ...call, retryCount: 1, status: "success" }]);
   expect(runs[0]!.attemptId.replaceAll("-", "")).toBe(root.traceId);
 });
 

@@ -21,6 +21,7 @@ export default async function DashboardPage({ searchParams }: { searchParams: Pr
     <div className="flex min-h-dvh flex-col">
       <SiteHeader>
         <Link href="/" className="hidden px-2 py-2 text-muted hover:text-ink sm:block">Home</Link>
+        <Link href="/dashboard/runs" className="px-2 py-2 text-muted hover:text-ink">Costs and times</Link>
         <SignOut />
       </SiteHeader>
       <main className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-10 px-4 py-10 sm:px-6">

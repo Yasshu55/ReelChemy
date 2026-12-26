@@ -46,6 +46,14 @@ describe("the start", () => {
     expect(calls.filter(({ path }) => path === "assets").map(({ body }) => body.description)).toEqual(["IMG_1", "After"]);
   });
 
+  it("sends the tag of a comparison only if there is one", async () => {
+    for (const [tag, sent] of [["Invoices", { tag: "Invoices" }], ["  ", {}]] as const) {
+      const { run, calls } = start({ tag });
+      await run();
+      expect(calls[1]!.body).toEqual({ mode: "full", model: "opus", pace: "gentle", format: "auto", style: "paper", footage: false, ...sent });
+    }
+  });
+
   it("does not send a picture twice when it tries again", async () => {
     const { run, calls, video } = start();
     video.push("offline");

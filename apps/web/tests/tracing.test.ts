@@ -11,6 +11,8 @@ const call = (values: Partial<ModelCall> = {}): ModelCall => ({
   startedAt: 1_766_448_000_000,
   latencyMs: 100,
   usage: { ...NO_USAGE, uncachedInputTokens: 200, cacheWriteTokens: 100, cacheReadTokens: 600, outputTokens: 40, thinkingTokens: 30, reportedCostUsd: 0.0004 },
+  images: 0,
+  retry: 0,
   errorCode: null,
   ...values,
 });

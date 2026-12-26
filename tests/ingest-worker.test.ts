@@ -259,6 +259,7 @@ describe("a finished job", { timeout: 60_000 }, () => {
         type: "succeeded",
         jobId: job.jobId,
         latencyMs: expect.any(Number),
+        transcribeMs: expect.any(Number),
         durationMs: 4_000,
         frames: 120,
         picture: { width: 90, height: 160 },

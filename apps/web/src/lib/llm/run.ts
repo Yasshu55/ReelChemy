@@ -9,13 +9,17 @@ import {
   NO_USAGE,
 } from "./types";
 
-/** One question to the model, for the trace. */
+/** One question to the model, for the trace and pipeline_runs. */
 export interface ModelCall {
   step: CallStep;
   /** Unix milliseconds. */
   startedAt: number;
   latencyMs: number;
   usage: LlmUsage;
+  /** Pictures that the model was shown. */
+  images: number;
+  /** How many answers to the same question came before it and were not good enough. */
+  retry: number;
   /** Why the answer could not be used. Null if it could be read. */
   errorCode: LlmErrorCode | null;
 }
@@ -90,8 +94,9 @@ export async function askModel<T extends { isValid: boolean }>(
   read: (text: string) => T,
 ): Promise<RunAnswer<T>> {
   const startedAt = Date.now();
+  const images = request.messages.reduce((count, message) => count + (message.images?.length ?? 0), 0);
   const record = (latencyMs: number, usage: LlmUsage, errorCode: LlmErrorCode | null) => {
-    run.calls.push({ step: request.step, startedAt, latencyMs, usage, errorCode });
+    run.calls.push({ step: request.step, startedAt, latencyMs, usage, images, retry: run.repairs, errorCode });
     run.latencyMs += latencyMs;
     run.usage = add(run.usage, usage);
   };

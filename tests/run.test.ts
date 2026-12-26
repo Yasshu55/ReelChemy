@@ -3,7 +3,8 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { finishAsset } from "../apps/web/src/db/assets.ts";
-import { editRuns, projectAssets } from "../apps/web/src/db/schema.ts";
+import { listRunReports } from "../apps/web/src/db/run-reports.ts";
+import { editRuns, pipelineRuns, projectAssets } from "../apps/web/src/db/schema.ts";
 import { respond } from "../apps/web/src/lib/http.ts";
 import type { LlmProvider, LlmRequest } from "../apps/web/src/lib/llm/types.ts";
 import { showProject } from "../apps/web/src/lib/project-view.ts";
@@ -170,14 +171,14 @@ describe("the request", () => {
     expect(await request(project, { mode: "full" }, "https://evil.example")).toBe(403);
     expect(await request({ ...project, user: { ...project.user, cookie: "" } }, { mode: "full" })).toBe(401);
     expect(await request({ ...project, user: await newUser() }, { mode: "full" })).toBe(404);
-    for (const body of [{}, { mode: "all" }, { mode: "full", model: "haiku" }, { mode: "full", wish: "x".repeat(501) }, { mode: "full", step: "export" }]) {
+    for (const body of [{}, { mode: "all" }, { mode: "full", model: "haiku" }, { mode: "full", wish: "x".repeat(501) }, { mode: "full", step: "export" }, { mode: "full", tag: "x".repeat(41) }, { mode: "full", tag: "a\u001b[2Jb" }]) {
       expect(await request(project, body), JSON.stringify(body)).toBe(400);
     }
     expect(await request(project, { mode: "captions" })).toBe(200);
     // Without a choice it is the first model.
     expect(await runOf(project)).toMatchObject({ model: "sonnet" });
-    expect(await request(project, { mode: "full", model: "opus", pace: "tight", wish: " Make it calm " })).toBe(200);
-    expect(await runOf(project)).toMatchObject({ mode: "full", model: "opus", pace: "tight", footage: true, wish: "Make it calm", step: "waiting" });
+    expect(await request(project, { mode: "full", model: "opus", pace: "tight", wish: " Make it calm ", tag: " Invoices " })).toBe(200);
+    expect(await runOf(project)).toMatchObject({ mode: "full", model: "opus", pace: "tight", footage: true, wish: "Make it calm", tag: "Invoices", step: "waiting" });
     // Nothing happens before the video is ready.
     await driveRun(context, project.id);
     expect(await runOf(project)).toMatchObject({ step: "waiting", attempts: 0 });
@@ -269,6 +270,47 @@ describe("the run", () => {
     // Once more changes nothing.
     await driveRun(context, project.id);
     expect(sent(project)).toHaveLength(1);
+  });
+
+  it("records every call and the stills, for the report of its owner only", async () => {
+    plan = withClip();
+    const named = { ...context, chooseLlm: (model: string) => ({ ...llm, model: `claude-${model}-5-6` }) };
+    const first = await processed({ mode: "full", model: "sonnet", tag: "same clip" }, { withPicture: true });
+    const second = await processed({ mode: "full", model: "opus", tag: "same clip" });
+    for (const { id } of [first, second]) await driveRun(named, id);
+
+    const { id: runId } = await runOf(first);
+    const rows = await db.select().from(pipelineRuns).where(eq(pipelineRuns.projectId, first.id));
+    const calls = rows.filter(({ stage }) => stage === "ai_plan");
+    expect(calls.map(({ step }) => step)).toEqual(["picture", "storyboard", "plan", "critic", "clips", "check"]);
+    // 1,000 tokens at $2, 8,000 at $0.10 and 1,500 at $10 for a million.
+    for (const call of calls) expect(call).toMatchObject({ runId, effort: "high", status: "success", estimatedCostUsd: "0.017800", reportedCostUsd: "0.002000" });
+    expect(calls[0]!.images).toBe(1);
+    expect(calls[4]!.images).toBe(4);
+    expect(rows.filter(({ stage }) => stage === "stills")).toMatchObject([{ runId, provider: "worker", status: "success", step: null }]);
+
+    const reports = await listRunReports(db, { owner: { userId: first.user.id } });
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({
+      projectId: first.id, tag: "same clip", model: "claude-sonnet-5-6", efforts: "high", style: "paper", format: "vertical", state: "exported",
+      sourceMs: DURATION_MS, clips: 1, graphics: 0, faultsFound: 0, faultsFixed: 0, worker: { ingest: 5, transcription: null, export: null },
+      total: { calls: 6, failed: 0, cost: { known: expect.closeTo(6 * 0.0178, 6), missing: 0 }, reportedCost: null },
+    });
+    expect(reports[0]!.scenes).toBeGreaterThan(0);
+    expect(reports[0]!.finalMs).toBeLessThan(DURATION_MS);
+    expect(await listRunReports(db, { owner: { userId: (await newUser()).id } })).toEqual([]);
+    // The owner's script sees both, and more was paid for the second model.
+    const both = await listRunReports(db, { owner: "everyone", tag: "same clip" });
+    expect(both.map(({ projectId }) => projectId).sort()).toEqual([first.id, second.id].sort());
+    expect(both.find(({ projectId }) => projectId === second.id)!.stages.plan!.cost.known).toBeCloseTo(0.0356, 6);
+  });
+
+  it("records the stills that did not come as a failure", async () => {
+    stillsOutcome = "refused";
+    const project = await processed();
+    await driveRun(context, project.id);
+    const rows = await db.select().from(pipelineRuns).where(eq(pipelineRuns.projectId, project.id));
+    expect(rows.filter(({ stage }) => stage === "stills")).toMatchObject([{ status: "error", errorCode: "no_stills" }]);
   });
 
   it.each([["no still fits", [null], "ready"], ["the download fails", [1], "failed"]] as const)("shows the speaker instead if %s", async (_, answer, outcome) => {

@@ -25,6 +25,7 @@ import { presign } from "./r2";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
 import { ownStyle } from "./style-rules";
+import { recordWorkerTime } from "./telemetry";
 import { readWorkerEvent } from "./webhook";
 import { DispatchError, dispatchJob } from "./worker";
 
@@ -234,6 +235,8 @@ const EventSchema = z.discriminatedUnion("type", [
     type: z.literal("succeeded"),
     jobId: z.uuid(),
     latencyMs,
+    /** The part of it for the transcription. A worker from before 2026-12-26 does not say. */
+    transcribeMs: latencyMs.optional(),
     durationMs: z.int(),
     picture: z.object({ width: z.int().positive().max(8_192), height: z.int().positive().max(8_192) }),
     shots: SeenShotsSchema,
@@ -301,6 +304,14 @@ export async function receiveIngestEvent(
     transcriptRaw: event.transcriptRaw,
     edl,
   });
-  if (outcome === "recorded") goOn?.(project.id);
+  if (outcome === "recorded") {
+    goOn?.(project.id);
+    if (event.transcribeMs !== undefined) {
+      await recordWorkerTime(db, {
+        stage: "transcription", projectId: project.id, userId: project.userId, attemptId: jobId,
+        provider: transcript.provider, model: transcript.model, latencyMs: event.transcribeMs,
+      });
+    }
+  }
   return done(outcome);
 }

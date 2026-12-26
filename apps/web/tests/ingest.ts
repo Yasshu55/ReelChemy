@@ -215,6 +215,7 @@ export function success(
   const event: Succeeded = {
     type: "succeeded",
     latencyMs: 5_000,
+    transcribeMs: 2_000,
     durationMs: 3_000,
     frames: 90,
     picture: { width: 1080, height: 1920 },
@@ -360,8 +361,17 @@ export function describeIngest(env: WebEnv, db: Db) {
           errorCode: null,
           estimatedCostUsd: null,
         },
+        { stage: "transcription", attemptId: job.jobId, provider: "deepgram", model: "nova-3", latencyMs: 2_000, status: "success", step: null },
       ]);
       expect(await start(project)).toEqual({ status: 409, error: "already_ready" });
+    });
+
+    it("takes the report of a worker that does not say how long the transcription took", async () => {
+      const project = await newProject();
+      const { transcribeMs: _, ...old } = success(await startJob(project));
+      expect(await report(old)).toEqual({ status: 200, outcome: "recorded" });
+      expect(await row(project.id)).toMatchObject({ status: "ready" });
+      expect((await runsOf(project.id)).map(({ stage }) => stage)).toEqual(["ingest"]);
     });
 
     it("ignores an earlier attempt after a new one has started", async () => {
@@ -388,7 +398,7 @@ export function describeIngest(env: WebEnv, db: Db) {
       });
       expect(await report(success(second))).toMatchObject({ outcome: "recorded" });
       expect(await versionsOf(project.id)).toHaveLength(1);
-      const runs = await runsOf(project.id);
+      const runs = (await runsOf(project.id)).filter(({ stage }) => stage === "ingest");
       expect(runs.map((run) => [run.attemptId, run.status, run.retryCount]).sort()).toEqual(
         [
           [first.jobId, "error", 0],

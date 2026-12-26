@@ -25,6 +25,9 @@ apps/web/public/fonts/
 # Copied from styles/ by scripts/styles.ts
 apps/web/public/styles/
 
+# Written by pnpm runs:report
+/*.csv
+
 # Test output
 coverage/
 playwright-report/

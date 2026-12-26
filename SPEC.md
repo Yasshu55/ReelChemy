@@ -111,12 +111,14 @@ A production-grade, browser-based AI video editor for talking-head videos, verti
 │       │   │   │   ├── local-client.ts # Authenticated dev loopback client only
 │       │   │   │   ├── api-provider.ts # Vercel AI SDK: OpenAI and Gemini
 │       │   │   │   ├── director.ts    # Asks a provider for a proposal, with packages/editorial
+│       │   │   │   ├── prices.ts      # What a call costs through the API, with dates
 │       │   │   │   ├── tracing.ts     # Redacted Langfuse traces
 │       │   │   │   └── index.ts
+│       │   │   ├── run-report.ts  # What an automatic edit cost, as a table and as CSV
 │       │   │   └── telemetry.ts   # pipeline_runs logger
 │       │   ├── app/
 │       │   │   ├── (auth)/        # login, signup
-│       │   │   ├── dashboard/     # start box, progress, finished video, project list
+│       │   │   ├── dashboard/     # start box, progress, finished video, project list, runs/ with costs and times
 │       │   │   ├── editor/[id]/   # Studio UI: Remotion Player + Transcript + AI Chat
 │       │   │   ├── benchmarks/    # Static public eval viewer (built in final layer)
 │       │   │   └── api/           # REST routes (see Section 6)
@@ -437,10 +439,10 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 
 6. **`pipeline_runs`** (Unit economics & engineering telemetry)
    - `id` (uuid PK), `projectId` (uuid FK), `userId` (uuid FK)
-   - `stage` (`ingest | ai_patch | render | ai_plan | asset`), `promptVersion` (text nullable)
+   - `stage` (`ingest | transcription | ai_patch | render | ai_plan | asset | stills`), `promptVersion` (text nullable). `transcription` is a part of the ingest with the same `attemptId`
    - `provider` (text), `model` (text nullable)
    - `latencyMs` (int), `inputTokens` (int nullable), `outputTokens` (int nullable), `thinkingTokens` (int nullable)
-   - `step` (text nullable — which call of a run, §7.11), `effort` (text nullable), `uncachedInputTokens`, `cacheWriteTokens` (5 minutes), `cacheWriteHourTokens` (one hour), `cacheReadTokens` and `images` (int nullable), `reportedCostUsd` (numeric nullable — what Claude Code itself says). `inputTokens` is kept for rows from before 2026-12-26, which counted cached tokens as input
+   - `step` (text nullable — which call of a run, §7.11), `effort` (text nullable), `uncachedInputTokens`, `cacheWriteTokens` (5 minutes), `cacheWriteHourTokens` (one hour), `cacheReadTokens` and `images` (int nullable), `reportedCostUsd` (numeric nullable — what Claude Code itself says). `inputTokens` is the sum of all input, cached or not. `runId` (uuid nullable) is set for what an automatic edit did itself, and is null for what the user asked for by hand
    - `schemaValidFirstPass` (boolean nullable), `estimatedCostUsd` (numeric(10,6)) nullable, `attemptId` (uuid), `retryCount` (int), `errorCode` (text nullable)
    - `status` (`success | error`), `createdAt`
 
@@ -758,11 +760,11 @@ The tokens, the time to draw and the result of every graphic are recorded (§7.1
 
 ### 7.11 What a run costs
 
-Every call to a model is a row in `pipeline_runs`, with its `step`, effort, uncached input, cache write, cache read, output and thinking tokens, pictures and time. The cost is worked out from a table of prices with dates, in code. A model without a row has no cost, never a guess. For Claude Code there are two figures: the cost by the same table, and what the tool itself reports.
+Every call to a model is a row of its own in `pipeline_runs`, also one that failed, with its `step`, effort, uncached input, cache write, cache read, output and thinking tokens, pictures and time. The cost is worked out from a table of prices with dates, in code. A model without a row has no cost, never a guess, and neither has a call that did not say what it used. A sum with such a call says how many are missing. `llm/prices.ts` holds the table, with the page and the day of each price. For Claude Code there are two figures: the cost by the same table, and what the tool itself reports.
 
-Prices on 2026-12-26, in USD for a million tokens: `claude-sonnet-5-6` input 2, cache write (5 min) 2.50, cache read 0.10, output 10. `claude-opus-5-6` input 4, cache write 5, cache read 0.20, output 20. OpenAI and Gemini rows come only from their own price pages.
+Prices on 2026-12-26, in USD for a million tokens: `claude-sonnet-5-6` input 2, cache write (5 min) 2.50, cache read 0.10, output 10. `claude-opus-5-6` input 4, cache write 5, cache read 0.20, output 20. Writing to the cache for an hour costs 4 and 8. OpenAI and Gemini rows come only from their own price pages.
 
-A **run summary** adds up one automatic edit: source and final length, format, style, model, effort, tokens, cost and time of every stage (pictures, storyboard, plan, critic, better ideas, clips, graphics, check and fixes, chat edits), the times of the worker for ingest, transcription, stills and export, and the numbers of scenes, clips, generated graphics and faults fixed. A `tag` puts runs of the same raw clip side by side. `pnpm runs:report` prints them as a table and writes a CSV, and a page of the dashboard shows the same to the owner of the runs.
+A **run summary** adds up one automatic edit: source and final length, format, style, model, effort, tokens, cost and time of every stage (pictures, storyboard, plan, critic, better ideas, clips, graphics, check and fixes, chat edits), the times of the worker for ingest, transcription, stills and export, and the numbers of scenes, clips, generated graphics and faults fixed. A `tag` of up to 40 characters, given at the start, puts runs of the same raw clip side by side. The worker reports the time of its transcription, and the time of stills is how long the edit waited for them. Time that two calls share counts once. A run that was tried again counts all its tries. `pnpm runs:report` prints them as a table and writes a CSV, and a page of the dashboard shows the same to the owner of the runs.
 
 ---
 

@@ -36,6 +36,8 @@ type IngestInput = z.infer<typeof InputSchema>;
 // A type, not an interface: it is sent as a plain record.
 type IngestResult = {
   durationMs: number;
+  /** How long the transcription took. It is a part of the whole time. */
+  transcribeMs: number;
   frames: number;
   /** The size of the master. */
   picture: { width: number; height: number };
@@ -111,6 +113,7 @@ async function ingest(
         { signal },
       );
 
+      const transcribing = performance.now();
       const { transcript, raw } = await transcribe(env, stt.provider, {
         wav: new Uint8Array(await readFile(master.speechFile)),
         durationMs,
@@ -126,8 +129,10 @@ async function ingest(
           });
         },
       });
+      const transcribeMs = Math.round(performance.now() - transcribing);
       return {
         durationMs,
+        transcribeMs,
         frames: master.frames,
         picture: master.picture,
         shots: await shots,

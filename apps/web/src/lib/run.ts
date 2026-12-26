@@ -14,7 +14,7 @@ import { checkEdit, settle } from "./check";
 import { startFootage, waitForAssets } from "./footage";
 import { HttpError, readJson } from "./http";
 import { type IngestContext, parseProjectId } from "./ingest";
-import { MAX_PROMPT_LENGTH } from "./limits";
+import { MAX_PROMPT_LENGTH, MAX_TAG_LENGTH } from "./limits";
 import { listModels, type LlmProvider } from "./llm";
 import { requestStory } from "./llm/director";
 import { newRun } from "./llm/run";
@@ -26,6 +26,7 @@ import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
 import { beginRender } from "./render";
 import { drawStills } from "./stills";
+import { recordWorkerTime } from "./telemetry";
 
 /** How long the pictures of the user, and later the clips, may take. */
 const PICTURES_WAIT_MS = 90_000;
@@ -46,6 +47,8 @@ const ChoiceSchema = z.strictObject({
   style: z.string().refine((id) => findStyle(id) !== undefined, { error: "unknown style" }).default(DEFAULT_STYLE),
   footage: z.boolean().default(true),
   wish: z.string().trim().max(MAX_PROMPT_LENGTH).optional(),
+  /** Names a comparison. It is printed in a terminal, so it must not hold control characters. */
+  tag: z.string().trim().max(MAX_TAG_LENGTH).regex(/^[^\p{Cc}\p{Cf}]*$/u).optional(),
 });
 const noStore = { headers: { "cache-control": "no-store" } };
 
@@ -54,13 +57,13 @@ export async function requestRun(request: Request, id: string, { env, db }: Auth
   requireOrigin(request, env);
   const { userId } = await requireAuth(request, env);
   const projectId = parseProjectId(id);
-  const { wish, model: wanted, ...choice } = await readJson(request, ChoiceSchema);
+  const { wish, tag, model: wanted, ...choice } = await readJson(request, ChoiceSchema);
   const models = listModels(env);
   if (wanted !== undefined && !models.some(({ id }) => id === wanted)) throw new HttpError(400, "invalid_request");
   // "none" stands for a run without any model. It gets captions only.
   const model = wanted ?? models[0]?.id ?? "none";
   await takeToken(db, `run:${userId}`, 30);
-  if (await saveRun(db, { userId, projectId }, { ...choice, model, wish: wish || null })) return Response.json({ saved: true }, noStore);
+  if (await saveRun(db, { userId, projectId }, { ...choice, model, wish: wish || null, tag: tag || null })) return Response.json({ saved: true }, noStore);
   throw (await findProject(db, userId, projectId)) ? new HttpError(409, "already_started") : new HttpError(404, "not_found");
 }
 
@@ -149,6 +152,7 @@ async function makeEdit(
   const { db } = context;
   const { userId, projectId, id: requestId } = run;
   const owner = { userId, projectId };
+  const payer = { ...owner, runId: requestId };
   const llm = context.chooseLlm(run.model);
   if (!llm) return "ai_not_configured";
   const planning = { ...context, llm };
@@ -163,14 +167,14 @@ async function makeEdit(
     await move({ step: "pictures" });
     await waitForAssets(context, owner, PICTURES_WAIT_MS);
     const looked = await lookAtPictures(context, await listAssets(db, userId, projectId), llm);
-    await recordRun(planning, owner, llm, looked.run, null);
+    await recordRun(planning, payer, llm, looked.run, null);
     const project = await findProject(db, userId, projectId);
     if (!project?.currentEdlVersionId) return "plan_failed";
     await move({ step: "storyboard" });
     const { run: reading, story } = await requestStory(llm, await readBase(context, owner, project.currentEdlVersionId, requestId), run.wish);
-    await recordRun(planning, owner, llm, reading, null);
+    await recordRun(planning, payer, llm, reading, null);
     await move({ step: "planning" });
-    const id = await makePlan(planning, owner, {
+    const id = await makePlan(planning, payer, {
       requestId,
       versionId: project.currentEdlVersionId,
       wish: run.wish,
@@ -192,8 +196,11 @@ async function makeEdit(
   const groups = plan.groups.filter((group) => accepted.has(group.id));
   if (plan.footage) {
     const clips = newRun();
-    await startFootage(context, owner, { groups, footage: plan.footage, edl: base.edl, llm, run: clips });
-    await recordRun(planning, owner, llm, clips, null);
+    try {
+      await startFootage(context, owner, { groups, footage: plan.footage, edl: base.edl, llm, run: clips });
+    } finally {
+      await recordRun(planning, payer, llm, clips, null);
+    }
   }
   const assets = plan.footage ? await waitForAssets(context, owner, CLIPS_WAIT_MS) : await listAssets(db, userId, projectId);
 
@@ -203,9 +210,14 @@ async function makeEdit(
   await move({ step: "checking" });
   const looking = newRun();
   const { settled, checks, plan: checked } = await checkEdit(llm, looking, sees, { plan, settled: first }, {
-    draw: (edl, frames, endsAt) => drawStills(context, owner, edl, frames, endsAt),
-  });
-  await recordRun(planning, owner, llm, looking, null);
+    draw: async (edl, frames, endsAt) => {
+      const startedAt = Date.now();
+      const stills = await drawStills(context, owner, edl, frames, endsAt);
+      // The worker sends no report, so this is how long the edit waited for it.
+      await recordWorkerTime(db, { ...payer, stage: "stills", attemptId: crypto.randomUUID(), provider: "worker", latencyMs: Date.now() - startedAt, errorCode: stills ? null : "no_stills" });
+      return stills;
+    },
+  }).finally(() => recordRun(planning, payer, llm, looking, null));
   await move({ step: "saving", checks });
   if (!settled) return "no_ideas";
   let current = revision;

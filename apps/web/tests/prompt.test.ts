@@ -2,7 +2,7 @@
 // this machine.
 import { randomUUID } from "node:crypto";
 import type { EdlOperation } from "@reelchemy/edl";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pipelineRuns, projects, rateLimits } from "../src/db/schema.ts";
 import type { EditState } from "../src/db/versions.ts";
@@ -68,6 +68,7 @@ const runsOf = (project: Pick<Project, "id">) =>
     .select()
     .from(pipelineRuns)
     .where(eq(pipelineRuns.projectId, project.id))
+    .orderBy(asc(pipelineRuns.retryCount))
     .then((runs) => runs.filter((run) => run.stage === "ai_patch"));
 
 const warn = vi.spyOn(console, "warn");
@@ -115,10 +116,19 @@ describe("a request that works", () => {
         status: "success",
         errorCode: null,
         latencyMs: 100,
+        step: "chat",
+        effort: "high",
+        runId: null,
+        images: 0,
         inputTokens: 900,
+        uncachedInputTokens: 200,
+        cacheReadTokens: 700,
+        cacheWriteTokens: null,
         outputTokens: 40,
         thinkingTokens: null,
-        estimatedCostUsd: "0.000400",
+        // The table does not know this model, so only the tool's own figure stands.
+        estimatedCostUsd: null,
+        reportedCostUsd: "0.000400",
         schemaValidFirstPass: true,
         retryCount: 0,
       },
@@ -240,7 +250,7 @@ describe("before any model call", () => {
 });
 
 describe("answers that cannot be used", () => {
-  it("repairs a broken answer once, and adds up both calls", async () => {
+  it("repairs a broken answer once, and records both calls", async () => {
     const project = await readyProject();
     const broken = { summary: "x", operations: [{ ...setText("x"), startMs: 5 }] };
     const { llm, calls } = model(broken, patchOf(setText("fixed")));
@@ -256,13 +266,12 @@ describe("answers that cannot be used", () => {
     ]);
     expect(await runsOf(project)).toMatchObject([
       {
-        status: "success",
-        schemaValidFirstPass: false,
-        retryCount: 1,
-        latencyMs: 200,
-        inputTokens: 1_800,
-        outputTokens: 80,
-        estimatedCostUsd: "0.000800",
+        status: "error", errorCode: "llm_bad_answer", schemaValidFirstPass: false, retryCount: 0,
+        latencyMs: 100, inputTokens: 900, outputTokens: 40, reportedCostUsd: "0.000400",
+      },
+      {
+        status: "success", errorCode: null, schemaValidFirstPass: true, retryCount: 1,
+        latencyMs: 100, inputTokens: 900, outputTokens: 40, reportedCostUsd: "0.000400",
       },
     ]);
   });
@@ -280,7 +289,8 @@ describe("answers that cannot be used", () => {
     expect(calls).toHaveLength(2);
     await expectUntouched(project);
     expect(await runsOf(project)).toMatchObject([
-      { status: "error", errorCode: "llm_bad_answer", schemaValidFirstPass: false, retryCount: 1, inputTokens: 1_800 },
+      { status: "error", errorCode: "llm_bad_answer", schemaValidFirstPass: false, retryCount: 0, inputTokens: 900 },
+      { status: "error", errorCode: "llm_bad_answer", schemaValidFirstPass: false, retryCount: 1, inputTokens: 900 },
     ]);
   });
 
@@ -347,7 +357,8 @@ describe("answers that cannot be used", () => {
     expect(calls).toHaveLength(2);
     await expectUntouched(project);
     expect(await runsOf(project)).toMatchObject([
-      { status: "error", errorCode: code, latencyMs: 150, inputTokens: 900, outputTokens: 80, retryCount: 1 },
+      { status: "error", errorCode: "llm_bad_answer", latencyMs: 100, inputTokens: 900, outputTokens: 40, retryCount: 0 },
+      { status: "error", errorCode: code, schemaValidFirstPass: null, latencyMs: 50, inputTokens: null, outputTokens: 40, retryCount: 1 },
     ]);
   });
 

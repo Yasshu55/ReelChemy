@@ -101,6 +101,8 @@ async function authorize(request: Request, { env }: AuthContext, projectId: stri
 }
 type Owner = Awaited<ReturnType<typeof authorize>>;
 type ProjectOwner = Pick<Owner, "userId" | "projectId">;
+/** `runId` is given for an automatic edit, so that its cost can be told apart. */
+type Payer = ProjectOwner & { runId?: string };
 
 /** Fails a plan whose deadline has passed, for example after a crash. */
 async function readProposal({ db }: AuthContext, { userId, projectId, id }: Owner): Promise<Found> {
@@ -131,7 +133,7 @@ export async function readBase(
 /** Stores what the calls cost, also when they failed. Not in the user's way. */
 export async function recordRun(
   { db, trace }: PlanningContext,
-  { userId, projectId }: ProjectOwner,
+  { userId, projectId, runId }: Payer,
   llm: LlmProvider,
   run: ModelRun,
   errorCode: string | null,
@@ -140,7 +142,7 @@ export async function recordRun(
   // A plan that was too long never reached the model.
   if (run.calls.length === 0) return;
   trace?.({ ...about, llm, run, errorCode });
-  await recordModelRun(db, { ...about, userId }, llm, run, errorCode);
+  await recordModelRun(db, { ...about, userId, runId: runId ?? null }, llm, run, errorCode);
 }
 
 /**
@@ -149,7 +151,7 @@ export async function recordRun(
  */
 export async function makePlan(
   context: PlanningContext & { llm: LlmProvider },
-  { userId, projectId }: ProjectOwner,
+  { userId, projectId, runId }: Payer,
   { requestId, versionId, wish, findsClips, thinks = false, story }: {
     requestId: string;
     versionId: string;
@@ -165,6 +167,7 @@ export async function makePlan(
   const base = await readBase(context, { userId, projectId }, versionId, proposalId);
   await takeToken(db, `plan:${userId}`, MAX_PLANS);
   const owned = { userId, projectId, id: proposalId };
+  const payer = { userId, projectId, ...(runId === undefined ? {} : { runId }) };
   const outcome = await openProposal(
     db,
     { ...owned, requestId, expectedVersionId: versionId },
@@ -176,13 +179,13 @@ export async function makePlan(
   if (outcome === "recorded") {
     try {
       const looked = await lookAtPictures(context, await listAssets(db, userId, projectId), llm);
-      await recordRun(context, owned, llm, looked.run, null);
+      await recordRun(context, payer, llm, looked.run, null);
       const sees = { ...base, images: planImagesOf(looked.assets), ...(story ? { story } : {}) };
       const result = await requestPlan(llm, findsClips ? { ...sees, newClipId: () => crypto.randomUUID() } : sees, wish, { thinks });
       const errorCode = result.ok ? null : result.code;
       if (errorCode) console.warn(`AI plan failed: ${errorCode}`);
       await finishPlan(db, owned, result.ok ? { plan: result.value } : { errorCode: result.code });
-      await recordRun(context, owned, llm, result.run, errorCode);
+      await recordRun(context, payer, llm, result.run, errorCode);
     } catch (error) {
       await finishPlan(db, owned, { errorCode: "plan_failed" });
       throw error;

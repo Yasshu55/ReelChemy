@@ -92,6 +92,15 @@ LLM_MODELS='[{"id":"sonnet","name":"Claude Sonnet","provider":"anthropic","model
 
 Each entry has `id` (up to 40 letters, digits, `.`, `_` or `-`), `name`, `provider` and `model`, and may have `vision` and `reasoning` (default `high`, the same levels as `LLM_REASONING`). Each needs the key of its vendor. Recommended Claude models are `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`. Claude can see unless `vision` is `false`, the other hosted models only with `"vision": true`.
 
+### Comparing models
+
+1. On the dashboard choose a model, write a name such as `invoices` into **Tag** and start. Start the same raw clip again with the other model and the same tag.
+2. Open **Costs and times** on the dashboard, or run `pnpm runs:report --tag invoices`. It prints the runs side by side and writes `runs-report.csv`. `--csv other.csv` and `--limit 20` are possible too.
+
+The script reads the database of `DATABASE_URL` in `.env.local`, for all users, and changes nothing in it. Migration 0013 must be applied first.
+
+The cost comes from the prices in `apps/web/src/lib/llm/prices.ts`, each with its page and day. Add a row there for another model. A short name such as `haiku` has no row, so use the full ID. Claude Code also reports a cost of its own, which stands in a line of its own. "At least" means that some calls did not say what they used, or that their model has no price. Calls from before migration 0013 have no cost by the table.
+
 ### Session and worker keys
 
 `node scripts/auth-keys.ts` adds any missing session and worker settings to `.env.local`. It never replaces or prints a value.
