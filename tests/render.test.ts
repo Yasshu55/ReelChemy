@@ -16,6 +16,7 @@ import {
 } from "../packages/edl/src/index.ts";
 import { planMusic } from "../packages/remotion/src/music-plan.ts";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
+import { framesKey as webFramesKey } from "../apps/web/src/lib/keyframes.ts";
 import { stillsKey as webStillsKey } from "../apps/web/src/lib/stills.ts";
 import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
 import { parseWorkerEnv } from "../workers/media-worker/src/env.ts";
@@ -23,6 +24,7 @@ import { createWorkerServer } from "../workers/media-worker/src/local-server.ts"
 import { runProcess } from "../workers/media-worker/src/process.ts";
 import { checkExport } from "../workers/media-worker/src/export-checks.ts";
 import { normalizeMusic } from "../workers/media-worker/src/music.ts";
+import { createFramesHandler, framesKey } from "../workers/media-worker/src/frames.ts";
 import { createRenderHandler, exportKey } from "../workers/media-worker/src/render.ts";
 import { createStillsHandler, stillsKey } from "../workers/media-worker/src/stills.ts";
 import { verifySignature } from "../workers/media-worker/src/transport.ts";
@@ -182,7 +184,7 @@ function makeJob(edl: EdlV1, changes: Record<string, unknown> = {}) {
 /** Sends the job as the web app would, and waits until the worker is done. */
 async function run(...jobs: ReturnType<typeof makeJob>[]) {
   const logs: string[] = [];
-  const server = createWorkerServer({ env, handlers: { render: createRenderHandler(env), stills: createStillsHandler(env) }, log: (line) => logs.push(line) });
+  const server = createWorkerServer({ env, handlers: { render: createRenderHandler(env), stills: createStillsHandler(env), frames: createFramesHandler(env) }, log: (line) => logs.push(line) });
   cleanups.push(() => server.close());
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -386,6 +388,29 @@ it("draws stills of an edit that is not saved yet, and tells nobody", async () =
   stored.clear();
   const bad: ReturnType<typeof makeJob>[] = [{ ...job, jobId: randomUUID(), frames: [] } as typeof job, { ...job, jobId: randomUUID(), masterUrl: `${STORE}derived/${randomUUID()}/x/master.mp4` }];
   await run(...bad);
+  expect([events, stored.size]).toEqual([[], 0]);
+});
+
+it("takes single frames out of the raw footage, and tells nobody", async () => {
+  const { edl: _, ...base } = makeJob(long);
+  const job = { ...base, kind: "frames", callbackUrl: `${env.APP_ORIGIN}/api/webhooks/worker/frames`, masterUrl: base.media.masterUrl, frames: [40, 5, 0, 119], size: 512, outputUrl: `${STORE}${framesKey(base.projectId, base.jobId)}?${SECRET}` };
+  const send = (changes: object = {}) => run({ ...job, ...changes } as unknown as ReturnType<typeof makeJob>);
+  await send();
+  expect(webFramesKey(base.projectId, base.jobId)).toBe(framesKey(base.projectId, base.jobId));
+  const { stills } = JSON.parse(stored.get(framesKey(base.projectId, base.jobId))!.toString()) as { stills: string[] };
+  const files = await Promise.all(stills.map(async (still, index) => {
+    const file = path.join(home, `raw-${index}.jpg`);
+    await writeFile(file, Buffer.from(still, "base64"));
+    return file;
+  }));
+  // Exactly those frames, in that order, and small.
+  expect(files.flatMap((file) => readFrameNumbers(file))).toEqual([40, 5, 0, 119]);
+  const seen = JSON.parse(await runProcess(env.FFPROBE_PATH, ["-v", "error", "-show_streams", "-of", "json", files[0]!], { timeoutMs: 30_000 })) as { streams: object[] };
+  expect(seen.streams).toMatchObject([{ codec_name: "mjpeg", width: 288, height: 512 }]);
+
+  stored.clear();
+  const foreign = `${STORE}derived/${randomUUID()}/x/master.mp4`;
+  for (const changes of [{ frames: [] }, { frames: [4_000] }, { size: 9_999 }, { masterUrl: foreign }]) await send({ ...changes, jobId: randomUUID() });
   expect([events, stored.size]).toEqual([[], 0]);
 });
 

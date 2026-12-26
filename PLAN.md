@@ -26,7 +26,8 @@ Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for ea
   - Status: one real answer of the API (30 videos) went through the search and the licence check. Real downloads were not possible, because Wikimedia refused the address of the build machine (429, wait 600 s). WebM and OGV were converted from files made with FFmpeg. **One edit with real clips is the owner's test.**
 - [ ] **U.7 Generated graphics.** SPEC.md §7.10.
 - [ ] **U.8 Reference video.** Private styles, SPEC.md §6.10, and the offline script for our own.
-- [ ] **U.9 Keyframes.** Up to 20 for the storyboard and 6 for each part of the plan.
+- [x] **U.9 Keyframes.** Up to 20 for the storyboard and 6 for each part of the plan.
+  - Schema: `0016_keyframes` adds the stage `keyframes` to `pipeline_runs`. Env: none. Deploy the worker too: it has a new kind of job, `frames`. Without it an edit is planned from the words alone. Instructions `director-12`.
 - [ ] **U.10 Compare with the reference.** The stills of the style in the check for faults. Limits unchanged: 36 stills, 6 fixes, two looks.
 - [x] **U.11 Whisper on Modal.** In the image, checked by `scripts/check-container.ts`. Selectable for each project.
   - Status: the image was built and checked with Docker on Linux, without a network. It was not deployed to Modal. A second FFmpeg (9.1) runs Whisper, so the other jobs keep theirs. With two or more in `STT_PROVIDERS`, the start box offers the choice.

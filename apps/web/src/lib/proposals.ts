@@ -33,7 +33,8 @@ import { MAX_PROMPT_LENGTH } from "./limits";
 import type { LlmProvider } from "./llm";
 import { CALLS } from "./llm/limits";
 import type { ModelRun } from "./llm/run";
-import { planTime, requestAnotherIdea, requestPlan } from "./llm/director";
+import { DEADLINE_SECONDS, drawKeyframes } from "./keyframes";
+import { planTime, requestAnotherIdea, requestPlan, type ShotPicture } from "./llm/director";
 import type { Tracer } from "./llm/tracing";
 import { requireOrigin } from "./origin";
 import { lookAtPictures, planImagesOf } from "./pictures";
@@ -44,8 +45,8 @@ import { recordModelRun } from "./telemetry";
 
 /** Plans and other ideas per user in ten minutes. */
 const MAX_PLANS = 10;
-/** Added to the time of the plan, for a look at new pictures and all around it. */
-const DEADLINE_MARGIN_MS = CALLS.picture.timeoutMs + 60_000;
+/** Added to the time of the plan, for a look at new pictures and at the footage, both at once, and all around it. */
+const DEADLINE_MARGIN_MS = Math.max(CALLS.picture.timeoutMs, DEADLINE_SECONDS * 1_000) + 60_000;
 
 const WishSchema = z.string().trim().max(MAX_PROMPT_LENGTH).optional();
 const StartSchema = z.strictObject({ requestId: z.uuid(), expectedVersionId: z.uuid(), instruction: WishSchema });
@@ -152,7 +153,7 @@ export async function recordRun(
 export async function makePlan(
   context: PlanningContext & { llm: LlmProvider },
   { userId, projectId, runId }: Payer,
-  { requestId, versionId, wish, findsClips, thinks = false, story }: {
+  { requestId, versionId, wish, findsClips, thinks = false, story, shots }: {
     requestId: string;
     versionId: string;
     wish: string | null;
@@ -160,6 +161,8 @@ export async function makePlan(
     /** Whether a critic reads the plan. Nobody waits in front of an automatic edit, so it has the time. */
     thinks?: boolean;
     story?: Storyboard;
+    /** Stills of the raw footage. Without them they are asked for here. */
+    shots?: readonly ShotPicture[];
   },
 ): Promise<string> {
   const { db, llm } = context;
@@ -178,10 +181,13 @@ export async function makePlan(
   if (outcome === "open") throw new HttpError(409, "proposal_open");
   if (outcome === "recorded") {
     try {
-      const looked = await lookAtPictures(context, await listAssets(db, userId, projectId), llm);
+      const [looked, seen] = await Promise.all([
+        lookAtPictures(context, await listAssets(db, userId, projectId), llm),
+        shots ?? drawKeyframes(context, payer, base, llm),
+      ]);
       await recordRun(context, payer, llm, looked.run, null);
       const sees = { ...base, images: planImagesOf(looked.assets), ...(story ? { story } : {}) };
-      const result = await requestPlan(llm, findsClips ? { ...sees, newClipId: () => crypto.randomUUID() } : sees, wish, { thinks });
+      const result = await requestPlan(llm, findsClips ? { ...sees, newClipId: () => crypto.randomUUID() } : sees, wish, { thinks, shots: seen });
       const errorCode = result.ok ? null : result.code;
       if (errorCode) console.warn(`AI plan failed: ${errorCode}`);
       await finishPlan(db, owned, result.ok ? { plan: result.value } : { errorCode: result.code });

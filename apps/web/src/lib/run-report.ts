@@ -154,7 +154,7 @@ export interface RunReport extends Omit<RunFacts, "exportId"> {
   /** The time in which the worker or a model was at work on the edit. */
   workedMs: number;
 }
-export const WORKER_TIMES = { ingest: "Ingest, with the transcription", transcription: "Transcription", stills: "Stills", export: "Export" } as const;
+export const WORKER_TIMES = { ingest: "Ingest, with the transcription", transcription: "Transcription", keyframes: "Stills of the raw footage", stills: "Stills", export: "Export" } as const;
 
 const isAi = ({ stage }: ReportRow) => stage === "ai_plan" || stage === "ai_patch";
 function stageOf({ stage, step, runId }: ReportRow): ReportStage {
@@ -176,7 +176,9 @@ export function summarize({ exportId, ...facts }: RunFacts, rows: readonly Repor
     return all.findLast(({ status }) => status === "success") ?? all.at(-1);
   };
   const [ingest, transcription] = [last("ingest"), last("transcription")];
-  const stills = rows.filter(({ stage, runId }) => stage === "stills" && runId !== null);
+  const waited = (name: string) => rows.filter(({ stage, runId }) => stage === name && runId !== null);
+  const [keyframes, stills] = [waited("keyframes"), waited("stills")];
+  const inAll = (all: readonly ReportRow[]) => (all.length === 0 ? null : all.reduce((total, { latencyMs }) => total + latencyMs, 0));
   const exported = rows.find(({ stage, attemptId }) => stage === "render" && attemptId === exportId);
   return {
     ...facts,
@@ -190,10 +192,11 @@ export function summarize({ exportId, ...facts }: RunFacts, rows: readonly Repor
     worker: {
       ingest: ingest?.latencyMs ?? null,
       transcription: transcription?.latencyMs ?? null,
-      stills: stills.length === 0 ? null : stills.reduce((total, { latencyMs }) => total + latencyMs, 0),
+      keyframes: inAll(keyframes),
+      stills: inAll(stills),
       export: exported?.latencyMs ?? null,
     },
-    workedMs: sharedTime([...own, ...stills, ...[ingest, exported].filter((row) => row !== undefined)]),
+    workedMs: sharedTime([...own, ...keyframes, ...stills, ...[ingest, exported].filter((row) => row !== undefined)]),
   };
 }
 

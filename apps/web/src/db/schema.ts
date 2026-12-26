@@ -60,7 +60,7 @@ const STT_MODES = [
 const EDL_SOURCES = ["initial_auto", "manual_ui", "ai_prompt", "ai_director"] as const;
 const RENDER_STATUSES = ["queued", "rendering", "completed", "failed"] as const;
 /** "transcription" is a part of the ingest with the same attempt, so their times must not be added. */
-const PIPELINE_STAGES = ["ingest", "transcription", "ai_patch", "render", "ai_plan", "asset", "stills"] as const;
+const PIPELINE_STAGES = ["ingest", "transcription", "ai_patch", "render", "ai_plan", "asset", "stills", "keyframes"] as const;
 const ASSET_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
 const CUTOUT_STATUSES = ["processing", "ready", "failed"] as const;
 const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4", "audio/mpeg", "audio/mp4", "audio/wav"] as const;

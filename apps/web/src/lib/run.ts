@@ -12,6 +12,7 @@ import { DEFAULT_STYLE, findStyle } from "../styles";
 import { requireAuth } from "./auth";
 import { checkEdit, settle } from "./check";
 import { fetchFootage, findFootage, type Found, waitForAssets } from "./footage";
+import { drawKeyframes } from "./keyframes";
 import { HttpError, readJson } from "./http";
 import { type IngestContext, parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH, MAX_TAG_LENGTH } from "./limits";
@@ -165,13 +166,18 @@ async function makeEdit(
   }
   if (!proposal) {
     await move({ step: "pictures" });
-    await waitForAssets(context, owner, PICTURES_WAIT_MS);
-    const looked = await lookAtPictures(context, await listAssets(db, userId, projectId), llm);
+    const uploaded = await findProject(db, userId, projectId);
+    if (!uploaded?.currentEdlVersionId) return "plan_failed";
+    // Both wait for the worker, so they do it together.
+    const [shots, looked] = await Promise.all([
+      readBase(context, owner, uploaded.currentEdlVersionId, requestId).then((base) => drawKeyframes(context, payer, base, llm)),
+      waitForAssets(context, owner, PICTURES_WAIT_MS).then(async () => lookAtPictures(context, await listAssets(db, userId, projectId), llm)),
+    ]);
     await recordRun(planning, payer, llm, looked.run, null);
     const project = await findProject(db, userId, projectId);
     if (!project?.currentEdlVersionId) return "plan_failed";
     await move({ step: "storyboard" });
-    const { run: reading, story } = await requestStory(llm, await readBase(context, owner, project.currentEdlVersionId, requestId), run.wish);
+    const { run: reading, story } = await requestStory(llm, await readBase(context, owner, project.currentEdlVersionId, requestId), run.wish, shots);
     await recordRun(planning, payer, llm, reading, null);
     await move({ step: "planning" });
     const id = await makePlan(planning, payer, {
@@ -181,6 +187,7 @@ async function makeEdit(
       // Without a contact for Wikimedia nothing can be found, and the plan should know.
       findsClips: run.footage && context.env.WIKIMEDIA_CONTACT !== undefined,
       thinks: true,
+      shots,
       ...(story ? { story } : {}),
     });
     proposal = await findProposal(db, userId, projectId, { id });

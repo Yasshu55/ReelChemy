@@ -88,15 +88,16 @@ describe("the summary of a run", () => {
       row({ ...other, stage: "ingest", status: "error", latencyMs: 1_000, createdAt: at(1) }),
       row({ ...other, stage: "ingest", latencyMs: 30_000, createdAt: at(40) }),
       row({ ...other, stage: "transcription", latencyMs: 12_000, createdAt: at(40) }),
+      row({ ...other, stage: "keyframes", runId: "r1", latencyMs: 2_000, createdAt: at(43) }),
       row({ ...other, stage: "stills", runId: "r1", latencyMs: 5_000, createdAt: at(50) }),
       row({ ...other, stage: "stills", runId: "r1", latencyMs: 4_000, createdAt: at(60) }),
       row({ ...other, stage: "render", attemptId: "e1", latencyMs: 99_000, createdAt: at(200) }),
       row({ ...other, stage: "render", attemptId: "e2", latencyMs: 70_000, createdAt: at(300) }),
     ]);
-    expect(worker).toEqual({ ingest: 30_000, transcription: 12_000, stills: 9_000, export: 70_000 });
+    expect(worker).toEqual({ ingest: 30_000, transcription: 12_000, keyframes: 2_000, stills: 9_000, export: 70_000 });
     expect(total.calls).toBe(0);
     // The transcription is a part of the ingest.
-    expect(workedMs).toBe(109_000);
+    expect(workedMs).toBe(111_000);
   });
 
   it("never lets a sum look complete if a call did not say what it used", () => {

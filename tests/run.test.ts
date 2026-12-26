@@ -47,6 +47,7 @@ let wikimedia: "up" | "down";
 /** One answer for each look at the finished edit, for the still of a scene. */
 let looks: ((question: string) => object)[];
 let stillsOutcome: "drawn" | "refused" | "broken";
+let framesOutcome: typeof stillsOutcome;
 const NAMES = new Map([[LOOK_SYSTEM, "look"], [STORY_SYSTEM, "story"], [CRITIC_SYSTEM, "critic"], [PICK_SYSTEM, "pick"], [CHECK_SYSTEM, "check"]]);
 const kindOf = ({ system }: LlmRequest) => NAMES.get(system) ?? "plan";
 const kinds = () => asked.map(kindOf);
@@ -80,6 +81,11 @@ const send: typeof fetch = async (input, init) => {
     return Response.json({ batchcomplete: true, query: { pages } });
   }
   if (url.host === "upload.wikimedia.org") return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg" } });
+  if (url.pathname.endsWith("/frames.json")) {
+    const job = tools.jobs.findLast(({ kind }) => kind === "frames") as unknown as { frames: number[] };
+    return framesOutcome === "broken" ? new Response("{}") : Response.json({ stills: job.frames.map(() => "BBBB") });
+  }
+  if (url.pathname === "/jobs/frames" && framesOutcome === "refused") return new Response(null, { status: 404 });
   if (url.pathname.endsWith("/stills.json")) {
     const job = tools.jobs.findLast(({ kind }) => kind === "stills") as unknown as { frames: number[] };
     return stillsOutcome === "broken" ? new Response("{}") : Response.json({ stills: job.frames.map(() => "AAAA") });
@@ -151,7 +157,7 @@ const withClip = () => {
 
 beforeEach(() => {
   [plan, picks, asked, searches, clipOutcome, wikimedia] = [goodAnswer(), [1], [], [], "ready", "up"];
-  [another, looks, stillsOutcome] = [{}, [], "drawn"];
+  [another, looks, stillsOutcome, framesOutcome] = [{}, [], "drawn", "drawn"];
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -289,6 +295,9 @@ describe("the run", () => {
     for (const call of calls) expect(call).toMatchObject({ runId, effort: "high", status: "success", estimatedCostUsd: "0.017800", reportedCostUsd: "0.002000" });
     expect(calls[0]!.images).toBe(1);
     expect(calls[4]!.images).toBe(4);
+    // One still of the only shot, for the storyboard and for the plan, but not for the critic.
+    expect(calls.slice(1, 4).map(({ images }) => images)).toEqual([1, 1, 0]);
+    expect(rows.filter(({ stage }) => stage === "keyframes")).toMatchObject([{ runId, provider: "worker", status: "success", step: null }]);
     expect(rows.filter(({ stage }) => stage === "stills")).toMatchObject([{ runId, provider: "worker", status: "success", step: null }]);
 
     const reports = await listRunReports(db, { owner: { userId: first.user.id } });
@@ -305,6 +314,41 @@ describe("the run", () => {
     const both = await listRunReports(db, { owner: "everyone", tag: "same clip" });
     expect(both.map(({ projectId }) => projectId).sort()).toEqual([first.id, second.id].sort());
     expect(both.find(({ projectId }) => projectId === second.id)!.stages.plan!.cost.known).toBeCloseTo(0.0356, 6);
+  });
+
+  it("shows the raw footage before the storyboard and the plan, and nothing that could be copied as a time", async () => {
+    const project = await processed();
+    await driveRun(context, project.id);
+    const job = tools.jobs.find(({ kind, projectId }) => kind === "frames" && projectId === project.id) as unknown as Record<string, unknown>;
+    expect(job).toMatchObject({ projectId: project.id, size: 512, frames: [expect.any(Number)] });
+    expect(job).not.toHaveProperty("edl");
+    const about = `[{"picture":1,"shot":1,"from":"${words[0]!.id}","to":"${words.at(-1)!.id}"}]`;
+    for (const kind of ["story", "plan"]) {
+      const { messages, system, style } = asked.find((one) => kindOf(one) === kind)!;
+      expect(messages[0]!.images).toEqual([{ type: "image/jpeg", base64: "BBBB" }]);
+      expect(messages[0]!.content).toContain(about);
+      // The cached blocks are the same with and without them.
+      expect(system + style).not.toContain('"picture":1');
+    }
+  });
+
+  it.each(["refused", "broken"] as const)("plans without the raw footage if its stills are %s, and says so in the records", async (outcome) => {
+    framesOutcome = outcome;
+    const project = await processed();
+    await driveRun(context, project.id);
+    expect(await runOf(project)).toMatchObject({ step: "rendering", note: null });
+    for (const { messages } of asked.filter((one) => kindOf(one) !== "check")) expect(messages[0]).not.toHaveProperty("images");
+    expect(JSON.stringify(asked)).not.toContain("stills of the raw footage, before any edit");
+    const rows = await db.select().from(pipelineRuns).where(eq(pipelineRuns.projectId, project.id));
+    expect(rows.filter(({ stage }) => stage === "keyframes")).toMatchObject([{ status: "error", errorCode: "no_keyframes" }]);
+  });
+
+  it("makes no stills of the raw footage for a model that cannot see", async () => {
+    const project = await processed();
+    await driveRun({ ...context, chooseLlm: () => ({ ...llm, canSee: false }) }, project.id);
+    expect(await runOf(project)).toMatchObject({ step: "rendering" });
+    expect(tools.jobs.filter(({ kind, projectId }) => kind === "frames" && projectId === project.id)).toEqual([]);
+    expect(asked.some(({ messages }) => messages.some(({ images }) => images?.length))).toBe(false);
   });
 
   it("records the stills that did not come as a failure", async () => {

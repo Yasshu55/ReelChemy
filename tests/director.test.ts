@@ -6,7 +6,7 @@ import { planTime, requestAnotherIdea, requestPlan, requestStory } from "../apps
 import { NO_USAGE } from "../apps/web/src/lib/llm/types.ts";
 import { CALLS, MIN_REPAIR_MS, talkTime } from "../apps/web/src/lib/llm/limits.ts";
 import { LlmError, type LlmProvider, type LlmRequest } from "../apps/web/src/lib/llm/types.ts";
-import { applyGroups, estimateTokens, type Plan, type PlanContext, sceneOf, SYSTEM } from "../packages/editorial/src/index.ts";
+import { applyGroups, estimateTokens, findKeyframes, type Plan, type PlanContext, sceneOf, SYSTEM } from "../packages/editorial/src/index.ts";
 import { compileInitialEdl, normalizeWords, sceneStatus } from "../packages/edl/src/index.ts";
 import { decisions, DURATION_MS, idsOf, words } from "./fixtures/invoices.ts";
 import { ANSWERS } from "./fixtures/llm.ts";
@@ -51,6 +51,29 @@ describe("every vendor", () => {
     expect(sent).toHaveLength(1);
     const limit = sent[0]!.max_tokens ?? sent[0]!.max_completion_tokens;
     expect(limit).toBe(32_000);
+  });
+});
+
+describe("the stills of the raw footage", () => {
+  const shots = findKeyframes(context.edl, DURATION_MS).map((shot) => ({ shot, image: { type: "image/jpeg" as const, base64: "AAAA" } }));
+  const imagesIn = ({ messages }: LlmRequest) => messages.map(({ images }) => images?.length ?? 0);
+
+  it("are sent once, and not again with a repair of ideas or with a critic", async () => {
+    const answer = goodAnswer();
+    const { llm, calls } = standInModel({ ...answer, groups: [...answer.groups, badIdea] }, { summary: "x", groups: [] }, { weak: [], missing: [] });
+    const result = await requestPlan(llm, context, null, { shots, thinks: true });
+    expect(result).toMatchObject({ ok: true, run: { repairs: 1 } });
+    expect(calls.map(imagesIn)).toEqual([[1], [0, 0, 0], [0]]);
+    expect(calls[0]!.messages[0]!.content).toContain('"picture":1');
+    expect(calls[1]!.messages[0]!.content).not.toContain('"picture":1');
+    expect(calls[1]!.messages[0]!.content).toContain("They are not sent again.");
+    expect(result.run.calls.map(({ images }) => images)).toEqual([1, 0, 0]);
+  });
+
+  it("are sent again if the first answer was cut off, because nothing of it is left", async () => {
+    const { llm, calls } = standInModel(new LlmError("llm_truncated", 1), goodAnswer());
+    expect(await requestPlan(llm, context, null, { shots })).toMatchObject({ ok: true });
+    expect(calls.map(imagesIn)).toEqual([[1], [1]]);
   });
 });
 
@@ -259,6 +282,23 @@ describe("a video of several minutes", () => {
     expect(result.value.groups.map(({ id }) => id)).toEqual(["g1", "g2", "g3", "g4"]);
     expect(result.run.usage.uncachedInputTokens).toBe(40);
     expect(planTime(video)).toBeGreaterThan(planTime(context));
+  });
+
+  it("shows each part at most six of its own shots, and the storyboard twenty of all", async () => {
+    const seconds = video.analysis.sourceDurationMs / 1_000;
+    const views = Array.from({ length: Math.floor(seconds / 3) }, (_, i) => ({ id: `view_${i}`, startMs: i * 3_000, endMs: (i + 1) * 3_000, faces: [], show: "all" as const }));
+    const cut = { ...video, edl: { ...video.edl, views } };
+    const shots = findKeyframes(cut.edl, video.analysis.sourceDurationMs).map((shot) => ({ shot, image: { type: "image/jpeg" as const, base64: `shot${shot.shot}` } }));
+    const asked: LlmRequest[] = [];
+    const { llm: inner } = model();
+    const llm: LlmProvider = { ...inner, generate: (question) => (asked.push(question), inner.generate(question)) };
+    await requestStory(llm, cut, null, shots);
+    expect(asked[0]!.messages[0]!.images).toHaveLength(20);
+    await requestPlan(llm, cut, null, { shots });
+    const parts = asked.slice(1).map(({ messages }) => messages[0]!.images!.map(({ base64 }) => Number(base64.slice(4))));
+    expect(parts.map(({ length }) => length)).toEqual([6, 6, 6, 6]);
+    const ordered = parts.toSorted((a, b) => a[0]! - b[0]!);
+    for (const [i, part] of ordered.slice(1).entries()) expect(part[0]!).toBeGreaterThanOrEqual(ordered[i]!.at(-1)!);
   });
 
   /** Answers when the test says so. */
