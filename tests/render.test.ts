@@ -78,14 +78,14 @@ beforeAll(async () => {
       summary: "x",
       operations: [
         { op: "add_overlay", overlay: { text: "Title", anchorWordId: "w_0001", durationMs: 800, position: "top", scale: 1 } },
-        { op: "add_sfx", sfx: { type: "pop", anchorWordId: "w_0002", volume: 1 } },
       ],
     },
     analysis,
     "request",
   );
   if (!patched.ok) throw new Error(patched.error.message);
-  long = patched.edl;
+  // As in old projects. The sound no longer exists, and nothing may ask for it.
+  long = { ...patched.edl, sfx: [{ id: "sfx_1", type: "pop", anchorWordId: "w_0002", volume: 1 }] };
   short = { ...long, keepSegments: [{ id: "seg_a", startMs: 0, endMs: 500 }] };
 
   const file = path.join(home, "picture.png");

@@ -15,8 +15,8 @@ import { button } from "./styles";
 import type { Assets } from "./useAssets";
 import { usePlayerFrame, usePlayerState } from "./usePlayer";
 
-/** The soundtrack, plus at most 12 sound effects. */
-const AUDIO_TAGS = 13;
+/** The soundtrack is one file. */
+const AUDIO_TAGS = 1;
 
 /** A passage of a video that is not saved, to hear how a cut would sound. */
 export interface Trial {

@@ -163,7 +163,7 @@ export function describeScene(
     add("Movement", move === "push_in" ? `A slow move closer${at}.` : `A quick step closer${wordId === null ? "" : ` at ${said([wordId])}`}.`);
   }
   if (scene.reveals.length > 0) {
-    add("Appears with", scene.reveals.map(({ wordId: id, sound }) => `${said([id])}${sound ? ` (${sound} sound)` : ""}`).join(", "));
+    add("Appears with", scene.reveals.map(({ wordId }) => said([wordId])).join(", "));
   }
   if (scene.returnsTo !== null) add("Comes back", "The picture of an earlier scene.");
   return lines;

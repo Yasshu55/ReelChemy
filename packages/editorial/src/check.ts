@@ -244,7 +244,8 @@ function tidyReveals(reveals: unknown, elements: readonly unknown[]): unknown[] 
   const seen = new Set<string>();
   return (Array.isArray(reveals) ? reveals : []).flatMap((value: unknown) => {
     if (!isObject(value)) return [value];
-    const reveal: Json = { part: 0, sound: null, ...value };
+    // There are no sounds anymore. A model that still sends one means the reveal.
+    const reveal: Json = { part: 0, ...value, sound: null };
     const element = elements[Number(reveal.element)];
     // A clip learns its size later. An element that cannot be read fails with its own message.
     const read = SceneElementSchema.safeParse(isObject(element) && element.kind === "clip" ? { ...element, treatment: "photo" } : element);

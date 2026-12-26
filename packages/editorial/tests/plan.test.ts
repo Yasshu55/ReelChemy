@@ -124,6 +124,14 @@ describe("a style", () => {
 });
 
 describe("the instructions", () => {
+  it("say nothing of sounds, and an answer that still has one works without it", () => {
+    expect(SYSTEM).not.toMatch(/"sound"|whoosh|sfx/);
+    const reveals = ["thud", "boom", null].map((sound, index) => ({ element: 0, part: index, wordId: ["fact_w_0015", "fact_w_0022", "fact_w_0025"][index]!.slice(5), sound }));
+    const { groups, problems } = read([group("scene", [scene(12, 26, { layout: "graphic", elements: [comparison], reveals })])]);
+    expect(problems).toEqual([]);
+    expect(sceneOf(groups[0]!)!.reveals.map(({ sound }) => sound)).toEqual([null, null, null]);
+  });
+
   it("shows an example that works", () => {
     const video = videoOf(
       "Running wrecked my knees. I used to, I used to run twenty miles a week. Now I run eight miles. And I never, never felt better.",

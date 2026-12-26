@@ -103,11 +103,11 @@ export function describeVideo(edl: EdlV1, analysis: Analysis, images: readonly P
   };
 }
 
-/** Replaces the IDs of the images by their short names. */
+/** Replaces the IDs of the images by their short names, and leaves out the sounds of old scenes. */
 export function withNames<T>(value: T, images: readonly PlanImage[]): T {
   const names = new Map(images.map(({ id }, index) => [id, imageName(index)]));
   return JSON.parse(JSON.stringify(value), (key, item: unknown) =>
-    key === "assetId" && typeof item === "string" ? (names.get(item) ?? "removed image") : item,
+    key === "sound" ? undefined : key === "assetId" && typeof item === "string" ? (names.get(item) ?? "removed image") : item,
   ) as T;
 }
 

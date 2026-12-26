@@ -36,8 +36,8 @@ for (const language of Object.keys(scripts)) {
   need(run("fc-list", [`:lang=${language}`]) !== "", `no font for ${language}`);
 }
 
-for (const file of [path.join(BUNDLE_DIRECTORY, "index.html"), ...["whoosh", "pop", "ding", "thud"].map((name) => path.join(BUNDLE_DIRECTORY, `public/sfx/${name}.wav`))]) {
-  need(existsSync(file), `missing: ${path.relative(root, file)}`);
+for (const file of ["index.html", ...["Manrope", "Caveat", "Anton"].map((name) => `public/fonts/${name}.ttf`)]) {
+  need(existsSync(path.join(BUNDLE_DIRECTORY, file)), `missing: ${path.relative(root, path.join(BUNDLE_DIRECTORY, file))}`);
 }
 for (const file of ["apps", "tests", "docs", "HANDOFF.md", ".git", ".env.local", "workers/media-worker/dev", "workers/media-worker/node_modules/@remotion/bundler"]) {
   need(!existsSync(path.join(root, file)), `must not be in the image: ${file}`);

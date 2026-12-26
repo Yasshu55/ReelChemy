@@ -14,5 +14,5 @@ Somebody explains one thing well. The person talks, sharp and close. When a pict
 
 ## Never
 - A graphic for every sentence. It should feel like a good teacher who turns to the board only when it helps.
-- Movement for its own sake: no quick steps closer, no sounds except a soft one with a chapter.
+- Movement for its own sake: no quick steps closer.
 - A chapter for something that is not a part of the video.

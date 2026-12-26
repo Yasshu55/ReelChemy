@@ -155,7 +155,7 @@ export const CaptionPresetSchema = z.enum([
 
 // Sound effects were removed on 2026-12-26. Old documents still hold them, so they
 // still parse, exactly as they were, and make no sound. Nothing writes them anymore.
-export const SfxTypeSchema = z.enum(["whoosh", "pop", "ding", "thud"]);
+export const SfxTypeSchema = z.enum(["whoosh", "pop", "ding", "thud", "pen", "paper", "tick", "count", "rise"]);
 
 export const WordTokenSchema = z.strictObject({
   id: z.string().trim().min(1),                  // Stable ID e.g. "w_0001"
@@ -323,11 +323,11 @@ export const SceneSchema = z.strictObject({
 
 **Ranges.** A scene covers its words from first to last. Scenes are in order and share no word. In the output it starts with its first word and ends where the next visible word after its last begins, or at the end of the video. All frames come from `buildSchedule` and `placeWord`.
 
-**Reveals.** The words of a reveal, a takeaway and the framing point lie inside the scene. An element is on screen from the start of its scene. A part with a reveal appears when that word is spoken. In a comparison, parts 0 to n − 1 are the bars and part n is the result, and the result may not come before a bar. In evidence, parts 0 to n − 1 are the pictures and n to 2n − 1 their marks. In every kind with `rows` the parts are the rows, and a row without a reveal comes when its first word is spoken. Other kinds have only part 0, and a takeaway follows the speech by itself. It is drawn without a comma at its end. Reveals make no sound.
+**Reveals.** The words of a reveal, a takeaway and the framing point lie inside the scene. An element is on screen from the start of its scene. A part with a reveal appears when that word is spoken. In a comparison, parts 0 to n − 1 are the bars and part n is the result, and the result may not come before a bar. In evidence, parts 0 to n − 1 are the pictures and n to 2n − 1 their marks. In every kind with `rows` the parts are the rows, and a row without a reveal comes when its first word is spoken. Other kinds have only part 0, and a takeaway follows the speech by itself. It is drawn without a comma at its end. Reveals make no sound. The reducer sets `sound` to null in every scene it adds and in reveals it changes, so a proposal from before 2026-12-26 can still be approved. A model never sees the field, and one that sends it anyway loses only the sound.
 
 **Layouts.** `speaker` allows only takeaways and cards. The others need at least one element, and no card. In `graphic` and `cover` the picture of the speaker is hidden and the voice goes on. `band` puts the speaker as wide as the picture below a graphic. A `full` clip stands alone, in `band` or `cover`, and `cover` shows nothing else.
 
-**A scene that no longer holds.** `sceneStatus` compares each scene with the current words. If a word it uses as an end, reveal, fact, takeaway or framing point is no longer visible, or a fact's words now give another value or unit, the scene is inactive. An inactive scene stays in the document, draws nothing, plays no sound and leaves the speaker and captions in place. The editor says why. Undoing the change brings it back. A claim is never moved to another word.
+**A scene that no longer holds.** `sceneStatus` compares each scene with the current words. If a word it uses as an end, reveal, fact, takeaway or framing point is no longer visible, or a fact's words now give another value or unit, the scene is inactive. An inactive scene stays in the document, draws nothing and leaves the speaker and captions in place. The editor says why. Undoing the change brings it back. A claim is never moved to another word.
 
 **Choices of the user.** Manual and chat edits add the field they set to the word's `userSet`. A proposal may not change such a field, nor cut a segment with a word that the user kept.
 

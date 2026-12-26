@@ -307,7 +307,7 @@ describe("in workerd", { timeout: 60_000 }, () => {
       return answer;
     };
     const routes: [string, () => Promise<{ status: number }>, number][] = [
-      ["a static file", () => user.call("/sfx/pop.wav"), 100],
+      ["a static file", () => user.call("/fonts/Anton.ttf"), 100],
       ["GET jwks.json, no database", () => user.call("/.well-known/jwks.json"), 100],
       ["GET /login, signed out", () => workerd.dispatchFetch(`${ORIGIN}/login`).then(async (r) => (await r.text(), r)), 100],
       ["GET /dashboard", () => user.call("/dashboard"), 100],

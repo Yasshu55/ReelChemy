@@ -144,9 +144,10 @@ describe("a request that works", () => {
     await ask(project, llm, { prompt: "Make it blue" });
     const { system, messages } = calls[0]!;
     expect(system).toContain("JSON Schema");
-    for (const op of ["update_caption_style", "set_segment_deleted", "add_sfx"]) {
+    for (const op of ["update_caption_style", "set_segment_deleted", "add_overlay"]) {
       expect(system).toContain(op);
     }
+    expect(system).not.toContain("sfx");
     // It may decline, so the schema it sees must allow an empty list.
     expect(system).not.toContain('"minItems":1,"maxItems":25');
     expect(system).toContain('"maxItems":25');
@@ -298,7 +299,6 @@ describe("answers that cannot be used", () => {
     ["unknown_word", { op: "toggle_words_deleted", wordIds: ["w_9999"], deleted: true }],
     ["unknown_segment", { op: "set_segment_deleted", segmentId: "seg_9", deleted: true }],
     ["unknown_overlay", { op: "remove_overlay", id: "overlay_1" }],
-    ["unknown_sfx", { op: "remove_sfx", id: "sfx_1" }],
   ])("refuses the whole edit for an invented ID (%s), without a repair", async (code, operation) => {
     const project = await readyProject();
     const { llm, calls } = model(patchOf(setText("good"), operation));

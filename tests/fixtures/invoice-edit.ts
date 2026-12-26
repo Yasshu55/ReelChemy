@@ -28,7 +28,7 @@ export const operations: EdlOperation[] = [
       firstWordId: first(1), lastWordId: last(1), purpose: "Show the pile of paperwork",
       layout: "split", framing: { move: "hold", wordId: null }, heading: null,
       elements: [{ kind: "paper_stack", version: 1 }],
-      reveals: [{ element: 0, part: 0, wordId: first(1), sound: "thud" }], returnsTo: null,
+      reveals: [{ element: 0, part: 0, wordId: first(1), sound: null }], returnsTo: null,
     },
   },
   {
@@ -42,8 +42,8 @@ export const operations: EdlOperation[] = [
       ],
       reveals: [
         { element: 0, part: 0, wordId: before.wordIds[0]!, sound: null },
-        { element: 0, part: 1, wordId: after.wordIds[0]!, sound: "pop" },
-        { element: 0, part: 2, wordId: saved.wordIds[0]!, sound: "ding" },
+        { element: 0, part: 1, wordId: after.wordIds[0]!, sound: null },
+        { element: 0, part: 2, wordId: saved.wordIds[0]!, sound: null },
       ],
       returnsTo: null,
     },

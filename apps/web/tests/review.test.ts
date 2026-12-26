@@ -98,7 +98,7 @@ describe("in words", () => {
       You: "Only the graphic, with your voice.",
     });
     expect(linesOf(chart!)["Figures from"]).toMatch(/^“forty minutes.*” and “ten minutes/);
-    expect(linesOf(chart!)["Appears with"]).toMatch(/“ten” \(pop sound\)/);
+    expect(linesOf(chart!)["Appears with"]).toMatch(/“ten”/);
   });
 
   it("names the words on clips and of a chapter", () => {

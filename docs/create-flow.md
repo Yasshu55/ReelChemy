@@ -11,7 +11,7 @@
 5. Pictures are **evidence to show in the video**, not examples of a look. The AI decides when each appears, from what is said.
 6. Models: Claude Sonnet (default) and Claude Opus, through Claude Code on this computer. Paid APIs before going online. Sarvam is no longer offered for planning.
 7. One very good default style that suits most videos. More styles later.
-8. B-roll that matches what is said, motion graphics, sound effects, and pauses cut gently.
+8. B-roll that matches what is said, motion graphics, sound effects (removed on 26 December), and pauses cut gently.
 
 ## What happens after sending
 
@@ -112,7 +112,7 @@ A silence cut shorter than 100 ms is not made at all. It saves nothing and can b
 
 ## Sound effects
 
-The model picks which sound plays on which word. Our code plays it, quietly under the voice. Claude cannot record sound, but simple effects can be made by code: the four we have (whoosh, pop, ding, thud) were made that way, so nobody else owns them. CF.4 adds pen stroke, paper, tick, count-up and a soft rise. If a made one sounds cheap, it is replaced by a recorded file with a license that allows it. Music comes later.
+**Removed on 26 December 2026.** The model no longer picks sounds, and the files are gone. Older videos that had them still open and play, without them.
 
 ## Taken from simcraft
 

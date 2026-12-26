@@ -20,7 +20,6 @@ out/
 next-env.d.ts
 
 # Copied from packages/remotion by scripts/sync-assets.ts
-apps/web/public/sfx/
 apps/web/public/fonts/
 # Copied from styles/ by scripts/styles.ts
 apps/web/public/styles/

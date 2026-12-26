@@ -2,11 +2,10 @@
 // Exports a numbered clip from the editor and compares the download with the
 // preview: pictures, captions and sound around every cut.
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { expect, type Page, test } from "@playwright/test";
-import { buildSchedule, type EdlOperation, type EdlV1, mapOutputFrameToSourceFrame, placeWord } from "../../packages/edl/src/index.ts";
+import { buildSchedule, type EdlOperation, type EdlV1, mapOutputFrameToSourceFrame } from "../../packages/edl/src/index.ts";
 import { buildAudioTrack, decodeWav } from "../../packages/remotion/src/audio-track.ts";
 import { getCaptionPages, pageAt } from "../../packages/remotion/src/captions/pages.ts";
 import { getShots } from "../../packages/remotion/src/scenes/stage.ts";
@@ -26,10 +25,6 @@ export const note = (type: string, value: unknown) => {
 export const operations: EdlOperation[] = [
   { op: "update_caption_style", patch: { preset: "highlight-box", highlightColor: HIGHLIGHT, uppercase: false } },
   ...words.map(({ id }, i) => ({ op: "update_word_text" as const, wordId: id, text: "mno".repeat(1 + ((i * 3) % 5)).slice(0, 2 + ((i * 7) % 11)) })),
-  // On the first word after a cut, and in the middle of a part.
-  { op: "add_sfx", sfx: { type: "pop", anchorWordId: "w_0007", volume: 1 } },
-  { op: "add_sfx", sfx: { type: "ding", anchorWordId: "w_0011", volume: 0.5 } },
-  { op: "add_sfx", sfx: { type: "whoosh", anchorWordId: "w_0014", volume: 0.8 } },
 ];
 
 const mono = (bytes: Uint8Array) => {
@@ -83,9 +78,8 @@ export async function exportAndCompare(page: Page, edl: EdlV1, folder: string, {
   expect(wanted.length).toBeGreaterThan(15);
   expect(seen).toEqual(wanted);
 
-  // The player shows the same around each cut, sound effect and new word.
-  const cueFrames = edl.sfx.map(({ anchorWordId }) => placeWord(schedule, edl.words.find((w) => w.id === anchorWordId)!)!.startFrame);
-  const around = [...new Set([...cuts, ...cueFrames, ...wanted.slice(0, 4)].flatMap((at) => [at - 1, at, at + 1]))].sort((a, b) => a - b);
+  // The player shows the same around each cut and new word.
+  const around = [...new Set([...cuts, ...wanted.slice(0, 4)].flatMap((at) => [at - 1, at, at + 1]))].sort((a, b) => a - b);
   let farthest = 0;
   for (const frame of around) {
     await expectSeek(page, edl, frame);
@@ -99,20 +93,9 @@ export async function exportAndCompare(page: Page, edl: EdlV1, folder: string, {
   }
   note("pictures", { frames: durationInFrames, cuts, captionChanges: wanted.length, comparedInPlayer: around.length, farthestCaptionEdgePx: farthest });
 
-  // Sound: the samples both play, and the effects at their words.
+  // Sound: the samples both play.
   const { audio } = await makeNumberedMedia(12);
-  const speech = mono(buildAudioTrack(audio, edl.keepSegments));
-  const full = Float32Array.from(speech);
-  const effects = await Promise.all(
-    edl.sfx.map(async (cue, i) => {
-      const samples = mono(await readFile(`packages/remotion/public/sfx/${cue.type}.wav`)).map((s) => s * cue.volume);
-      const start = cueFrames[i]! * PER_FRAME;
-      samples.forEach((sample, at) => {
-        if (start + at < full.length) full[start + at]! += sample;
-      });
-      return { type: cue.type, start, samples };
-    }),
-  );
+  const full = mono(buildAudioTrack(audio, edl.keepSegments));
   const sound = readSound(file);
   expect(Math.abs(sound.length - durationInFrames * PER_FRAME)).toBeLessThanOrEqual(1_024);
   const joins = cuts.map((cut) => {
@@ -126,24 +109,12 @@ export async function exportAndCompare(page: Page, edl: EdlV1, folder: string, {
     };
     return { cut, ...found, peakAtJoin: peak(at - 240, at + 240), peakAround: Math.max(peak(at - 4_800, at - 240), peak(at + 240, at + 4_800)) };
   });
-  const cues = effects.map(({ type, start, samples }) => {
-    // What is left without the speech is the effect.
-    const rest = sound.map((sample, i) => sample - (speech[i] ?? 0));
-    const alone = new Float32Array(sound.length);
-    alone.set(samples.subarray(0, alone.length - start), start);
-    return { type, frame: start / PER_FRAME, ...compareSound(alone, rest, start, Math.min(start + 4_800, sound.length)) };
-  });
-  note("sound", { samples: sound.length, wanted: durationInFrames * PER_FRAME, joins, cues });
+  note("sound", { samples: sound.length, wanted: durationInFrames * PER_FRAME, joins });
   for (const { lag, likeness, gain, peakAtJoin, peakAround } of joins) {
     expect(Math.abs(lag)).toBeLessThanOrEqual(1);
     expect(likeness).toBeGreaterThan(0.99);
     expect(Math.abs(gain - 1)).toBeLessThan(0.03);
     expect(peakAtJoin).toBeLessThan(Math.max(0.02, peakAround * 1.5));
-  }
-  for (const { lag, likeness, gain } of cues) {
-    expect(Math.abs(lag)).toBeLessThanOrEqual(1);
-    expect(likeness).toBeGreaterThan(0.95);
-    expect(Math.abs(gain - 1)).toBeLessThan(0.03);
   }
 }
 

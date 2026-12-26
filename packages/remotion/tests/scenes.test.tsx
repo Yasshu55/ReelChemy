@@ -9,7 +9,6 @@ import { operations } from "../../../tests/fixtures/invoice-edit.ts";
 import { decisions, DURATION_MS, idsOf, phrases, words } from "../../../tests/fixtures/invoices.ts";
 import { Caption } from "../src/captions/CaptionLayer.tsx";
 import { placeCaption } from "../src/captions/placement.ts";
-import { Cues } from "../src/Cues.tsx";
 import { canWrite } from "../src/fonts.ts";
 import { getCaptionPages, pageAt, TalkingHeadComp, usesDesignFonts } from "../src/index.ts";
 import { textWidth } from "../src/measure.ts";
@@ -276,14 +275,14 @@ describe("the graphics", () => {
     expect(backwards).toEqual(forwards);
   });
 
-  it("disappear, with their sound, when a word they need is cut, and return", () => {
+  it("disappear when a word they need is cut, and return", () => {
     const cut: EdlOperation = { op: "toggle_words_deleted", wordIds: [decisions.facts.after.wordIds[0]!], deleted: true };
     const without = change(edl, cut);
     expect([...sceneStatus(without).values()].map(({ active }) => active)).toEqual([true, true, false, true]);
     const texts = Array.from({ length: getShots(without).at(-1)!.endFrame }, (_, frame) => textOf(drawPaper(frame, without)));
     expect(texts.some((text) => text.includes("min"))).toBe(false);
-    expect(soundsOf(without)).toHaveLength(1);
-    expect(soundsOf(change(without, { ...cut, deleted: false }))).toEqual(soundsOf(edl));
+    const back = change(without, { ...cut, deleted: false });
+    expect(drawPaper(chart!.revealFrames[2]! + 20, back)).toBe(drawPaper(chart!.revealFrames[2]! + 20));
   });
 
   it("come back as they were left", () => {
@@ -304,26 +303,6 @@ describe("the graphics", () => {
     expect(drawPaper(10, old)).toBe("");
     expect(usesDesignFonts(old)).toBe(false);
     expect(usesDesignFonts(edl)).toBe(true);
-  });
-});
-
-/** [first frame, file, volume] of every sound. */
-function soundsOf(of: EdlV1) {
-  const { children } = (Cues({ edl: of }) as ReactElement<{ children: unknown[] }>).props;
-  return (children.flat() as (ReactElement<{ from: number; children: ReactElement<{ src: string; volume: number }> }> | null)[]).flatMap((cue) =>
-    cue ? [[cue.props.from, cue.props.children.props.src, cue.props.children.props.volume]] : [],
-  );
-}
-
-describe("sounds", () => {
-  it("mark the reveals, quietly, and leave other cues as they are", () => {
-    const of = change(edl, { op: "add_sfx", sfx: { type: "whoosh", anchorWordId: idsOf(6)[0]!, volume: 0.8 } });
-    expect(soundsOf(of)).toEqual([
-      [closing!.startFrame, "/sfx/whoosh.wav", 0.8],
-      [stack!.startFrame, "/sfx/thud.wav", 0.35],
-      [chart!.revealFrames[1], "/sfx/pop.wav", 0.35],
-      [chart!.revealFrames[2], "/sfx/ding.wav", 0.35],
-    ]);
   });
 });
 

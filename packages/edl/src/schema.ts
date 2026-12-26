@@ -22,6 +22,10 @@ export const CaptionPresetSchema = z.enum([
   "minimal-clean",
   "signature",
 ]);
+/**
+ * Sound effects were removed on 2026-12-26. Old documents still hold them, so
+ * they parse exactly as they were. Nothing plays them, and nothing adds one.
+ */
 export const SfxTypeSchema = z.enum(["whoosh", "pop", "ding", "thud", "pen", "paper", "tick", "count", "rise"]);
 export const EmphasisSchema = z.enum(["none", "accent", "hook"]);
 export const LetteringSchema = z.enum(["sans", "script"]);
@@ -396,6 +400,7 @@ const sceneFields = {
         element: z.number().int().min(0).max(3),
         part: z.number().int().min(0).max(7),
         wordId: IdSchema,
+        /** Old documents only. Null in new ones, and never played. */
         sound: SfxTypeSchema.nullable(),
       }),
     )
@@ -474,9 +479,6 @@ const FocusPointSchema = z.strictObject({
   x: z.number().int().min(0).max(100),
   y: z.number().int().min(0).max(100),
 });
-// Enough for five minutes.
-const MAX_SOUNDS = 60;
-const SOUNDS_PER_MINUTE = 12;
 export const MAX_SCENES = 80;
 export const MAX_OPERATIONS = 200;
 
@@ -501,7 +503,7 @@ export function sceneFactIds(scene: Omit<Scene, "id">): string[] {
 
 /** The rules that need the words, facts and other scenes. */
 function checkScenes(
-  edl: { meta: { sourceDurationMs: number }; words: WordToken[]; sfx: unknown[]; facts?: Fact[] | undefined; scenes?: Scene[] | undefined },
+  edl: { words: WordToken[]; facts?: Fact[] | undefined; scenes?: Scene[] | undefined },
   ctx: z.RefinementCtx,
 ): void {
   const { words, facts = [], scenes = [] } = edl;
@@ -547,12 +549,6 @@ function checkScenes(
       }
     });
   });
-
-  const sounds = scenes.flatMap(({ reveals }) => reveals.filter(({ sound }) => sound !== null));
-  const most = SOUNDS_PER_MINUTE * Math.ceil(edl.meta.sourceDurationMs / 60_000);
-  if (sounds.length + edl.sfx.length > most) {
-    refuse([sounds.length > 0 ? "scenes" : "sfx"], `more than ${most} sounds`);
-  }
 }
 
 export const EdlV1Schema = z
@@ -579,7 +575,8 @@ export const EdlV1Schema = z
     /** A copy of the chosen style folder. Missing in older documents. */
     style: StyleSchema.optional(),
     overlays: z.array(TitleOverlaySchema).max(8).default([]),
-    sfx: z.array(SfxCueSchema).max(MAX_SOUNDS).default([]),
+    /** Old documents only. Never played. */
+    sfx: z.array(SfxCueSchema).max(60).default([]),
     // Auto Edit. Without defaults, so an older document stays exactly itself.
     protectedGaps: z.array(KeepSegmentSchema).max(200).optional(),
     speakerFocus: FocusPointSchema.optional(),
@@ -790,11 +787,6 @@ const chatOperations = [
   }),
   z.strictObject({ op: z.literal("remove_overlay"), id: IdSchema }),
   z.strictObject({
-    op: z.literal("add_sfx"),
-    sfx: SfxCueSchema.omit({ id: true }),
-  }),
-  z.strictObject({ op: z.literal("remove_sfx"), id: IdSchema }),
-  z.strictObject({
     op: z.literal("set_silence_threshold"),
     thresholdMs: SilenceThresholdSchema,
   }),
@@ -858,7 +850,6 @@ export const ChatPatchResponseSchema = EdlPatchResponseSchema.extend({
 /* ---------------------------------- Types --------------------------------- */
 
 export type CaptionPreset = z.infer<typeof CaptionPresetSchema>;
-export type SfxType = z.infer<typeof SfxTypeSchema>;
 export type UserField = z.infer<typeof UserFieldSchema>;
 export type Fact = z.infer<typeof FactSchema>;
 export type SceneElement = z.infer<typeof SceneElementSchema>;
@@ -867,7 +858,6 @@ export type WordToken = z.infer<typeof WordTokenSchema>;
 export type KeepSegment = z.infer<typeof KeepSegmentSchema>;
 export type CaptionStyle = z.infer<typeof CaptionStyleSchema>;
 export type TitleOverlay = z.infer<typeof TitleOverlaySchema>;
-export type SfxCue = z.infer<typeof SfxCueSchema>;
 export type EdlV1 = z.infer<typeof EdlV1Schema>;
 export type Face = z.infer<typeof FaceSchema>;
 export type SeenShot = z.infer<typeof SeenShotSchema>;

@@ -1,9 +1,9 @@
 import { buildSchedule, type EdlV1 } from "@reelchemy/edl";
 import { AbsoluteFill, Html5Audio, OffthreadVideo, Sequence } from "remotion";
 import { CaptionLayer } from "./captions/CaptionLayer.tsx";
-import { Cues } from "./Cues.tsx";
 import { usesDesignFonts } from "./fonts.ts";
 import { LoadFonts } from "./LoadFonts.tsx";
+import { Titles } from "./overlays/Titles.tsx";
 import type { AssetFiles } from "./scenes/Picture.tsx";
 import type { Reel } from "./scenes/film.ts";
 import { type Cutouts, getDepth } from "./scenes/depth.ts";
@@ -102,7 +102,7 @@ export function TalkingHeadComp({
       <DepthLayer edl={edl} shots={shots} depth={depth} play={play} />
       <SceneLayer on="footage" shots={shots} edl={edl} assets={assets} behind={depth.behind} />
       <CaptionLayer edl={edl} shots={shots} />
-      <Cues edl={edl} />
+      <Titles edl={edl} />
       {/* Outside the cuts: it is already joined, so it must never restart. */}
       <Html5Audio
         src={audioUrl}

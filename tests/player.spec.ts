@@ -107,7 +107,6 @@ test("shows the exact frame after every seek around a cut", async ({ page }) => 
   const { edl, problems } = await open(page, {}, {
     operations: [
       { op: "add_overlay", overlay: { text: "Big news", anchorWordId: "w_0002", durationMs: 2_000, position: "top", scale: 1 } },
-      { op: "add_sfx", sfx: { type: "ding", anchorWordId: "w_0002", volume: 0.6 } },
     ],
   });
   const { ranges, durationInFrames } = buildSchedule(edl.keepSegments);

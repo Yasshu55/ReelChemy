@@ -130,7 +130,7 @@ test("saves what was asked, shows it, and takes it back", async ({ page }) => {
 test("keeps the video when the AI cannot do it", async ({ page }) => {
   await prepare([
     { summary: "I cannot add music.", operations: [] },
-    { summary: "x", operations: [{ op: "remove_sfx", id: "sfx_99" }] },
+    { summary: "x", operations: [{ op: "remove_overlay", id: "overlay_99" }] },
   ]);
   const { id, edl, versionId } = await open(page);
   await expect(chat(page).getByRole("button", { name: "Send" })).toBeDisabled();
@@ -138,7 +138,7 @@ test("keeps the video when the AI cannot do it", async ({ page }) => {
   await expect(log(page)).toContainText("I cannot add music.");
   // The text stays, to be changed and sent again.
   await expect(box(page)).toHaveValue("Add music");
-  await ask(page, "Remove the sound");
+  await ask(page, "Remove the title");
   await expect(log(page)).toContainText("The AI could not do that. The video was not changed.");
   // The AI service is down.
   await ask(page, "Try again");

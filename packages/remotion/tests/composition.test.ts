@@ -1,3 +1,4 @@
+import { readdir, readFile } from "node:fs/promises";
 import {
   buildSchedule,
   compileInitialEdl,
@@ -7,6 +8,7 @@ import {
 import { Children, isValidElement, type ReactElement } from "react";
 import { Composition, Html5Audio, OffthreadVideo, Sequence } from "remotion";
 import { describe, expect, it } from "vitest";
+import legacy from "../../../tests/fixtures/legacy-edl.json" with { type: "json" };
 import { getVideoMetadata, TalkingHeadComp } from "../src/index.ts";
 import { calculateMetadata, Root } from "../src/Root.tsx";
 
@@ -148,6 +150,22 @@ describe.each(fixtures)("with $name", ({ keeps, parts }) => {
       pauseWhenBuffering: true,
       acceptableTimeShiftInSeconds: 0.15,
     });
+  });
+});
+
+describe("an old edit with sound effects", () => {
+  const old = { ...(legacy as EdlV1), overlays: [] };
+
+  it("has nothing but its speech to play", async () => {
+    expect(old.sfx).toHaveLength(1);
+    const tree = TalkingHeadComp({ edl: old, videoUrl: "v", audioUrl: "blob:joined" });
+    expect(find(tree, Html5Audio).map(([sound]) => sound.props.src)).toEqual(["blob:joined"]);
+    // And no component below it plays anything.
+    const source = new URL("../src/", import.meta.url);
+    const files = (await readdir(source, { recursive: true })).filter((name) => /\.tsx?$/.test(name));
+    const texts = await Promise.all(files.map(async (name) => ({ name, text: await readFile(new URL(name.replaceAll("\\", "/"), source), "utf8") })));
+    expect(texts.filter(({ text }) => /Audio\b.*from "remotion"/.test(text)).map(({ name }) => name)).toEqual(["TalkingHeadComp.tsx"]);
+    expect(texts.filter(({ text }) => /\bsfx\b/.test(text))).toEqual([]);
   });
 });
 

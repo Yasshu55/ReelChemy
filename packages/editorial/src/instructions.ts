@@ -1,4 +1,4 @@
-import { EdlOperationSchema, STYLE_GRAPHICS, STYLE_LAYOUTS, type Style, type Scene, type SceneElement, SfxTypeSchema } from "@reelchemy/edl";
+import { EdlOperationSchema, STYLE_GRAPHICS, STYLE_LAYOUTS, type Style, type Scene, type SceneElement } from "@reelchemy/edl";
 import { z } from "zod";
 import {
   GROUP_OPERATIONS,
@@ -53,17 +53,6 @@ const MOVES: Record<Scene["framing"]["move"], string> = {
   push_in: "slowly comes closer. For a personal or emotional line.",
   punch_in: "comes closer at once on one word. For a turn or a punchline, once or twice in a video.",
 };
-const SOUNDS: Record<z.infer<typeof SfxTypeSchema>, string> = {
-  whoosh: "something arrives or moves",
-  pop: "a small thing appears",
-  ding: "a good result",
-  thud: "something heavy lands, or a hard truth",
-  pen: "a mark is drawn on an image, or a row is crossed out",
-  paper: "an image or a photo lands on the page",
-  tick: "a row of a list fills",
-  count: "a figure counts up",
-  rise: "leads up to a big reveal or a turn",
-};
 const list = (items: Record<string, string>) =>
   Object.entries(items).map(([name, text]) => `  - ${name}: ${text}`).join("\n");
 
@@ -108,6 +97,11 @@ function answerSchema() {
         if (!ids || !jsonSchema.required || jsonSchema.properties?.treatment) continue;
         jsonSchema.properties = { ...rest, [`${name}Says`]: { type: ["string", "null"] }, [`${name}WordIds`]: ids };
         jsonSchema.required = [...jsonSchema.required, `${name}Says`];
+      }
+      // Only old documents have sounds.
+      if (jsonSchema.properties?.sound) {
+        jsonSchema.properties = Object.fromEntries(Object.entries(jsonSchema.properties).filter(([name]) => name !== "sound"));
+        jsonSchema.required = (jsonSchema.required ?? []).filter((name) => name !== "sound");
       }
       // Spots and clips are named here. The server knows where they are.
       if (jsonSchema.properties?.region) {
@@ -182,7 +176,7 @@ export const EXAMPLE = {
               framing: { move: "hold", wordId: null },
               heading: null,
               elements: [{ kind: "clip", version: 1, assetId: null, search: "runner legs on road", named: false, labelSays: null, labelWordIds: null }],
-              reveals: [{ element: 0, part: 0, wordId: "w_1", sound: "whoosh" }],
+              reveals: [{ element: 0, part: 0, wordId: "w_1" }],
               returnsTo: null,
             },
           },
@@ -205,8 +199,8 @@ export const EXAMPLE = {
               heading: "Miles every week",
               elements: [{ kind: "comparison", version: 1, factIds: ["fact_w_12", "fact_w_19"], result: null }],
               reveals: [
-                { element: 0, part: 0, wordId: "w_12", sound: null },
-                { element: 0, part: 1, wordId: "w_19", sound: "pop" },
+                { element: 0, part: 0, wordId: "w_12" },
+                { element: 0, part: 1, wordId: "w_19" },
               ],
               returnsTo: null,
             },
@@ -229,7 +223,7 @@ export const EXAMPLE = {
               framing: { move: "push_in", wordId: "w_23" },
               heading: null,
               elements: [{ kind: "takeaway", version: 1, says: "never felt better.", wordIds: ["w_24", "w_25", "w_26"] }],
-              reveals: [{ element: 0, part: 0, wordId: "w_24", sound: null }],
+              reveals: [{ element: 0, part: 0, wordId: "w_24" }],
               returnsTo: null,
             },
           },
@@ -285,10 +279,10 @@ export const EVIDENCE_EXAMPLE = {
                 },
               ],
               reveals: [
-                { element: 0, part: 0, wordId: "w_1", sound: "paper" },
-                { element: 0, part: 2, wordId: "w_5", sound: "pen" },
-                { element: 0, part: 1, wordId: "w_7", sound: "paper" },
-                { element: 0, part: 3, wordId: "w_10", sound: "pen" },
+                { element: 0, part: 0, wordId: "w_1" },
+                { element: 0, part: 2, wordId: "w_5" },
+                { element: 0, part: 1, wordId: "w_7" },
+                { element: 0, part: 3, wordId: "w_10" },
               ],
               returnsTo: null,
             },
@@ -359,8 +353,6 @@ ${list(ELEMENTS)}
 - Use an image only where what is seen in it fits the words. If the words say 500K, mark the spot that reads 500K and no other. Prefer the user's image to a clip, and a clip to a drawing.
 - At most ${MAX_FOOTAGE} searches for clips in a video.
 - "reveals" let a part appear on the word that names it. A part without one is there from the start. The words of a reveal lie inside its scene. The result comes last.
-- Sounds, only on reveals that deserve one, and at most eight in a video, never the same one three times in a row:
-${list(SOUNDS)}
 - Movement of the picture of the speaker:
 ${list(MOVES)}
 - "heading" is a plain title of 1 to 4 words, without figures or quotation marks, or null.
@@ -377,7 +369,7 @@ ${list(MOVES)}
 - A chart for figures that are not in "facts", or in different units. A curve, a loop or a contrast that the speaker does not describe.
 - Cutting "Every single week." because it is short, or the second half of a comparison because it sounds like the first.
 - Calling the opening a false start when nothing in it is said again.
-- Emphasis on whole sentences or every noun, handwriting everywhere, a sound on every reveal.
+- Emphasis on whole sentences or every noun, handwriting everywhere.
 - A graphic scene of two or three words, which is gone before it is read.
 - A graphic over the most personal sentence.
 - A clip that only shares a word with the speech, and not its meaning.
@@ -429,7 +421,7 @@ export function stylePart(style: Style | undefined, guide: string | undefined): 
 
 /** Tells the model that it sees only a part, and what is said around it. */
 const placePart = ({ index, count, before, after, clips }: PartPlace) =>
-  `\n\nThis is part ${index + 1} of ${count} of one longer video. The other parts are planned separately, so use only the words of this part. The first and the last scene must also fit next to them.${index > 0 ? ' The video opened earlier, so use no "hook" here.' : ""}${index < count - 1 ? " The video goes on after this part, so do not end it like a video." : ""} At most ${clips} searches for clips and five sounds in this part. For understanding only, what is said around it:\n${JSON.stringify({ before, after })}`;
+  `\n\nThis is part ${index + 1} of ${count} of one longer video. The other parts are planned separately, so use only the words of this part. The first and the last scene must also fit next to them.${index > 0 ? ' The video opened earlier, so use no "hook" here.' : ""}${index < count - 1 ? " The video goes on after this part, so do not end it like a video." : ""} At most ${clips} searches for clips in this part. For understanding only, what is said around it:\n${JSON.stringify({ before, after })}`;
 
 export const askForPlan = (video: Video, wish: string | null, canSearch = false, place?: PartPlace, story = "") =>
   `The video:\n${JSON.stringify(video)}\n\nSuggest the edit. Write the JSON on one line, without indentation.${limitsOf(video, canSearch)}${place ? placePart(place) : ""}${story}${wishPart(wish)}`;
@@ -467,5 +459,4 @@ export const RUBRIC = [
   { id: "opening", question: "Does something worth staying for happen in the first two seconds?" },
   { id: "rhythm", question: "Does something new happen every few seconds, without the same layout again and again?" },
   { id: "presence", question: "Is the person never gone for long, and back for the payoff?" },
-  { id: "sound", question: "Do the sounds mark only a few real reveals?" },
 ] as const;
