@@ -1,4 +1,4 @@
-// Plays Neon, R2, Deepgram, Sarvam and Langfuse for the offline browser test. Keeps
+// Plays Neon, R2, Deepgram, Sarvam, OpenAI and Langfuse for the offline browser test. Keeps
 // everything in memory. The database is a real Postgres with the migrations.
 import { createServer, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
 import { createTestDb } from "../../apps/web/tests/pglite.ts";
@@ -165,7 +165,7 @@ async function chat(body: Buffer): Promise<Reply> {
       id: "offline-chat",
       object: "chat.completion",
       created: 1_766_448_000,
-      model: "sarvam-105b",
+      model: "offline-model",
       choices: [{ index: 0, message: { role: "assistant", content }, finish_reason: "stop" }],
       usage: { prompt_tokens: 900, completion_tokens: 40, total_tokens: 940 },
     },
@@ -196,7 +196,7 @@ async function answer(
   if (host === "langfuse.offline.example") {
     return path === "/api/public/otel/v1/traces" ? langfuse(headers, body) : { status: 404 };
   }
-  if (host === "api.sarvam.ai" && path === "/v1/chat/completions") return chat(body);
+  if (host === "api.openai.com" && path === "/v1/chat/completions") return chat(body);
   if (host.endsWith(".r2.cloudflarestorage.com")) {
     return storage(method, path, headers, body, searchParams);
   }

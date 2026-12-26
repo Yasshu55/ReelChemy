@@ -13,21 +13,22 @@ export interface ModelChoice {
   name: string;
 }
 
-/** The names of the models that the local tool knows by a short word. */
-const CLAUDE: Record<string, string> = { sonnet: "Claude Sonnet", opus: "Claude Opus", haiku: "Claude Haiku" };
+/** What the Claude providers offer if no model is named. The first is the default. */
+const CLAUDE = [
+  { id: "claude-sonnet-5-6", name: "Claude Sonnet 5.6" },
+  { id: "claude-opus-5-6", name: "Claude Opus 5.6" },
+];
 
 /** The models of the settings. The first one is the default. */
 function configured(env: WebEnv): ModelEntry[] {
   const { LLM_MODELS: list, LLM_PROVIDER: provider, LLM_MODEL: model, LLM_REASONING: reasoning, LLM_VISION: sees } = env;
   if (list) return list;
-  if (!provider || !model) return [];
-  const main: ModelEntry = { id: model, name: model.slice(0, 60), provider, model, reasoning, ...(sees ? { vision: sees === "true" } : {}) };
-  if (provider !== "local-cli") return [main];
-  // The local tool has these two as well.
-  return [...new Set([model, "sonnet", "opus"])].map((id) => ({
-    ...(id === model ? main : { id, provider, model: id, reasoning }),
-    name: CLAUDE[id] ?? id.slice(0, 60),
-  }));
+  if (!provider) return [];
+  const isClaude = provider === "anthropic" || provider === "local-cli";
+  const known = CLAUDE.find(({ id }) => id === model);
+  const offered = model ? [{ id: model, name: known?.name ?? model.slice(0, 60) }] : isClaude ? CLAUDE : [];
+  const vision = sees ? { vision: sees === "true" } : {};
+  return offered.map(({ id, name }) => ({ id, name, provider, model: id, reasoning, ...vision }));
 }
 
 export const listModels = (env: WebEnv): ModelChoice[] => configured(env).map(({ id, name }) => ({ id, name }));
@@ -47,19 +48,10 @@ export function getLlmProvider(env: WebEnv, choiceId?: string): LlmProvider | nu
     const client = createLocalClient(env, { model });
     return vision === false ? { ...client, canSee: false } : client;
   }
-  if (provider === "server") {
-    return env.LLM_SERVER_URL
-      ? createApiProvider({ provider, model, reasoning, ...sees, apiKey: env.LLM_SERVER_KEY, baseURL: env.LLM_SERVER_URL })
-      : null;
-  }
   const keys: Record<typeof provider, string | undefined> = {
-    google: env.GEMINI_API_KEY,
-    openrouter: env.OPENROUTER_API_KEY,
-    cerebras: env.CEREBRAS_API_KEY,
-    groq: env.GROQ_API_KEY,
-    sarvam: env.SARVAM_API_KEY,
-    openai: env.OPENAI_API_KEY,
     anthropic: env.ANTHROPIC_API_KEY,
+    openai: env.OPENAI_API_KEY,
+    google: env.GEMINI_API_KEY,
   };
   const apiKey = keys[provider];
   if (!apiKey) return null;

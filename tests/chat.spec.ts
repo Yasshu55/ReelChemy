@@ -209,12 +209,12 @@ test("traces totals and codes, and nothing private", async ({ page }) => {
     "langfuse.observation.metadata.output_tokens": 80,
   });
   expect(valuesOf(first)).toMatchObject({
-    "langfuse.observation.model.name": "sarvam-105b",
+    "langfuse.observation.model.name": "offline-model",
     "langfuse.observation.usage_details": '{"input":900,"output":40}',
   });
 
   const text = JSON.stringify(trace!.body);
-  for (const secret of ["PRIVATE", "://", "offline-langfuse-key", "offline-sarvam", "word1", "0000FF", userId]) {
+  for (const secret of ["PRIVATE", "://", "offline-langfuse-key", "offline-openai", "word1", "0000FF", userId]) {
     expect(text).not.toContain(secret);
   }
   // The same totals as in the database, under the same ID.

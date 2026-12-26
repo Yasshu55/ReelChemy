@@ -23,7 +23,7 @@ describe("every vendor", () => {
   it.each(API_PROVIDERS)("gives a plan that can be applied (%s)", async (provider) => {
     const sent: Record<string, unknown>[] = [];
     const llm = createApiProvider({
-      provider, model: "m", apiKey: "k", baseURL: "http://localhost:11434/v1", reasoning: "none",
+      provider, model: "m", apiKey: "k", reasoning: "none",
       fetch: async (_url, init) => {
         sent.push(JSON.parse(String(init?.body)));
         const answer = structuredClone(ANSWERS[provider]);
@@ -48,7 +48,7 @@ describe("every vendor", () => {
 
     expect(sent).toHaveLength(1);
     const limit = sent[0]!.max_tokens ?? sent[0]!.max_completion_tokens;
-    expect(limit).toBe(provider === "sarvam" ? 4_096 : 8_000);
+    expect(limit).toBe(8_000);
   });
 });
 

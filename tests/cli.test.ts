@@ -245,14 +245,11 @@ describe("from the web app to the tool", () => {
   const env = (changes = {}) => parseWebEnv({ ...settings, LOCAL_CLI_PORT: String(port), ...changes });
   const request = { system: "Answer with JSON.", messages: ask("echo").messages };
 
-  it("offers the set model first, then Sonnet and Opus", () => {
-    expect(listModels(env())).toEqual([
-      { id: "echo", name: "echo" },
-      { id: "sonnet", name: "Claude Sonnet" },
-      { id: "opus", name: "Claude Opus" },
-    ]);
-    expect(listModels(env({ LLM_MODEL: "opus" })).map(({ id }) => id)).toEqual(["opus", "sonnet"]);
-    expect(getLlmProvider(env(), "opus")).toMatchObject({ name: "local-cli", model: "opus", canSee: true });
+  it("offers the set model, or Sonnet and Opus without one", () => {
+    expect(listModels(env())).toEqual([{ id: "echo", name: "echo" }]);
+    const both = env({ LLM_MODEL: "" });
+    expect(listModels(both).map(({ id }) => id)).toEqual(["claude-sonnet-5-6", "claude-opus-5-6"]);
+    expect(getLlmProvider(both, "claude-opus-5-6")).toMatchObject({ name: "local-cli", model: "claude-opus-5-6", canSee: true });
     expect(getLlmProvider(env(), "gone")).toMatchObject({ model: "echo" });
     expect(getLlmProvider(env({ LLM_VISION: "false" }))).toMatchObject({ canSee: false });
   });
@@ -341,7 +338,7 @@ describe("production", () => {
     const { LLM_PROVIDER: _p, LLM_MODEL: _m, ...none } = live;
     expect(getLlmProvider(parseWebEnv(none))).toBeNull();
     const hosted = getLlmProvider(
-      parseWebEnv({ ...live, LLM_PROVIDER: "groq", LLM_MODEL: "m", GROQ_API_KEY: "key-12345" }),
+      parseWebEnv({ ...live, LLM_PROVIDER: "openai", LLM_MODEL: "m", OPENAI_API_KEY: "key-12345" }),
     );
     const fetch = vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("offline"));
     try {
@@ -349,7 +346,7 @@ describe("production", () => {
         hosted!.generate({ system: "JSON", messages: [{ role: "user", content: "x" }] }),
       ).rejects.toMatchObject({ code: "llm_unavailable" });
       expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([
-        "https://api.groq.com/openai/v1/chat/completions",
+        "https://api.openai.com/v1/chat/completions",
       ]);
     } finally {
       fetch.mockRestore();

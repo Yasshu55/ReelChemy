@@ -63,16 +63,15 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `WORKER_PORT` | worker | 1.7 | Optional, default 4100. Must match `WORKER_ORIGIN` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | Required. OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | Needed only for projects that use Deepgram, the default |
-| `SARVAM_API_KEY` | worker, web | 1.11, 3.1 | Needed only for projects that use Sarvam, or for `LLM_PROVIDER=sarvam` |
+| `SARVAM_API_KEY` | worker | 1.11 | Needed only for projects whose speech is written down by Sarvam |
 | `WHISPER_MODEL` | worker | S8 | Needed only for projects that use Whisper. Full path of the ggml model file |
 | `WHISPER_LANGUAGE`, `WHISPER_GPU` | worker | S8 | Optional, default `auto` and `false` |
 | `STT_PROVIDER` | web, worker | S8 | Optional, default `deepgram`. Who writes down the speech of new uploads: `deepgram`, `sarvam` or `whisper`. With `whisper` the worker checks at start that it can run |
-| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and the automatic edit. Without a model a video gets captions and cuts only. `google`, `openrouter`, `cerebras`, `groq`, `sarvam`, `openai`, `anthropic`, `server` or `local-cli`. With `local-cli` the dashboard also offers Sonnet and Opus |
+| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and the automatic edit. Without a model a video gets captions and cuts only. `anthropic`, `openai`, `google` or, in development, `local-cli`. `anthropic` and `local-cli` work without `LLM_MODEL`, and then offer Claude Sonnet 5.6 (the default) and Claude Opus 5.6 |
 | `LLM_MODELS` | web | S8 | Optional. Several models to choose from, see below. Wins over `LLM_PROVIDER` and `LLM_MODEL` |
 | `LLM_REASONING` | web | 3.1 | Optional, default `none`. Models that always think refuse `none`, so give those their lowest level |
 | `LLM_VISION` | web | S8 | Optional, `true` or `false`: whether the one model can see. Default `true` for `anthropic` and `local-cli`, else `false` |
-| `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CEREBRAS_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | web | 3.1, S8 | Only the keys of the chosen vendors are needed |
-| `LLM_SERVER_URL`, `LLM_SERVER_KEY` | web | S8 | For `server`. A base URL such as `http://localhost:11434/v1`. Plain http only on this computer and outside production. The key is optional |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | web | 3.1, S8 | Only the keys of the chosen vendors are needed |
 | `ALLOW_LOCAL_CLI_LLM` | web, local AI | 3.2 | Development only. Must be exactly `true` for `LLM_PROVIDER=local-cli` |
 | `COVERR_API_KEY` | web | CF.3 | Optional. Clips for the automatic edit. Without it only photos from Wikimedia Commons are used |
 | `LOCAL_CLI_PATH` | local AI | 3.2 | Optional. Full path of `claude.exe` if it is not on PATH |
@@ -86,10 +85,10 @@ A setting takes effect once its ticket adds it to `apps/web/src/lib/env.ts` or `
 `LLM_MODELS` is one line of JSON with 1 to 12 models. The first is the default, and the dashboard shows the choice "AI model" when there are two or more.
 
 ```text
-LLM_MODELS='[{"id":"sonnet","name":"Claude Sonnet","provider":"anthropic","model":"claude-sonnet-5-6"},{"id":"opus","name":"Claude Opus","provider":"anthropic","model":"claude-opus-5-6","reasoning":"medium"},{"id":"gpt","name":"OpenAI","provider":"openai","model":"YOUR_MODEL","vision":true},{"id":"home","name":"On this computer","provider":"server","model":"llama3.2"}]'
+LLM_MODELS='[{"id":"sonnet","name":"Claude Sonnet","provider":"anthropic","model":"claude-sonnet-5-6"},{"id":"opus","name":"Claude Opus","provider":"anthropic","model":"claude-opus-5-6","reasoning":"medium"},{"id":"gpt","name":"OpenAI","provider":"openai","model":"YOUR_MODEL","vision":true}]'
 ```
 
-Each entry has `id` (up to 40 letters, digits, `.`, `_` or `-`), `name`, `provider` and `model`, and may have `vision` and `reasoning` (default `none`). Each needs the key of its vendor, and `server` needs `LLM_SERVER_URL`. Recommended Claude models are `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`. Claude can see unless `vision` is `false`, the other hosted models only with `"vision": true`. Ollama and LM Studio run a `server` model on your own computer.
+Each entry has `id` (up to 40 letters, digits, `.`, `_` or `-`), `name`, `provider` and `model`, and may have `vision` and `reasoning` (default `none`). Each needs the key of its vendor. Recommended Claude models are `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`. Claude can see unless `vision` is `false`, the other hosted models only with `"vision": true`.
 
 ### Session and worker keys
 
@@ -106,7 +105,7 @@ To change the signing key without signing anyone out:
 For development, prompts can go to the Claude Code program on this computer instead of a paid API. It uses your own Claude sign-in and counts toward its limits.
 
 1. Install Claude Code and run `claude` once to sign in. A native `claude.exe` is needed. The `.cmd` file of an npm install is refused.
-2. In `.env.local` set `LLM_PROVIDER=local-cli`, `LLM_MODEL=haiku` and `ALLOW_LOCAL_CLI_LLM=true`. If `claude.exe` is not on PATH, also set `LOCAL_CLI_PATH`.
+2. In `.env.local` set `LLM_PROVIDER=local-cli` and `ALLOW_LOCAL_CLI_LLM=true`. The dashboard then offers Claude Sonnet 5.6 and Claude Opus 5.6. Set `LLM_MODEL`, such as `haiku`, to use only that model. If `claude.exe` is not on PATH, also set `LOCAL_CLI_PATH`.
 3. Run `pnpm dev`. It then also starts the local AI server on `127.0.0.1:4101`.
 
 The tool runs without tools, settings, MCP servers or your project folder, and an answer is refused if it reports any of them as active. The web app does not start in production with this provider.
@@ -193,7 +192,7 @@ pnpm exec vitest run tests/runtime.live.test.ts
 
 This takes about a minute and is free. It builds the app, makes the files that a deployment would upload, checks them, and runs them in workerd in production mode. The database, storage, media worker, AI and Langfuse are stand-ins, and it needs no `.env.local`. Port 4199 must be free.
 
-With `LIVE_SARVAM=1` and `SARVAM_API_KEY` set, it also sends one real AI edit, or two requests if the answer needs a repair. That uses Sarvam credit.
+With `LIVE_LLM=1`, `OPENAI_API_KEY` and `LLM_MODEL` set, it also sends one real AI edit, or two requests if the answer needs a repair. That uses OpenAI credit.
 
 To check only the files, for example before a deployment:
 

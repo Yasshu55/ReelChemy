@@ -1,5 +1,5 @@
-// Calls a model in the OpenAI chat format, which most vendors and local servers
-// offer, with small differences that VENDORS holds.
+// Calls OpenAI or Gemini in the OpenAI chat format, with the small differences
+// that VENDORS holds.
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { APICallError, generateText, type ModelMessage } from "ai";
 import { z } from "zod";
@@ -14,7 +14,7 @@ import {
   NO_USAGE,
 } from "./types";
 
-export const API_PROVIDERS = ["google", "openrouter", "cerebras", "groq", "sarvam", "openai", "server"] as const;
+export const API_PROVIDERS = ["openai", "google"] as const;
 export type ApiProviderName = (typeof API_PROVIDERS)[number];
 /** Some models always think, and refuse "none". Those need a low level. */
 export const REASONING_LEVELS = ["none", "minimal", "low", "medium", "high"] as const;
@@ -25,66 +25,19 @@ const MAX_OUTPUT_TOKENS = 4_096;
 const TIMEOUT_MS = 60_000;
 
 interface Vendor {
-  /** Null if the settings give it. */
-  baseURL: string | null;
+  baseURL: string;
   /** The part of the request body that differs between vendors. */
   body: (reasoning: ReasoningLevel, maxTokens: number) => Record<string, unknown>;
-  /** The most that the vendor accepts, if that is little. */
-  maxOutputTokens?: number;
-  /** Some local servers refuse JSON mode. The system prompt asks for JSON anyway. */
-  noJsonMode?: boolean;
 }
 
 const VENDORS: Record<ApiProviderName, Vendor> = {
+  openai: {
+    baseURL: "https://api.openai.com/v1",
+    body: (reasoning, maxTokens) => ({ max_completion_tokens: maxTokens, reasoning_effort: reasoning }),
+  },
   google: {
     baseURL: "https://generativelanguage.googleapis.com/v1beta/openai",
     body: (reasoning, maxTokens) => ({ max_tokens: maxTokens, reasoning_effort: reasoning }),
-  },
-  openrouter: {
-    baseURL: "https://openrouter.ai/api/v1",
-    body: (reasoning, maxTokens) => ({
-      max_tokens: maxTokens,
-      reasoning: { effort: reasoning, exclude: true },
-    }),
-  },
-  cerebras: {
-    baseURL: "https://api.cerebras.ai/v1",
-    body: (reasoning, maxTokens) => ({
-      max_completion_tokens: maxTokens,
-      reasoning_effort: reasoning,
-    }),
-  },
-  groq: {
-    baseURL: "https://api.groq.com/openai/v1",
-    body: (reasoning, maxTokens) => ({
-      max_completion_tokens: maxTokens,
-      reasoning_effort: reasoning,
-      // Otherwise the thoughts can end up inside the answer.
-      include_reasoning: false,
-    }),
-  },
-  sarvam: {
-    baseURL: "https://api.sarvam.ai/v1",
-    // What the smallest plan allows.
-    maxOutputTokens: 4_096,
-    body: (reasoning, maxTokens) => ({
-      max_tokens: maxTokens,
-      // Only null turns it off here. "none" is refused or ignored, and leaving
-      // it out turns thinking on.
-      reasoning_effort: reasoning === "none" ? null : reasoning,
-    }),
-  },
-  openai: {
-    baseURL: "https://api.openai.com/v1",
-    body: (reasoning, maxTokens) => ({
-      max_completion_tokens: maxTokens,
-      reasoning_effort: reasoning,
-    }),
-  },
-  server: {
-    baseURL: null,
-    noJsonMode: true,
-    body: (_reasoning, maxTokens) => ({ max_tokens: maxTokens }),
   },
 };
 
@@ -109,8 +62,6 @@ const UsageSchema = z.object({
   prompt_tokens: count,
   completion_tokens: count,
   completion_tokens_details: z.object({ reasoning_tokens: count }).nullish().catch(null),
-  /** US dollars. Only OpenRouter sends it. */
-  cost: z.number().nonnegative().nullish().catch(null),
 });
 
 function readUsage(raw: unknown): LlmUsage {
@@ -120,7 +71,8 @@ function readUsage(raw: unknown): LlmUsage {
     inputTokens: usage.prompt_tokens ?? null,
     outputTokens: usage.completion_tokens ?? null,
     thinkingTokens: usage.completion_tokens_details?.reasoning_tokens ?? null,
-    costUsd: usage.cost ?? null,
+    // These vendors do not send the price.
+    costUsd: null,
   };
 }
 
@@ -134,10 +86,7 @@ export function codeOf(status: number | undefined): LlmErrorCode {
 export interface ApiProviderOptions {
   provider: ApiProviderName;
   model: string;
-  /** A local server may need none. */
-  apiKey?: string | undefined;
-  /** Only for "server". */
-  baseURL?: string | undefined;
+  apiKey: string;
   reasoning: ReasoningLevel;
   /** Whether the model can see pictures. */
   vision?: boolean;
@@ -150,26 +99,23 @@ export function createApiProvider({
   provider,
   model,
   apiKey,
-  baseURL,
   reasoning,
   vision = false,
   fetch,
   timeoutMs = TIMEOUT_MS,
 }: ApiProviderOptions): LlmProvider {
   const vendor = VENDORS[provider];
-  const base = vendor.baseURL ?? baseURL?.replace(/\/+$/, "");
-  if (!base) throw new Error("This provider needs a base URL");
   const chatFor = (maxTokens: number) => createOpenAICompatible({
     name: provider,
-    baseURL: base,
-    ...(apiKey ? { apiKey } : {}),
+    baseURL: vendor.baseURL,
+    apiKey,
     // Runs last, so the SDK cannot drop or rename any of these.
     transformRequestBody: ({ model, messages }) => ({
       model,
       messages,
       stream: false,
-      ...(vendor.noJsonMode ? {} : { response_format: { type: "json_object" } }),
-      ...vendor.body(reasoning, Math.min(maxTokens, vendor.maxOutputTokens ?? maxTokens)),
+      response_format: { type: "json_object" },
+      ...vendor.body(reasoning, maxTokens),
     }),
     ...(fetch ? { fetch } : {}),
   })(model);
@@ -201,7 +147,7 @@ export function createApiProvider({
       const usage = readUsage(result.usage.raw);
       const { finishReason, text } = result;
       if (finishReason === "stop" && text.trim() !== "") {
-        return { text: vendor.noJsonMode ? unfence(text) : text, usage, latencyMs: elapsed() };
+        return { text, usage, latencyMs: elapsed() };
       }
       const code =
         finishReason === "length"

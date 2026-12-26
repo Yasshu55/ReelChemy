@@ -63,21 +63,17 @@ const ApiKeySchema = z
 
 /** Each model vendor, and the setting that holds its key. */
 const LLM_KEYS = {
-  google: "GEMINI_API_KEY",
-  openrouter: "OPENROUTER_API_KEY",
-  cerebras: "CEREBRAS_API_KEY",
-  groq: "GROQ_API_KEY",
-  sarvam: "SARVAM_API_KEY",
-  openai: "OPENAI_API_KEY",
   anthropic: "ANTHROPIC_API_KEY",
+  openai: "OPENAI_API_KEY",
+  google: "GEMINI_API_KEY",
 } as const;
 
-/** "server" is any OpenAI-compatible server, such as Ollama or LM Studio. */
-const PROVIDERS = ["google", "openrouter", "cerebras", "groq", "sarvam", "openai", "anthropic", "server", "local-cli"] as const;
+/** "local-cli" is Claude Code on this computer, for development. */
+const PROVIDERS = ["anthropic", "openai", "google", "local-cli"] as const;
 type Provider = (typeof PROVIDERS)[number];
 
 const providerSchema = z.enum(PROVIDERS, {
-  error: "must be google, openrouter, cerebras, groq, sarvam, openai, anthropic, server or local-cli",
+  error: "must be anthropic, openai, google or local-cli",
 });
 const modelSchema = z
   .string()
@@ -100,7 +96,7 @@ export type ModelEntry = z.infer<typeof ModelEntrySchema>;
 const ENTRY_RULES: Record<string, string> = {
   id: "must be 1 to 40 letters, digits, dots, hyphens or underscores",
   name: "must be 1 to 60 characters",
-  provider: "must be google, openrouter, cerebras, groq, sarvam, openai, anthropic, server or local-cli",
+  provider: "must be anthropic, openai, google or local-cli",
   model: "must be a model name without spaces",
   vision: "must be true or false",
   reasoning: "must be none, minimal, low, medium or high",
@@ -131,16 +127,6 @@ const ModelListSchema = z.string().transform((text, ctx): ModelEntry[] => {
   if (new Set(list.data.map(({ id }) => id)).size !== list.data.length) return refuse("needs a different id for each model");
   return list.data;
 });
-
-/** A server of the user. Its address may hold no sign-in and no query. */
-const ServerUrlSchema = z.string().refine(
-  (value) => {
-    if (!URL.canParse(value)) return false;
-    const { protocol, username, password, search, hash } = new URL(value);
-    return /^https?:$/.test(protocol) && !username && !password && !search && !hash;
-  },
-  { abort: true, error: "must be a base URL such as http://localhost:11434/v1" },
-);
 
 /** Plain http stays on this computer, and only outside production. */
 const isSafeUrl = (value: string, nodeEnv: string) => {
@@ -221,26 +207,19 @@ export const WebEnvSchema = z
     STT_PROVIDER: z.enum(["deepgram", "sarvam", "whisper"], { error: "must be deepgram, sarvam or whisper" }).optional(),
     // The model for prompt edits. Without one, only manual edits work.
     LLM_PROVIDER: providerSchema.optional(),
+    /** Without it, anthropic and local-cli offer Sonnet and Opus. */
     LLM_MODEL: modelSchema.optional(),
     LLM_REASONING: reasoningSchema.default("none"),
     /** Whether the one model above can see pictures. */
     LLM_VISION: z.enum(["true", "false"], { error: "must be true or false" }).optional(),
     /** Several models to choose from. It wins over LLM_PROVIDER and LLM_MODEL. */
     LLM_MODELS: ModelListSchema.optional(),
-    // For the provider "server".
-    LLM_SERVER_URL: ServerUrlSchema.optional(),
-    // Such servers often take any short word.
-    LLM_SERVER_KEY: z.string().regex(/^[\x21-\x7e]+$/, "must be a key without spaces").optional(),
     // Development only. LLM_PROVIDER=local-cli needs the first one set to true.
     ALLOW_LOCAL_CLI_LLM: z.enum(["true", "false"], { error: "must be true or false" }).optional(),
     LOCAL_CLI_PORT: z.coerce.number("must be a port").int().min(1024).max(65535).default(4101),
-    GEMINI_API_KEY: ApiKeySchema,
-    OPENROUTER_API_KEY: ApiKeySchema,
-    CEREBRAS_API_KEY: ApiKeySchema,
-    GROQ_API_KEY: ApiKeySchema,
-    SARVAM_API_KEY: ApiKeySchema,
-    OPENAI_API_KEY: ApiKeySchema,
     ANTHROPIC_API_KEY: ApiKeySchema,
+    OPENAI_API_KEY: ApiKeySchema,
+    GEMINI_API_KEY: ApiKeySchema,
     // Clips for the automatic edit. Without it, only Wikimedia is searched.
     COVERR_API_KEY: ApiKeySchema,
     // Traces of the AI edits. All three or none.
@@ -277,26 +256,21 @@ export const WebEnvSchema = z
     }
 
     /** The rules for one model, whichever way it was set. `at` names what is wrong. */
-    const problems = (provider: Provider, model: string | undefined) => {
-      const found: { at: "provider" | "model" | (typeof LLM_KEYS)[keyof typeof LLM_KEYS] | "LLM_SERVER_URL"; message?: string }[] = [];
+    const problems = (provider: Provider) => {
+      const found: { at: "provider" | (typeof LLM_KEYS)[keyof typeof LLM_KEYS]; message?: string }[] = [];
       if (provider === "local-cli") {
         if (env.NODE_ENV !== "development") found.push({ at: "provider", message: "may be local-cli only in development" });
         if (env.ALLOW_LOCAL_CLI_LLM !== "true") found.push({ at: "provider", message: "local-cli needs ALLOW_LOCAL_CLI_LLM=true" });
-      } else if (provider === "server") {
-        if (env.LLM_SERVER_URL === undefined) found.push({ at: "LLM_SERVER_URL" });
       } else if (env[LLM_KEYS[provider]] === undefined) {
         found.push({ at: LLM_KEYS[provider] });
-      }
-      if (provider === "sarvam" && model !== undefined && model !== "sarvam-105b") {
-        found.push({ at: "model", message: "must be sarvam-105b for Sarvam" });
       }
       return found;
     };
     const add = (name: string, message: string) => ctx.addIssue({ code: "custom", path: [name], message });
     if (env.LLM_MODELS) {
-      env.LLM_MODELS.forEach(({ provider, model }, index) => {
+      env.LLM_MODELS.forEach(({ provider }, index) => {
         const entry = `entry ${index + 1}`;
-        for (const { at, message } of problems(provider, model)) {
+        for (const { at, message } of problems(provider)) {
           // A missing setting is named itself.
           if (message === undefined) add(at, `needed for LLM_MODELS ${entry}`);
           else add("LLM_MODELS", `${entry} ${at}: ${message}`);
@@ -304,13 +278,9 @@ export const WebEnvSchema = z
       });
     } else if (env.LLM_PROVIDER) {
       const needed = `needed for LLM_PROVIDER=${env.LLM_PROVIDER}`;
-      if (env.LLM_MODEL === undefined) add("LLM_MODEL", needed);
-      for (const { at, message } of problems(env.LLM_PROVIDER, env.LLM_MODEL)) {
-        add(at === "provider" ? "LLM_PROVIDER" : at === "model" ? "LLM_MODEL" : at, message ?? needed);
-      }
-    }
-    if (env.LLM_SERVER_URL && !isSafeUrl(env.LLM_SERVER_URL, env.NODE_ENV)) {
-      add("LLM_SERVER_URL", "must use https, or http://localhost in development");
+      // The Claude providers have two models of their own to offer.
+      if (env.LLM_MODEL === undefined && ["openai", "google"].includes(env.LLM_PROVIDER)) add("LLM_MODEL", needed);
+      for (const { at, message } of problems(env.LLM_PROVIDER)) add(at === "provider" ? "LLM_PROVIDER" : at, message ?? needed);
     }
 
     const missing = LANGFUSE.filter((name) => env[name] === undefined);

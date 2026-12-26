@@ -9,7 +9,8 @@
 Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for each ticket are here. One commit for each ticket, after `pnpm typecheck && pnpm test`. Migrations are written and tested on PGlite, and the owner applies them.
 
 - [x] **U.0 Decisions.** SPEC.md, AGENTS.md and this list. Documentation only.
-- [ ] **U.1 Providers.** Only `anthropic`, `openai` and `google`, and `local-cli` for development. Remove cerebras, groq, sarvam, openrouter and server from the LLM code, settings, docs and tests. Sarvam speech-to-text stays. A local Codex client only if its isolation and token counts can be proven with the installed version.
+- [x] **U.1 Providers.** Only `anthropic`, `openai` and `google`, and `local-cli` for development. Remove cerebras, groq, sarvam, openrouter and server from the LLM code, settings, docs and tests. Sarvam speech-to-text stays. A local Codex client only if its isolation and token counts can be proven with the installed version.
+  - Env removed: LLM_SERVER_URL, LLM_SERVER_KEY, OPENROUTER_API_KEY, CEREBRAS_API_KEY and GROQ_API_KEY. LLM_MODEL is optional for `anthropic` and `local-cli`. The web app no longer reads SARVAM_API_KEY. An old LLM_PROVIDER or LLM_MODELS that names a removed provider stops the start with a clear error. Schema: none. The Codex client is decided separately.
 - [ ] **U.2 Effort and limits.** Effort from the settings, default `high`, up to `max` for Claude, and for Claude Code too. Token and time limits of every call in one file. Streamed answers of Claude. `llm_truncated` recorded for each call.
 - [ ] **U.3 Prompt caching.** Cached system prompts, the style as a second cached block, the first part of a long video alone, and cache tokens recorded on their own. Caching proven on for Claude Code too.
 - [ ] **U.4 Cost and time.** Migration for `pipeline_runs`, the price table, the run summary, the comparison tag, `pnpm runs:report` and the page in the dashboard.

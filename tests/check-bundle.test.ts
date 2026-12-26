@@ -24,10 +24,10 @@ it.each([
 });
 
 it("refuses a secret without repeating it, tool commands and too much code", () => {
-  const secrets = secretsOf({ API_KEY: "very-secret-value", LLM_MODEL: "sarvam-105b", EMPTY: "" });
+  const secrets = secretsOf({ API_KEY: "very-secret-value", LLM_MODEL: "claude-sonnet-5-6", EMPTY: "" });
   const problems = findProblems({
     ...good,
-    files: [{ name: "worker.js", text: 'x="very-secret-value";y="sarvam-105b";z="ffprobe"' }],
+    files: [{ name: "worker.js", text: 'x="very-secret-value";y="claude-sonnet-5-6";z="ffprobe"' }],
     secrets,
     gzipBytes: MAX_GZIP_BYTES + 1,
   });
