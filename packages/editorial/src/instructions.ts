@@ -18,7 +18,7 @@ import type { PartPlace } from "./parts.ts";
  * each pipeline run stores the version it was made with.
  */
 
-export const EDITORIAL_VERSION = "director-9";
+export const EDITORIAL_VERSION = "director-10";
 
 /** Typed by the schema, so a new layout or element cannot go undescribed. */
 const LAYOUTS: Record<Scene["layout"], string> = {
@@ -408,7 +408,11 @@ const limitsOf = ({ facts, images }: { facts: readonly unknown[]; images: readon
 
 type Video = Parameters<typeof limitsOf>[0];
 
-/** The rules of the chosen style, and of no other. They come from its folder and not from the user. */
+/**
+ * The rules of the chosen style, and of no other. They come from its folder and
+ * from the rules that the user saved. This is the second part of the system
+ * prompt, and the same text in every call of one run, so that it stays cached.
+ */
 export function stylePart(style: Style | undefined, guide: string | undefined): string {
   if (!style && !guide) return "";
   const { layouts, graphics, handwriting, scenesPerMinute } = style?.uses ?? {};
@@ -420,25 +424,25 @@ export function stylePart(style: Style | undefined, guide: string | undefined): 
     ...(handwriting === false ? ["Use no handwriting."] : []),
     ...(scenesPerMinute ? [`At most ${scenesPerMinute} scenes in a minute.`] : []),
   ];
-  return `\n\nThe style of this video. Where it differs from the general rules, the style counts.\n${[guide, ...limits].filter(Boolean).join("\n")}`;
+  return ["The style of this video. Where it differs from the general rules, the style counts.", guide, ...limits].filter(Boolean).join("\n");
 }
 
 /** Tells the model that it sees only a part, and what is said around it. */
 const placePart = ({ index, count, before, after, clips }: PartPlace) =>
   `\n\nThis is part ${index + 1} of ${count} of one longer video. The other parts are planned separately, so use only the words of this part. The first and the last scene must also fit next to them.${index > 0 ? ' The video opened earlier, so use no "hook" here.' : ""}${index < count - 1 ? " The video goes on after this part, so do not end it like a video." : ""} At most ${clips} searches for clips and five sounds in this part. For understanding only, what is said around it:\n${JSON.stringify({ before, after })}`;
 
-export const askForPlan = (video: Video, wish: string | null, canSearch = false, place?: PartPlace, style = "") =>
-  `The video:\n${JSON.stringify(video)}\n\nSuggest the edit. Write the JSON on one line, without indentation.${limitsOf(video, canSearch)}${place ? placePart(place) : ""}${style}${wishPart(wish)}`;
+export const askForPlan = (video: Video, wish: string | null, canSearch = false, place?: PartPlace, story = "") =>
+  `The video:\n${JSON.stringify(video)}\n\nSuggest the edit. Write the JSON on one line, without indentation.${limitsOf(video, canSearch)}${place ? placePart(place) : ""}${story}${wishPart(wish)}`;
 
 /** Asks for one other scene in place of the group with this ID. */
-export const askForAnotherIdea = (video: Video, plan: object, groupId: string, wish: string | null, style = "") =>
-  `The video:\n${JSON.stringify(video)}\n\nYour plan so far:\n${JSON.stringify(plan)}\n\nThe user wants another idea in place of group ${groupId}. The other groups stay as they are, so do not use their words. Give a clearly different treatment of the same words, in another layout or with other elements. Answer in the same format, with only that one group of kind "scene".${limitsOf(video, false)}${style}${wishPart(wish)}`;
+export const askForAnotherIdea = (video: Video, plan: object, groupId: string, wish: string | null) =>
+  `The video:\n${JSON.stringify(video)}\n\nYour plan so far:\n${JSON.stringify(plan)}\n\nThe user wants another idea in place of group ${groupId}. The other groups stay as they are, so do not use their words. Give a clearly different treatment of the same words, in another layout or with other elements. Answer in the same format, with only that one group of kind "scene".${limitsOf(video, false)}${wishPart(wish)}`;
 
 /** Asks for one scene that the user wants, new or in place of one that is gone already. */
-export const askForScene = (video: Video, [from, to]: readonly [string, string], before: object | null, wish: string, style = "") =>
+export const askForScene = (video: Video, [from, to]: readonly [string, string], before: object | null, wish: string) =>
   `The video:\n${JSON.stringify(video)}\n\nThe user wants one scene for what is said from word ${from} to word ${to}. The scenes that are there stay as they are, so do not use their words.${
     before ? ` It takes the place of this scene, so keep what the user does not want to change:\n${JSON.stringify(before)}\n` : " "
-  }Its first word must be among these words. Answer in the same format, with only one group of kind "scene".${limitsOf(video, false)}${style}${wishPart(wish)}`;
+  }Its first word must be among these words. Answer in the same format, with only one group of kind "scene".${limitsOf(video, false)}${wishPart(wish)}`;
 
 /** Asks only for the ideas that were refused. The others are kept. */
 export const askForCorrections = (problems: string) =>

@@ -6,6 +6,7 @@ import {
   type ApiProviderName,
   createApiProvider,
 } from "../apps/web/src/lib/llm/api-provider.ts";
+import { NO_USAGE } from "../apps/web/src/lib/llm/types.ts";
 import { REASONING_LEVELS, type ReasoningLevel } from "../apps/web/src/lib/llm/effort.ts";
 import { CALLS, UNSTREAMED_TIME_MS, within } from "../apps/web/src/lib/llm/limits.ts";
 import { getLlmProvider, listModels, LlmError } from "../apps/web/src/lib/llm/index.ts";
@@ -83,11 +84,11 @@ describe("what each vendor receives", () => {
     expect(answer.text).toBe(ANSWER);
     expect(answer.latencyMs).toBeGreaterThanOrEqual(0);
     expect(answer.usage).toEqual({
-      inputTokens: 900,
+      ...NO_USAGE,
+      uncachedInputTokens: 900,
       outputTokens: 40,
       // Unknown stays null. It is not counted as zero.
       thinkingTokens: provider === "openai" ? 0 : null,
-      costUsd: null,
     });
   });
 
@@ -166,21 +167,39 @@ describe("answers that cannot be used", () => {
     const error = await failure(llm.generate(request));
     expect(error.code).toBe(code);
     expect(error.usage).toEqual({
-      inputTokens: 900,
+      ...NO_USAGE,
+      uncachedInputTokens: 900,
       outputTokens: 4_096,
       thinkingTokens: 4_000,
-      costUsd: null,
     });
     expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("tells cached input from the rest, if the vendor names it", async () => {
+    const usageOf = async (details: object) => {
+      const { llm } = setUp(chat({ message: { content: ANSWER }, finish_reason: "stop" }, { prompt_tokens: 900, completion_tokens: 40, prompt_tokens_details: details }));
+      return (await llm.generate(request)).usage;
+    };
+    const known = { ...NO_USAGE, outputTokens: 40 };
+    expect(await usageOf({ cached_tokens: 700 })).toEqual({ ...known, uncachedInputTokens: 200, cacheReadTokens: 700 });
+    expect(await usageOf({ cached_tokens: 0 })).toEqual({ ...known, uncachedInputTokens: 900, cacheReadTokens: 0 });
+    // Newer models of OpenAI charge for writing too.
+    expect(await usageOf({ cached_tokens: 700, cache_write_tokens: 150 })).toEqual({ ...known, uncachedInputTokens: 50, cacheReadTokens: 700, cacheWriteTokens: 150 });
+  });
+
+  it("puts the style after the rest, so that the start stays the same", async () => {
+    const { fetch, llm } = setUp(() => Response.json(ANSWERS.openai));
+    await llm.generate({ ...request, style: "# Paper" });
+    expect((JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as { messages: object[] }).messages[0]).toEqual({ role: "system", content: `${request.system}\n\n# Paper` });
   });
 
   it("accepts an answer without usage", async () => {
     const { llm } = setUp(chat({ message: { content: ANSWER }, finish_reason: "stop" }));
     expect((await llm.generate(request)).usage).toEqual({
-      inputTokens: null,
+      ...NO_USAGE,
+      uncachedInputTokens: null,
       outputTokens: null,
       thinkingTokens: null,
-      costUsd: null,
     });
   });
 });

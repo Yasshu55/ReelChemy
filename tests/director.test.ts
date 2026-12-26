@@ -2,9 +2,10 @@
 // format. Nothing leaves this machine.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_PROVIDERS, createApiProvider } from "../apps/web/src/lib/llm/api-provider.ts";
-import { planTime, requestAnotherIdea, requestPlan } from "../apps/web/src/lib/llm/director.ts";
+import { planTime, requestAnotherIdea, requestPlan, requestStory } from "../apps/web/src/lib/llm/director.ts";
+import { NO_USAGE } from "../apps/web/src/lib/llm/types.ts";
 import { CALLS, MIN_REPAIR_MS, talkTime } from "../apps/web/src/lib/llm/limits.ts";
-import { LlmError, type LlmProvider } from "../apps/web/src/lib/llm/types.ts";
+import { LlmError, type LlmProvider, type LlmRequest } from "../apps/web/src/lib/llm/types.ts";
 import { applyGroups, estimateTokens, type Plan, type PlanContext, sceneOf, SYSTEM } from "../packages/editorial/src/index.ts";
 import { compileInitialEdl, normalizeWords, sceneStatus } from "../packages/edl/src/index.ts";
 import { decisions, DURATION_MS, idsOf, words } from "./fixtures/invoices.ts";
@@ -34,7 +35,7 @@ describe("every vendor", () => {
     });
     const result = await requestPlan(llm, context, null);
     if (!result.ok) throw new Error(result.code);
-    expect(result.run).toMatchObject({ schemaValidFirstPass: true, repairs: 0, usage: { inputTokens: 900, outputTokens: 40 } });
+    expect(result.run).toMatchObject({ schemaValidFirstPass: true, repairs: 0, usage: { uncachedInputTokens: 900, outputTokens: 40 } });
     const plan = result.value;
     expect(plan).toMatchObject({ dropped: 0, summary: goodAnswer().summary });
     expect(plan.groups.map(({ kind, uncertain }) => [kind, uncertain])).toEqual([
@@ -86,7 +87,7 @@ describe("answers with faults", () => {
     const answer = goodAnswer();
     const { llm, calls } = standInModel({ ...answer, groups: [badIdea, ...answer.groups] }, answer);
     const result = await requestPlan(llm, context, null);
-    expect(result).toMatchObject({ ok: true, value: { dropped: 0 }, run: { repairs: 1, schemaValidFirstPass: false, usage: { inputTokens: 18_000 } } });
+    expect(result).toMatchObject({ ok: true, value: { dropped: 0 }, run: { repairs: 1, schemaValidFirstPass: false, usage: { uncachedInputTokens: 2_000, cacheReadTokens: 16_000 } } });
     expect(calls).toHaveLength(2);
     expect(calls[1]!.messages.at(-1)!.content).toMatch(/groups\.0: This is not the ID of a word/);
   });
@@ -113,14 +114,14 @@ describe("answers with faults", () => {
     expect(await requestPlan(twice.llm, context, null)).toMatchObject({ ok: false, code: "llm_bad_answer", run: { repairs: 1 } });
     expect(twice.calls).toHaveLength(2);
     for (const code of ["llm_unavailable", "llm_limited"] as const) {
-      const once = standInModel(new LlmError(code, 7, { usage: { inputTokens: 5, outputTokens: 6, thinkingTokens: null, costUsd: null } }));
-      expect(await requestPlan(once.llm, context, null)).toMatchObject({ ok: false, code, run: { repairs: 0, usage: { inputTokens: 5 } } });
+      const once = standInModel(new LlmError(code, 7, { usage: { ...NO_USAGE, uncachedInputTokens: 5, outputTokens: 6 } }));
+      expect(await requestPlan(once.llm, context, null)).toMatchObject({ ok: false, code, run: { repairs: 0, usage: { uncachedInputTokens: 5 } } });
       expect(once.calls).toHaveLength(1);
     }
   });
 
   it("asks once for a shorter answer after one that was cut off, and never uses the cut one", async () => {
-    const usage = { inputTokens: 5, outputTokens: 6, thinkingTokens: null, costUsd: null };
+    const usage = { ...NO_USAGE, uncachedInputTokens: 5, outputTokens: 6 };
     const cutOff = new LlmError("llm_truncated", 7, { usage });
     const saved = standInModel(cutOff, goodAnswer());
     const result = await requestPlan(saved.llm, context, "Make it calm.");
@@ -138,7 +139,7 @@ describe("answers with faults", () => {
     const twice = standInModel(cutOff, cutOff);
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const failed = await requestPlan(twice.llm, context, null);
-    expect(failed).toMatchObject({ ok: false, code: "llm_truncated", run: { repairs: 1, usage: { inputTokens: 10, outputTokens: 12 } } });
+    expect(failed).toMatchObject({ ok: false, code: "llm_truncated", run: { repairs: 1, usage: { uncachedInputTokens: 10, outputTokens: 12 } } });
     // Each call says for itself which limit was too small.
     expect(failed.run.calls.map(({ step, errorCode }) => [step, errorCode])).toEqual([["plan", "llm_truncated"], ["plan", "llm_truncated"]]);
     expect(warn).toHaveBeenCalledWith("AI answer cut off: plan reached 32000 tokens");
@@ -243,7 +244,7 @@ describe("a video of several minutes", () => {
         const scene = {
           firstWordId: id(0), lastWordId: id(10), purpose: "x", layout: "speaker", heading: null, framing: { move: "push_in", wordId: null }, elements: [], reveals: [], returnsTo: null,
         };
-        return { text: JSON.stringify({ summary: "Closer.", groups: [{ kind: "scene", reason: "x", uncertain: false, needs: [], operations: [{ op: "add_scene", scene }] }] }), usage: { inputTokens: 10, outputTokens: 1, thinkingTokens: null, costUsd: null }, latencyMs: 5 };
+        return { text: JSON.stringify({ summary: "Closer.", groups: [{ kind: "scene", reason: "x", uncertain: false, needs: [], operations: [{ op: "add_scene", scene }] }] }), usage: { ...NO_USAGE, uncachedInputTokens: 10, outputTokens: 1 }, latencyMs: 5 };
       },
     };
     return { llm, asked, most: () => most };
@@ -256,8 +257,62 @@ describe("a video of several minutes", () => {
     expect(asked).toHaveLength(4);
     expect(most()).toBe(3);
     expect(result.value.groups.map(({ id }) => id)).toEqual(["g1", "g2", "g3", "g4"]);
-    expect(result.run.usage.inputTokens).toBe(40);
+    expect(result.run.usage.uncachedInputTokens).toBe(40);
     expect(planTime(video)).toBeGreaterThan(planTime(context));
+  });
+
+  /** Answers when the test says so. */
+  const patient = () => {
+    const { llm: inner } = model();
+    const open: (() => void)[] = [];
+    const asked: LlmRequest[] = [];
+    const llm: LlmProvider = { ...inner, generate: async (question) => {
+      asked.push(question);
+      await new Promise<void>((resolve) => void open.push(resolve));
+      return inner.generate(question);
+    } };
+    return { llm, asked, open };
+  };
+
+  it("lets the first part begin alone, so the others find the instructions in the cache", async () => {
+    const { llm, asked, open } = patient();
+    const planning = requestPlan(llm, video, null);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(asked).toHaveLength(1);
+    open[0]!();
+    await vi.waitFor(() => expect(asked).toHaveLength(4));
+    open.forEach((answer) => answer());
+    expect(await planning).toMatchObject({ ok: true, value: { groups: { length: 4 } } });
+  });
+
+  it("does not wait for a first part that takes longer than the cache lasts", async () => {
+    vi.useFakeTimers();
+    const { llm, asked, open } = patient();
+    const planning = requestPlan(llm, video, null);
+    await vi.advanceTimersByTimeAsync(59_000);
+    expect(asked).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(asked).toHaveLength(3);
+    vi.useRealTimers();
+    const answering = setInterval(() => open.forEach((answer) => answer()), 5);
+    expect(await planning).toMatchObject({ ok: true });
+    clearInterval(answering);
+  });
+
+  it("sends the same instructions and the same style for every call of one kind", async () => {
+    const { llm, asked } = patient();
+    const answering = setInterval(() => undefined, 1);
+    const eager: LlmProvider = { ...llm, generate: (question) => (asked.push(question), model().llm.generate(question)) };
+    const styled = { ...video, guide: "# Paper\nNever shout." };
+    const { story } = await requestStory(eager, styled, null);
+    await requestPlan(eager, { ...styled, ...(story ? { story } : {}) }, "Calm", { thinks: true });
+    clearInterval(answering);
+    expect(new Set(asked.map(({ step }) => step))).toEqual(new Set(["storyboard", "plan", "critic"]));
+    expect(new Set(asked.map(({ step, system }) => `${step} ${system}`)).size).toBe(3);
+    // One text for the whole run, and never in a question as well.
+    expect(new Set(asked.map(({ style }) => style)).size).toBe(1);
+    expect(asked[0]!.style).toContain("# Paper\nNever shout.");
+    for (const { messages } of asked) expect(JSON.stringify(messages)).not.toContain("Never shout.");
   });
 
   it("asks once more for a part that failed, and keeps the others without it", async () => {

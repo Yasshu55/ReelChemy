@@ -56,6 +56,12 @@ const modes: Record<string, () => void> = {
   silent: () => void print({ ...result, result: "{}" }),
   empty: () => [init, { ...result, result: " " }].forEach(print),
   cut: () => [init, { ...result, result: "{", stop_reason: "max_tokens" }].forEach(print),
+  // The real one may ask a small model too, for its own purposes.
+  hour: () => [init, {
+    ...result, result: '{"a":1}',
+    usage: { ...result.usage, input_tokens: 2, cache_creation_input_tokens: 2_934, cache_read_input_tokens: 0, cache_creation: { ephemeral_1h_input_tokens: 2_934, ephemeral_5m_input_tokens: 0 } },
+    modelUsage: { hour: { inputTokens: 2 }, "claude-haiku-5-5": { inputTokens: 900, outputTokens: 70 } },
+  }].forEach(print),
   // What the real one does after a limit: it asks again, and gives the rest.
   "goes-on": () => {
     [init, begin, end("max_tokens")].forEach(print);

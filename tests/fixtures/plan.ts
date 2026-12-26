@@ -1,6 +1,6 @@
 // What a model could answer for the invoice clip, and a stand-in for a model.
 import { type Group, sceneOf } from "../../packages/editorial/src/index.ts";
-import { LlmError, type LlmProvider, type LlmRequest, type LlmUsage } from "../../apps/web/src/lib/llm/types.ts";
+import { LlmError, type LlmProvider, type LlmRequest, type LlmUsage, NO_USAGE } from "../../apps/web/src/lib/llm/types.ts";
 import { operations } from "./invoice-edit.ts";
 
 const [cut, focus, noFocus, script, opening, paper, chart, ending] = operations as [
@@ -23,7 +23,7 @@ export const goodAnswer = () => ({
   ],
 });
 
-export const usage: LlmUsage = { inputTokens: 9_000, outputTokens: 1_500, thinkingTokens: null, costUsd: 0.002 };
+export const usage: LlmUsage = { ...NO_USAGE, uncachedInputTokens: 1_000, cacheWriteTokens: 0, cacheReadTokens: 8_000, outputTokens: 1_500, reportedCostUsd: 0.002 };
 type Reply = string | object | LlmError | (() => Promise<string>);
 
 /** Answers each call in turn, and keeps what it was asked. */

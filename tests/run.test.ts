@@ -218,10 +218,15 @@ describe("the request", () => {
     const [version] = await versionsOf(project.id);
     expect(version!.edlJson.style).toEqual(findStyle("studio-cards"));
     await driveRun(context, project.id);
-    const question = plans().at(-1)!.messages[0]!.content;
-    expect(question).toContain("# Studio Cards");
-    expect(question).toContain("Use only these layouts: speaker, split, corner, graphic, band.");
-    expect(question).not.toContain("# Paper");
+    const { style, messages } = plans().at(-1)!;
+    expect(style).toContain("# Studio Cards");
+    expect(style).toContain("Use only these layouts: speaker, split, corner, graphic, band.");
+    expect(style).not.toContain("# Paper");
+    expect(messages[0]!.content).not.toContain("# Studio Cards");
+    // The same text for the storyboard, the plan, the critic and the check.
+    const styled = asked.filter((one) => ["story", "plan", "critic", "check"].includes(kindOf(one)));
+    expect(new Set(styled.map(kindOf)).size).toBe(4);
+    expect(new Set(styled.map((one) => one.style))).toEqual(new Set([style]));
     expect(await request(await newProject(), { mode: "captions", style: "gone" })).toBe(400);
   });
 

@@ -31,11 +31,16 @@ type LocalCliErrorCode =
   | "llm_truncated"
   | "llm_filtered"
   | "llm_bad_answer";
+/** As in apps/web/src/lib/llm/types.ts. */
 interface Usage {
-  inputTokens: number | null;
+  uncachedInputTokens: number | null;
+  cacheWriteTokens: number | null;
+  cacheWriteHourTokens: number | null;
+  cacheReadTokens: number | null;
   outputTokens: number | null;
   thinkingTokens: number | null;
-  costUsd: number | null;
+  /** What the program says, for every model that it used. */
+  reportedCostUsd: number | null;
 }
 
 interface Message {
@@ -168,6 +173,10 @@ function cliEnvironment(maxOutputTokens: number) {
     CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK: "1",
     CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: "1",
     CLAUDE_CODE_DISABLE_REFUSAL_RETRY: "1",
+    // It caches the system prompt by itself, as the switches that turn this off
+    // are not passed on. This makes the cache last 5 minutes, as in our calls to
+    // the API, and not an hour at a higher price. So the costs can be compared.
+    FORCE_PROMPT_CACHING_5M: "1",
   };
   for (const name of ["USERPROFILE", "USER", "CLAUDE_CONFIG_DIR"]) {
     const value = process.env[name];
@@ -195,16 +204,20 @@ export function encodeWithImages(messages: Message[]) {
   return `${JSON.stringify({ type: "user", message: { role: "user", content } })}\n`;
 }
 
-const count = z.number().int().nonnegative().catch(0);
 const maybe = z.number().int().nonnegative().nullish().catch(null);
+const InputSchema = z.object({
+  input_tokens: maybe,
+  cache_creation_input_tokens: maybe,
+  cache_creation: z.object({ ephemeral_1h_input_tokens: maybe }).nullish().catch(null),
+  cache_read_input_tokens: maybe,
+});
+const OutputSchema = z.object({ output_tokens: maybe, output_tokens_details: z.object({ thinking_tokens: maybe }).nullish().catch(null) });
 /** The counts of one answer, as Anthropic's API sends them. */
 const StartSchema = z.object({
   type: z.literal("stream_event"),
   event: z.object({
     type: z.literal("message_start"),
-    message: z.object({
-      usage: z.object({ input_tokens: maybe, cache_creation_input_tokens: maybe, cache_read_input_tokens: maybe }),
-    }),
+    message: z.object({ usage: InputSchema }),
   }),
 });
 const EndSchema = z.object({
@@ -212,7 +225,7 @@ const EndSchema = z.object({
   event: z.object({
     type: z.literal("message_delta"),
     delta: z.object({ stop_reason: z.string().nullish() }),
-    usage: z.object({ output_tokens: maybe, output_tokens_details: z.object({ thinking_tokens: maybe }).nullish().catch(null) }).nullish().catch(null),
+    usage: OutputSchema.nullish().catch(null),
   }),
 });
 const CUT_OFF = ["max_tokens", "model_context_window_exceeded"];
@@ -230,19 +243,8 @@ const ResultSchema = z.object({
   result: z.string().catch(""),
   stop_reason: z.string().nullable().catch(null),
   total_cost_usd: z.number().nonnegative().nullable().catch(null),
-  usage: z
-    .object({
-      input_tokens: count,
-      cache_creation_input_tokens: count,
-      cache_read_input_tokens: count,
-      output_tokens: count,
-      output_tokens_details: z
-        .object({ thinking_tokens: z.number().int().nonnegative() })
-        .nullable()
-        .catch(null),
-    })
-    .nullable()
-    .catch(null),
+  // Of the answers of the model that was asked for, and of no other.
+  usage: InputSchema.extend(OutputSchema.shape).nullish().catch(null),
 });
 
 const CATEGORIES: Record<string, LocalCliErrorCode> = {
@@ -300,19 +302,26 @@ function readStream(onCutOff: () => void) {
 const reader = (events: readonly unknown[]) => <T>(schema: z.ZodType<T>): T[] =>
   events.flatMap((event) => schema.safeParse(event).data ?? []);
 
+/** Cached input is counted apart from the rest, and the two kinds of cache from each other. */
+function readUsage(input: z.infer<typeof InputSchema> | null | undefined, output: z.infer<typeof OutputSchema> | null | undefined, reportedCostUsd: number | null): Usage {
+  const written = input?.cache_creation_input_tokens ?? null;
+  const hour = input?.cache_creation?.ephemeral_1h_input_tokens ?? null;
+  return {
+    uncachedInputTokens: input?.input_tokens ?? null,
+    cacheWriteTokens: written === null ? null : Math.max(0, written - (hour ?? 0)),
+    cacheWriteHourTokens: hour,
+    cacheReadTokens: input?.cache_read_input_tokens ?? null,
+    outputTokens: output?.output_tokens ?? null,
+    thinkingTokens: output?.output_tokens_details?.thinking_tokens ?? null,
+    reportedCostUsd,
+  };
+}
+
 /** What is known about an answer without a result. Null if it never began. */
 function usageSoFar(events: readonly unknown[]): Usage | null {
   const all = reader(events);
   const start = all(StartSchema).at(-1)?.event.message.usage;
-  if (!start) return null;
-  const end = all(EndSchema).at(-1)?.event.usage;
-  const { input_tokens: input, cache_creation_input_tokens: written, cache_read_input_tokens: read } = start;
-  return {
-    inputTokens: input == null ? null : input + (written ?? 0) + (read ?? 0),
-    outputTokens: end?.output_tokens ?? null,
-    thinkingTokens: end?.output_tokens_details?.thinking_tokens ?? null,
-    costUsd: null,
-  };
+  return start ? readUsage(start, all(EndSchema).at(-1)?.event.usage, null) : null;
 }
 
 export function readOutput(events: readonly unknown[]): { text: string; usage: Usage } {
@@ -327,13 +336,7 @@ export function readOutput(events: readonly unknown[]): { text: string; usage: U
   const result = all(ResultSchema).at(-1);
   if (!result) throw new LocalCliError("llm_bad_answer", "no_result");
 
-  const { usage: raw } = result;
-  const usage: Usage = {
-    inputTokens: raw && raw.input_tokens + raw.cache_creation_input_tokens + raw.cache_read_input_tokens,
-    outputTokens: raw && raw.output_tokens,
-    thinkingTokens: raw?.output_tokens_details?.thinking_tokens ?? null,
-    costUsd: result.total_cost_usd,
-  };
+  const usage = readUsage(result.usage, result.usage, result.total_cost_usd);
   const category = all(AssistantSchema).find(({ error }) => error)?.error;
   if (category && Object.hasOwn(CATEGORIES, category)) {
     throw new LocalCliError(CATEGORIES[category] ?? "llm_unavailable", category, usage);

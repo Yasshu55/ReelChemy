@@ -51,10 +51,13 @@ function add(total: LlmUsage, more: LlmUsage): LlmUsage {
   const sum = (a: number | null, b: number | null) =>
     a === null && b === null ? null : (a ?? 0) + (b ?? 0);
   return {
-    inputTokens: sum(total.inputTokens, more.inputTokens),
+    uncachedInputTokens: sum(total.uncachedInputTokens, more.uncachedInputTokens),
+    cacheWriteTokens: sum(total.cacheWriteTokens, more.cacheWriteTokens),
+    cacheWriteHourTokens: sum(total.cacheWriteHourTokens, more.cacheWriteHourTokens),
+    cacheReadTokens: sum(total.cacheReadTokens, more.cacheReadTokens),
     outputTokens: sum(total.outputTokens, more.outputTokens),
     thinkingTokens: sum(total.thinkingTokens, more.thinkingTokens),
-    costUsd: sum(total.costUsd, more.costUsd),
+    reportedCostUsd: sum(total.reportedCostUsd, more.reportedCostUsd),
   };
 }
 

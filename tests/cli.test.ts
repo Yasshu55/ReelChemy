@@ -51,6 +51,9 @@ beforeAll(() => {
 afterAll(() => rmSync(folder, { recursive: true, force: true, maxRetries: 5 }));
 afterEach(() => vi.unstubAllEnvs());
 
+/** What the stand-in program says about its input. */
+const INPUT = { uncachedInputTokens: 10, cacheWriteTokens: 200, cacheWriteHourTokens: null, cacheReadTokens: 3_000 };
+
 describe("the two guards", () => {
   const refused = [
     [{ ...allowed, NODE_ENV: "production" }, "NODE_ENV=development"],
@@ -140,7 +143,8 @@ describe("running the tool", () => {
     });
     // It would turn the thinking off.
     expect(seen.env).not.toHaveProperty("MAX_THINKING_TOKENS");
-    expect(usage).toEqual({ inputTokens: 3_210, outputTokens: 40, thinkingTokens: 5, costUsd: 0.002 });
+    expect(seen.env.FORCE_PROMPT_CACHING_5M).toBe("1");
+    expect(usage).toEqual({ ...INPUT, outputTokens: 40, thinkingTokens: 5, reportedCostUsd: 0.002 });
     // Nothing is left behind.
     expect(existsSync(seen.systemFile)).toBe(false);
   });
@@ -211,15 +215,34 @@ describe("running the tool", () => {
     const start = Date.now();
     const error = await failure("goes-on");
     // The last piece alone would look like a good answer.
-    expect(error).toMatchObject({ code: "llm_truncated", usage: { inputTokens: 3_210, outputTokens: 32_000, thinkingTokens: 7, costUsd: null } });
+    expect(error).toMatchObject({ code: "llm_truncated", usage: { ...INPUT, outputTokens: 32_000, thinkingTokens: 7, reportedCostUsd: null } });
     expect(Date.now() - start).toBeLessThan(10_000);
   });
 
   it("keeps what is known of an answer that takes too long", async () => {
     expect(await failure("begins", { timeoutMs: 2_500 })).toMatchObject({
       code: "llm_timeout",
-      usage: { inputTokens: 3_210, outputTokens: null, thinkingTokens: null, costUsd: null },
+      usage: { ...INPUT, outputTokens: null, thinkingTokens: null, reportedCostUsd: null },
     });
+  });
+
+  it("leaves the cache on, whatever the developer's own settings are", async () => {
+    vi.stubEnv("DISABLE_PROMPT_CACHING", "1");
+    vi.stubEnv("DISABLE_PROMPT_CACHING_SONNET", "1");
+    vi.stubEnv("ENABLE_PROMPT_CACHING_1H", "1");
+    const [first, second] = await Promise.all(["one", "two"].map(async (content) =>
+      JSON.parse((await provider.generate({ ...ask("echo"), messages: [{ role: "user", content }] })).text) as Seen));
+    vi.unstubAllEnvs();
+    expect(Object.keys(first!.env).filter((name) => /CACHING/.test(name))).toEqual(["FORCE_PROMPT_CACHING_5M"]);
+    // The same text for each question, though each has a file of its own.
+    expect(first!.system).toBe(second!.system);
+    expect(first!.systemFile).not.toBe(second!.systemFile);
+    expect(first!.stdin).not.toBe(second!.stdin);
+  });
+
+  it("counts a cache of an hour apart, and only the model that was asked", async () => {
+    const { usage } = await provider.generate(ask("hour"));
+    expect(usage).toEqual({ uncachedInputTokens: 2, cacheWriteTokens: 0, cacheWriteHourTokens: 2_934, cacheReadTokens: 0, outputTokens: 40, thinkingTokens: 5, reportedCostUsd: 0.002 });
   });
 
   it("unwraps JSON in a code block", async () => {
@@ -273,6 +296,11 @@ describe("from the web app to the tool", () => {
   });
   afterAll(() => new Promise((resolve) => server.close(resolve)));
   const env = (changes = {}) => parseWebEnv({ ...settings, LOCAL_CLI_PORT: String(port), ...changes });
+  it("sends the style after the rest of the system prompt", async () => {
+    const { text } = await getLlmProvider(env())!.generate({ ...request, style: "# Paper" });
+    expect((JSON.parse(text) as Seen).system).toBe("Answer with JSON.\n\n# Paper");
+  });
+
   const { model: _model, effort: _effort, ...limits } = ask("echo");
   const request = { ...limits, step: "plan" as const };
 

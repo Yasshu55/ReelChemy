@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { editProposals, edlVersions, pipelineRuns, projectAssets, projects } from "../apps/web/src/db/schema.ts";
 import type { EditState } from "../apps/web/src/db/versions.ts";
 import { respond } from "../apps/web/src/lib/http.ts";
-import { LlmError, type LlmProvider } from "../apps/web/src/lib/llm/types.ts";
+import { LlmError, NO_USAGE, type LlmProvider } from "../apps/web/src/lib/llm/types.ts";
 import {
   acceptProposal,
   changeProposal,
@@ -167,7 +167,7 @@ describe("a suggestion", () => {
 
   it("records a failure and its cost, and lets the user try again", async () => {
     const project = await invoiceProject();
-    const usage = { inputTokens: 70, outputTokens: 6_000, thinkingTokens: null, costUsd: null };
+    const usage = { ...NO_USAGE, uncachedInputTokens: 70, outputTokens: 6_000 };
     const cutOff = new LlmError("llm_truncated", 50, { usage });
     // The shorter answer is cut off as well. Both are billed.
     const failed = await ask(project, standInModel(cutOff, cutOff).llm);

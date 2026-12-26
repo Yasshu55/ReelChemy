@@ -112,6 +112,8 @@ For development, prompts can go to the Claude Code program on this computer inst
 
 The tool runs without tools, settings, MCP servers or your project folder, and an answer is refused if it reports any of them as active. The web app does not start in production with this provider.
 
+Its prompt cache is on, also if your own settings turn it off. A second call within 5 minutes reads the instructions from the cache.
+
 ## Accounts
 
 Use separate test resources. Live tests write and delete data.

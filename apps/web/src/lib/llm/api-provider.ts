@@ -14,6 +14,7 @@ import {
   type LlmRequest,
   type LlmUsage,
   NO_USAGE,
+  wholeSystem,
 } from "./types";
 
 export const API_PROVIDERS = ["openai", "google"] as const;
@@ -56,18 +57,25 @@ const count = z.number().int().nonnegative().nullish().catch(null);
 const UsageSchema = z.object({
   prompt_tokens: count,
   completion_tokens: count,
+  // Both vendors cache by themselves. These are part of prompt_tokens.
+  prompt_tokens_details: z.object({ cached_tokens: count, cache_write_tokens: count }).nullish().catch(null),
   completion_tokens_details: z.object({ reasoning_tokens: count }).nullish().catch(null),
 });
 
 function readUsage(raw: unknown): LlmUsage {
   const usage = UsageSchema.safeParse(raw).data;
   if (!usage) return NO_USAGE;
+  const read = usage.prompt_tokens_details?.cached_tokens ?? null;
+  const written = usage.prompt_tokens_details?.cache_write_tokens ?? null;
   return {
-    inputTokens: usage.prompt_tokens ?? null,
+    uncachedInputTokens: usage.prompt_tokens == null ? null : Math.max(0, usage.prompt_tokens - (read ?? 0) - (written ?? 0)),
+    cacheWriteTokens: written,
+    cacheWriteHourTokens: null,
+    cacheReadTokens: read,
     outputTokens: usage.completion_tokens ?? null,
     thinkingTokens: usage.completion_tokens_details?.reasoning_tokens ?? null,
     // These vendors do not send the price.
-    costUsd: null,
+    reportedCostUsd: null,
   };
 }
 
@@ -118,7 +126,7 @@ export function createApiProvider({
     model,
     effort: reasoning,
     canSee: vision,
-    async generate({ system, messages, signal, maxOutputTokens, timeoutMs }: LlmRequest): Promise<LlmAnswer> {
+    async generate({ messages, signal, maxOutputTokens, timeoutMs, ...prompt }: LlmRequest): Promise<LlmAnswer> {
       const start = performance.now();
       const elapsed = () => Math.round(performance.now() - start);
       const timeout = AbortSignal.timeout(Math.min(timeoutMs, UNSTREAMED_TIME_MS));
@@ -126,7 +134,7 @@ export function createApiProvider({
       try {
         result = await generateText({
           model: chatFor(within(model, maxOutputTokens)),
-          instructions: system,
+          instructions: wholeSystem(prompt),
           messages: messages.map(toModelMessage),
           abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,
           // A hidden retry could bill twice without a trace in telemetry.

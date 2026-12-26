@@ -2,7 +2,7 @@
 // whether the finished edit has a fault.
 // What is asked, and how the answers are checked, is in packages/editorial.
 import {
-  askToCheck, askToLook, askToPick, CHECK_SYSTEM, type ClipChoice, type Fault, LOOK_SYSTEM, PICK_SYSTEM, type PlanImage, readFaults, readLook, readPicks, type Seen, type Still,
+  askToCheck, askToLook, askToPick, CHECK_SYSTEM, type ClipChoice, type Fault, LOOK_SYSTEM, PICK_SYSTEM, type PlanImage, readFaults, readLook, readPicks, type Seen, type Still, stylePart,
 } from "@reelchemy/editorial";
 import type { EdlV1 } from "@reelchemy/edl";
 import { CALLS } from "./limits";
@@ -53,6 +53,7 @@ export async function findFaults(
   run: ModelRun,
   { stills, pictures, edl, images, guide }: { stills: readonly Still[]; pictures: readonly LlmImage[]; edl: EdlV1; images: readonly PlanImage[]; guide: string | undefined },
 ): Promise<Fault[] | null> {
+  const style = stylePart(edl.style, guide);
   const parts = Array.from({ length: Math.ceil(stills.length / STILLS_AT_ONCE) }, (_, index) => index * STILLS_AT_ONCE);
   const answers = await Promise.all(
     parts.map(async (from) => {
@@ -64,7 +65,8 @@ export async function findFaults(
           step: "check",
           ...CALLS.check,
           system: CHECK_SYSTEM,
-          messages: [{ role: "user", content: askToCheck(own, edl, images, guide), images: pictures.slice(from, from + STILLS_AT_ONCE) }],
+          style,
+          messages: [{ role: "user", content: askToCheck(own, edl, images), images: pictures.slice(from, from + STILLS_AT_ONCE) }],
         },
         (text) => {
           const faults = readFaults(text, own);

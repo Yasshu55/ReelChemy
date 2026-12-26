@@ -7,6 +7,14 @@ import { type LlmAnswer, LlmError, type LlmErrorCode, type LlmMessage, type LlmP
 
 const ENDPOINT = "https://api.anthropic.com/v1/messages";
 
+/**
+ * Each part of the system prompt is cached for 5 minutes. That is two of the
+ * four marks that Anthropic allows, and more would only cost: what follows is
+ * different in every call. A part that is too short is not cached, without harm.
+ */
+const toBlocks = ({ system, style }: LlmRequest) =>
+  [system, ...(style ? [style] : [])].map((text) => ({ type: "text", text, cache_control: { type: "ephemeral" } }));
+
 /** The pictures come before the text that names them. */
 const toWire = ({ role, content, images = [] }: LlmMessage) => ({
   role,
@@ -25,6 +33,7 @@ const UsageSchema = z.object({
   output_tokens: count,
   cache_read_input_tokens: count,
   cache_creation_input_tokens: count,
+  cache_creation: z.object({ ephemeral_1h_input_tokens: count }).nullish().catch(null),
   output_tokens_details: z.object({ thinking_tokens: count }).nullish().catch(null),
 });
 type RawUsage = z.infer<typeof UsageSchema>;
@@ -109,14 +118,18 @@ const STOPS: Record<string, LlmErrorCode> = {
 const merge = (known: RawUsage, more: RawUsage | null | undefined): RawUsage =>
   more ? { ...known, ...Object.fromEntries(Object.entries(more).filter(([, value]) => value != null)) } : known;
 
-/** Cached input counts as input too. Anthropic does not send the price. */
+/** Anthropic counts cached input apart, and does not send the price. */
 function readUsage(usage: RawUsage): LlmUsage {
   const { input_tokens: input, output_tokens: output, cache_read_input_tokens: read, cache_creation_input_tokens: written } = usage;
+  const hour = usage.cache_creation?.ephemeral_1h_input_tokens ?? null;
   return {
-    inputTokens: input == null ? null : input + (read ?? 0) + (written ?? 0),
+    uncachedInputTokens: input ?? null,
+    cacheWriteTokens: written == null ? null : Math.max(0, written - (hour ?? 0)),
+    cacheWriteHourTokens: hour,
+    cacheReadTokens: read ?? null,
     outputTokens: output ?? null,
     thinkingTokens: usage.output_tokens_details?.thinking_tokens ?? null,
-    costUsd: null,
+    reportedCostUsd: null,
   };
 }
 
@@ -136,7 +149,8 @@ export function createAnthropicProvider({ model, apiKey, reasoning, vision = tru
     model,
     effort,
     canSee: vision,
-    async generate({ system, messages, signal, maxOutputTokens, timeoutMs }: LlmRequest): Promise<LlmAnswer> {
+    async generate(request: LlmRequest): Promise<LlmAnswer> {
+      const { messages, signal, maxOutputTokens, timeoutMs } = request;
       const start = performance.now();
       const elapsed = () => Math.round(performance.now() - start);
       const timeout = AbortSignal.timeout(timeoutMs);
@@ -157,7 +171,7 @@ export function createAnthropicProvider({ model, apiKey, reasoning, vision = tru
             model,
             max_tokens: maxOutputTokens,
             stream: true,
-            system,
+            system: toBlocks(request),
             messages: messages.map(toWire),
             output_config: { effort },
           }),

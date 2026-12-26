@@ -9,6 +9,7 @@ import type { EditState } from "../src/db/versions.ts";
 import { savePromptEdit } from "../src/lib/edits.ts";
 import { respond } from "../src/lib/http.ts";
 import { LlmError, type LlmProvider, type LlmRequest, type LlmUsage } from "../src/lib/llm/index.ts";
+import { NO_USAGE } from "../src/lib/llm/types.ts";
 import { fakeEnv } from "./fixtures.ts";
 import { historyTools, patchOf, setText } from "./history.ts";
 import { createTestDb } from "./pglite.ts";
@@ -19,7 +20,7 @@ afterAll(() => client.close());
 const { readyProject, newUser, head, edit, move, row, versionsOf } = historyTools(env, db);
 type Project = Awaited<ReturnType<typeof readyProject>>;
 
-const usage: LlmUsage = { inputTokens: 900, outputTokens: 40, thinkingTokens: null, costUsd: 0.0004 };
+const usage: LlmUsage = { ...NO_USAGE, uncachedInputTokens: 200, cacheReadTokens: 700, outputTokens: 40, reportedCostUsd: 0.0004 };
 type Reply = string | object | LlmError | (() => Promise<string>);
 /** Answers each call in turn, and keeps what it was asked. */
 function model(...replies: Reply[]) {
@@ -341,7 +342,7 @@ describe("answers that cannot be used", () => {
     ["llm_truncated", 502],
   ] as const)("records a failed call (%s) with what it used", async (code, status) => {
     const project = await readyProject();
-    const { llm, calls } = model("broken", new LlmError(code, 50, { usage: { ...usage, inputTokens: null } }));
+    const { llm, calls } = model("broken", new LlmError(code, 50, { usage: { ...NO_USAGE, outputTokens: 40, reportedCostUsd: 0.0004 } }));
     expect(await ask(project, llm)).toMatchObject({ status, error: code });
     expect(calls).toHaveLength(2);
     await expectUntouched(project);

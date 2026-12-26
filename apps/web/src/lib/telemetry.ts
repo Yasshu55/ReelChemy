@@ -1,6 +1,7 @@
 import type { Db } from "../db/client";
 import { pipelineRuns } from "../db/schema";
 import type { ModelRun } from "./llm/run";
+import { allInput } from "./llm/types";
 
 /** Leave unknown token counts and costs out. They are stored as null. */
 export type PipelineRun = Omit<
@@ -45,10 +46,10 @@ export async function recordModelRun(
       provider: llm.name,
       model: llm.model,
       latencyMs,
-      inputTokens: usage.inputTokens,
+      inputTokens: allInput(usage),
       outputTokens: usage.outputTokens,
       thinkingTokens: usage.thinkingTokens,
-      estimatedCostUsd: usage.costUsd?.toFixed(6) ?? null,
+      estimatedCostUsd: usage.reportedCostUsd?.toFixed(6) ?? null,
       schemaValidFirstPass,
       retryCount: repairs,
       errorCode,

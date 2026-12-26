@@ -122,10 +122,9 @@ describe("the last look", () => {
 
   it("tells what should be seen, in words", () => {
     const stills = chooseStills(done);
-    const question = askToCheck(stills, done, [], "# Paper");
+    const question = askToCheck(stills, done, []);
     expect(question).toContain('"giant"');
     expect(question).toContain("only the speaker, with the caption");
-    expect(question).toContain("# Paper");
     expect(question).not.toContain(id(3));
   });
 

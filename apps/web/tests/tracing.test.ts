@@ -3,13 +3,14 @@ import { randomUUID } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ModelCall } from "../src/lib/llm/run.ts";
 import { buildTrace, getTracer, type ModelReport } from "../src/lib/llm/tracing.ts";
+import { NO_USAGE } from "../src/lib/llm/types.ts";
 import { fakeEnv } from "./fixtures.ts";
 
 const call = (values: Partial<ModelCall> = {}): ModelCall => ({
   step: "chat",
   startedAt: 1_766_448_000_000,
   latencyMs: 100,
-  usage: { inputTokens: 900, outputTokens: 40, thinkingTokens: 30, costUsd: 0.0004 },
+  usage: { ...NO_USAGE, uncachedInputTokens: 200, cacheWriteTokens: 100, cacheReadTokens: 600, outputTokens: 40, thinkingTokens: 30, reportedCostUsd: 0.0004 },
   errorCode: null,
   ...values,
 });
@@ -51,13 +52,13 @@ async function send() {
 }
 
 it("counts thinking tokens once, and says what the vendor did not report", () => {
-  const usage = { inputTokens: null, outputTokens: 5, thinkingTokens: null, costUsd: null };
+  const usage = { ...NO_USAGE, outputTokens: 5 };
   const [root, first, second] = spansOf(report([call(), call({ usage })]));
   expect(first!.values).toMatchObject({
     type: "generation",
     "metadata.step": "chat",
     "metadata.effort": "high",
-    usage_details: '{"input":900,"output":10,"output_reasoning_tokens":30}',
+    usage_details: '{"input":200,"input_cache_creation_5m":100,"cache_read_input_tokens":600,"output":10,"output_reasoning_tokens":30}',
     cost_details: '{"total":0.0004}',
   });
   expect(second!.values.usage_details).toBe('{"output":5}');

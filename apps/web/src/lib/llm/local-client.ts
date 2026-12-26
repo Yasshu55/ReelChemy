@@ -4,17 +4,20 @@ import { z } from "zod";
 import type { WebEnv } from "../env";
 import { signedHeaders } from "../webhook";
 import { claudeEffort, type ReasoningLevel } from "./effort";
-import { LlmError, type LlmErrorCode, type LlmProvider, NO_USAGE } from "./types";
+import { LlmError, type LlmErrorCode, type LlmProvider, NO_USAGE, wholeSystem } from "./types";
 
 /** The server ends a call by itself, and then says what it used. */
 const EXTRA_TIME_MS = 5_000;
 
 const count = z.number().int().nonnegative().nullable();
 const UsageSchema = z.object({
-  inputTokens: count,
+  uncachedInputTokens: count,
+  cacheWriteTokens: count,
+  cacheWriteHourTokens: count,
+  cacheReadTokens: count,
   outputTokens: count,
   thinkingTokens: count,
-  costUsd: z.number().nonnegative().nullable(),
+  reportedCostUsd: z.number().nonnegative().nullable(),
 });
 const AnswerSchema = z.object({ text: z.string().min(1), usage: UsageSchema });
 const CODES = [
@@ -42,12 +45,12 @@ export function createLocalClient(
     model,
     effort,
     canSee: true,
-    async generate({ system, messages, signal, maxOutputTokens, timeoutMs }) {
+    async generate({ messages, signal, maxOutputTokens, timeoutMs, ...prompt }) {
       const start = performance.now();
       const elapsed = () => Math.round(performance.now() - start);
       const timeout = AbortSignal.timeout(timeoutMs + EXTRA_TIME_MS);
       const jobId = crypto.randomUUID();
-      const body = Buffer.from(JSON.stringify({ jobId, model, effort, maxOutputTokens, timeoutMs: Math.ceil(timeoutMs), system, messages }));
+      const body = Buffer.from(JSON.stringify({ jobId, model, effort, maxOutputTokens, timeoutMs: Math.ceil(timeoutMs), system: wholeSystem(prompt), messages }));
       let status: number;
       let value: unknown;
       try {

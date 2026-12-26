@@ -101,12 +101,14 @@ describe("a style", () => {
   const style = StyleSchema.parse({ id: "calm", name: "Calm", uses: { layouts: ["speaker", "split"], graphics: ["takeaway", "comparison"], handwriting: false, scenesPerMinute: 6 } });
   const styled = { ...context, edl: { ...context.edl, style } };
 
-  it("tells the model its own rules and limits, before the wish", () => {
+  it("tells the model its own rules and limits, apart from the question", () => {
     const part = stylePart(style, "# Calm\nNever shout.");
+    expect(stylePart(StyleSchema.parse({ ...style }), "# Calm\nNever shout.")).toBe(part);
     expect(part).toContain("# Calm\nNever shout.\nUse only these layouts: speaker, split.\nUse only these kinds of elements: takeaway, comparison.\nUse no handwriting.\nAt most 6 scenes in a minute.");
     const video = describeVideo(styled.edl, styled.analysis, []);
-    expect(askForPlan(video, "Calm", false, undefined, part)).toMatch(/At most 6 scenes in a minute\.\n\nThe user's wish for this edit:\nCalm$/);
-    expect(stylePart(ORIGINAL_STYLE, undefined).trim()).toBe("The style of this video. Where it differs from the general rules, the style counts.");
+    expect(askForPlan(video, "Calm")).toMatch(/\n\nThe user's wish for this edit:\nCalm$/);
+    expect(askForPlan(video, "Calm")).not.toContain("scenes in a minute");
+    expect(stylePart(ORIGINAL_STYLE, undefined)).toBe("The style of this video. Where it differs from the general rules, the style counts.");
     expect(stylePart(undefined, undefined)).toBe("");
   });
 

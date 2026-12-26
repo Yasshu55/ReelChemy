@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { createAnthropicProvider } from "../apps/web/src/lib/llm/anthropic-provider.ts";
+import { NO_USAGE } from "../apps/web/src/lib/llm/types.ts";
 import { CLAUDE_EFFORTS, type ReasoningLevel } from "../apps/web/src/lib/llm/effort.ts";
 import { LlmError } from "../apps/web/src/lib/llm/index.ts";
 import { ANSWER, claudeEvents, claudeStream } from "./fixtures/llm.ts";
 
 const KEY = "key-that-must-not-print";
 const PROMPT = "prompt-that-must-not-print";
+/** Of an answer in fixtures/llm.ts. */
+const USAGE = { ...NO_USAGE, uncachedInputTokens: 600, cacheWriteTokens: 100, cacheReadTokens: 200 };
 const request = {
   step: "chat" as const,
   maxOutputTokens: 16_000,
@@ -24,7 +27,7 @@ function setUp(answer: Answer, { reasoning = "high" as ReasoningLevel } = {}) {
   const llm = createAnthropicProvider({ model: "claude-sonnet-5-6", apiKey: KEY, reasoning, fetch });
   return { fetch, llm };
 }
-const sent = (fetch: ReturnType<typeof setUp>["fetch"]) => JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
+const sent = (fetch: ReturnType<typeof setUp>["fetch"], call = 0) => JSON.parse(String(fetch.mock.calls[call]?.[1]?.body)) as Record<string, unknown>;
 const good = () => claudeStream(claudeEvents());
 const answered = (...changes: Parameters<typeof claudeEvents>) => () => claudeStream(claudeEvents(...changes));
 const failure = async (promise: Promise<unknown>): Promise<LlmError> => {
@@ -52,7 +55,7 @@ describe("what Claude receives", () => {
       model: "claude-sonnet-5-6",
       max_tokens: 16_000,
       stream: true,
-      system: request.system,
+      system: [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }],
       messages: request.messages,
       output_config: { effort: "high" },
     });
@@ -60,7 +63,27 @@ describe("what Claude receives", () => {
     expect(answer.text).toBe(ANSWER);
     expect(answer.latencyMs).toBeGreaterThanOrEqual(0);
     // Cached input counts too. Unknown stays null.
-    expect(answer.usage).toEqual({ inputTokens: 900, outputTokens: 40, thinkingTokens: null, costUsd: null });
+    expect(answer.usage).toEqual({ ...USAGE, outputTokens: 40 });
+  });
+
+  it("has its system prompt cached, and the style on its own after it", async () => {
+    const image = { type: "image/png" as const, base64: "AAAA" };
+    const { fetch, llm } = setUp(good);
+    for (const content of ["one", "two"]) await llm.generate({ ...request, style: "# Paper", messages: [{ role: "user", content, images: [image] }] });
+    const cached = { cache_control: { type: "ephemeral" } };
+    const bodies = fetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)) as Record<string, unknown>);
+    expect(bodies[0]!.system).toEqual([{ type: "text", text: request.system, ...cached }, { type: "text", text: "# Paper", ...cached }]);
+    expect(JSON.stringify(bodies[1]!.system)).toBe(JSON.stringify(bodies[0]!.system));
+    // Four marks are allowed. What is different in every call gets none.
+    for (const body of bodies) expect(JSON.stringify(body).match(/cache_control/g)).toHaveLength(2);
+    await llm.generate({ ...request, style: "" });
+    expect(sent(fetch, 2).system).toHaveLength(1);
+  });
+
+  it("counts a cache of an hour apart, because it costs more", async () => {
+    const start = { input_tokens: 5, cache_creation_input_tokens: 100, cache_read_input_tokens: 0, cache_creation: { ephemeral_5m_input_tokens: 30, ephemeral_1h_input_tokens: 70 } };
+    const { llm } = setUp(answered({ start }));
+    expect((await llm.generate(request)).usage).toMatchObject({ uncachedInputTokens: 5, cacheWriteTokens: 30, cacheWriteHourTokens: 70, cacheReadTokens: 0 });
   });
 
   it.each(CLAUDE_EFFORTS)("gets the effort %s as it was set", async (reasoning) => {
@@ -125,26 +148,26 @@ describe("answers", () => {
     const { fetch, llm } = setUp(answered(changes));
     const error = await failure(llm.generate(request));
     expect(error.code).toBe(code);
-    expect(error.usage).toEqual({ inputTokens: 900, outputTokens: 40, thinkingTokens: null, costUsd: null });
+    expect(error.usage).toEqual({ ...USAGE, outputTokens: 40 });
     expect(fetch).toHaveBeenCalledOnce();
   });
 
   it("reads the total from the end, and the thinking if it is named", async () => {
     const end = { input_tokens: 700, output_tokens: 90, output_tokens_details: { thinking_tokens: 50 } };
     const { llm } = setUp(answered({ end }));
-    expect((await llm.generate(request)).usage).toEqual({ inputTokens: 1_000, outputTokens: 90, thinkingTokens: 50, costUsd: null });
+    expect((await llm.generate(request)).usage).toEqual({ ...USAGE, uncachedInputTokens: 700, outputTokens: 90, thinkingTokens: 50 });
   });
 
   it("accepts one without usage", async () => {
     const { llm } = setUp(answered({ start: null, end: null }));
-    expect((await llm.generate(request)).usage).toEqual({ inputTokens: null, outputTokens: null, thinkingTokens: null, costUsd: null });
+    expect((await llm.generate(request)).usage).toEqual(NO_USAGE);
   });
 });
 
 describe("streams that break", () => {
   const events = claudeEvents();
   // The output is not known, and one token would be a wrong number.
-  const begun = { inputTokens: 900, outputTokens: null, thinkingTokens: null, costUsd: null };
+  const begun = { ...USAGE, outputTokens: null };
 
   it("never takes a stream without its end for an answer", async () => {
     // Every place where the connection can end. The text is complete long before.
