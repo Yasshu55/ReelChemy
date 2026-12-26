@@ -319,6 +319,8 @@ describe("the run", () => {
 
     const view = await viewOf(project);
     expect(view.run).toMatchObject({ step: "rendering", renderJobId: render!.jobId, leftOut: [] });
+    // The user sees what there was to choose from.
+    expect(view.run!.checks!.clips).toMatchObject([{ search: "hands typing laptop", outcome: "chosen", options: [{ title: "clip1.webm", state: "chosen", isVideo: true }, { state: "rejected" }, { state: "rejected" }, { state: "rejected" }] }]);
     expect(view.assets.find(({ origin }) => origin === "stock")).toMatchObject({ credit: "Ann Lee, CC BY 4.0, via Wikimedia Commons", sourceUrl: "https://commons.wikimedia.org/wiki/File:clip1.webm" });
     // Once more changes nothing.
     await driveRun(context, project.id);

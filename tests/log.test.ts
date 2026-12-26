@@ -25,9 +25,9 @@ describe("the log", () => {
     expect(lines.map((line) => line.replace(/\d+\.\d s:/, "N s:"))).toEqual([
       "[wikimedia] searching photos",
       "[wikimedia] refused (status 429), trying again in 3.0 s",
-      "[wikimedia] answered in N s: 0 photos, 0 with a free licence and a good size",
+      "[wikimedia] answered in N s: 0 photos, 0 of a type and size that can be used",
       "[wikimedia] searching videos",
-      "[wikimedia] answered in N s: 0 videos, 0 with a free licence and a good size",
+      "[wikimedia] answered in N s: 0 videos, 0 of a type and size that can be used",
     ]);
   });
 
@@ -37,6 +37,27 @@ describe("the log", () => {
     const llm = { name: "anthropic", model: "claude-opus-5-6", effort: "high", canSee: true, generate: async () => ({ text: SECRET, latencyMs: 2_400, usage }) } as unknown as LlmProvider;
     await askModel(llm, newRun(), { step: "plan", system: SECRET, messages: [{ role: "user", content: SECRET }], maxOutputTokens: 10, timeoutMs: 1_000 } as never, () => ({ isValid: true }));
     expect(lines).toEqual(["[ai] plan: asking claude-opus-5-6, effort high", "[ai] plan: answered in 2.4 s, tokens: 102 in, 7 out"]);
+  });
+
+  it("says why Wikimedia was not ready, also if it answers with 200", async () => {
+    listen();
+    const answers = [Response.json({ error: { code: "maxlag" } }), new Response("<html>"), Response.json({ batchcomplete: true })];
+    const commons = openCommons({ contact: "a@example.com", until: Date.now() + 60_000, send: (async () => answers.shift()!) as typeof fetch, pause: async () => {} });
+    await commons.query({});
+    expect(lines).toEqual(["[wikimedia] refused (maxlag), trying again in 2.0 s", "[wikimedia] refused (the answer could not be read), trying again in 4.0 s"]);
+  });
+
+  it("tells ideas that break a rule from an answer that cannot be read", async () => {
+    listen();
+    const usage = { uncachedInputTokens: 2, cacheWriteTokens: 0, cacheWriteHourTokens: null, cacheReadTokens: 0, outputTokens: 7, thinkingTokens: null, reportedCostUsd: null };
+    const llm = { name: "anthropic", model: "m", effort: "high", canSee: true, generate: async () => ({ text: "", latencyMs: 1_000, usage }) } as unknown as LlmProvider;
+    const request = { step: "plan", system: "", messages: [], maxOutputTokens: 10, timeoutMs: 1_000 } as never;
+    await askModel(llm, newRun(), request, () => ({ isValid: false, complaints: [`groups.2: There is no such image. (${SECRET})`] }));
+    await askModel(llm, newRun(), request, () => ({ isValid: false }));
+    expect(lines).toEqual([
+      "[ai] plan: asking m, effort high", "[ai] plan: answered in 1.0 s, tokens: 2 in, 7 out", "[ai] plan: 1 idea should change", "[ai]   - groups.2: There is no such image.",
+      "[ai] plan: asking m, effort high", "[ai] plan: answered in the wrong form in 1.0 s, tokens: 2 in, 7 out",
+    ]);
   });
 
   it("shows which speech service is called and why it failed, but no key", async () => {

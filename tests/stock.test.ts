@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { openCommons, userAgent } from "../apps/web/src/lib/commons.ts";
 import { creditFor, plain } from "../apps/web/src/lib/licence.ts";
 import { readStill, searchCommons, searchWords } from "../apps/web/src/lib/stock.ts";
-import { readLook, readPicks } from "../packages/editorial/src/index.ts";
+import { readLook, readPicks, readReasons } from "../packages/editorial/src/index.ts";
 import { commonsFile, commonsVideo } from "./fixtures/commons.ts";
 
 const CONTACT = "https://app.example/contact";
@@ -147,6 +147,13 @@ describe("what is found", () => {
     expect(await pick({ width: 426, height: 240 })).toBeUndefined();
   });
 
+  it("asks for a small copy of a photo that comes in its own size", async () => {
+    const still = async (width: number) => (await searchCommons(wiki([found(commonsFile({ width, height: 900, thumb: "https://upload.wikimedia.org/wikipedia/commons/a/ab/A.jpg" }))]).commons, "x", true))![0]!.stillUrl;
+    expect(await still(1_200)).toBe("https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/A.jpg/500px-A.jpg");
+    // It cannot be made larger than it is.
+    expect(await still(500)).toBe("https://upload.wikimedia.org/wikipedia/commons/a/ab/A.jpg");
+  });
+
   it("refuses files from elsewhere, drawings and small photos", async () => {
     for (const change of [{ thumb: "https://evil.example/a.jpg" }, { thumb: "http://upload.wikimedia.org/a.jpg" }, { page: "https://evil.example/wiki" }, { mime: "image/svg+xml" }, { width: 500, height: 400 }]) {
       expect(await searchCommons(wiki([found(commonsFile(change))]).commons, "x", true), JSON.stringify(change)).toEqual([]);
@@ -154,33 +161,21 @@ describe("what is found", () => {
   });
 });
 
-describe("licences", () => {
+describe("the credit", () => {
   const read = (fields: Record<string, string>) => creditFor(Object.fromEntries(Object.entries({ Artist: "Ann", ...fields }).map(([name, value]) => [name, { value }])));
 
-  it("takes public domain, CC0 and CC BY of any version", () => {
-    for (const [name, code] of [["Public domain", "pd"], ["CC0", "cc0"], ["CC BY 1.0", "cc-by-1.0"], ["CC BY 2.5", "cc-by-2.5"], ["CC BY 3.0 us", "cc-by-3.0-us"], ["CC BY 4.0", "cc-by-4.0"]] as const) {
-      expect(read({ LicenseShortName: name, License: code }), name).toBe(`Ann, ${name}, via Wikimedia Commons`);
+  it("notes any licence, and never keeps a file out because of it", async () => {
+    for (const name of ["Public domain", "CC0", "CC BY 4.0", "CC BY-SA 4.0", "CC BY-NC-SA 4.0", "GFDL 1.2", "FAL", "Copyrighted free use"]) {
+      expect(read({ LicenseShortName: name }), name).toBe(`Ann, ${name}, via Wikimedia Commons`);
+      expect(await searchCommons(wiki([found(commonsFile({ licence: name }))]).commons, "lake", true), name).toHaveLength(1);
     }
-    expect(read({ LicenseShortName: "CC BY 4.0", LicenseUrl: "https://creativecommons.org/licenses/by/4.0", UsageTerms: "Creative Commons Attribution 4.0" })).not.toBeNull();
+    const { extmetadata: _, ...bare } = commonsFile().imageinfo[0]!;
+    const [file] = (await searchCommons(wiki([found({ ...commonsFile(), imageinfo: [bare] })]).commons, "lake", true))!;
+    expect(file!.credit).toBe("Unknown author, via Wikimedia Commons");
   });
 
-  it("refuses every other one, and what is unclear", () => {
-    for (const name of [
-      "CC BY-SA 4.0", "CC BY-SA 3.0", "CC SA 1.0", "CC BY-NC 2.0", "CC BY-ND 2.0", "CC BY-NC-SA 4.0", "GFDL", "GFDL 1.2", "FAL", "Attribution", "Copyrighted free use",
-      "No restrictions", "CC BY", "CC BY 4.0 or CC BY-SA 4.0", "CC BY 4.0-3.0", "Not public domain", "GPL", "Fair use", "MIT", " ",
-    ]) expect(read({ LicenseShortName: name }), name).toBeNull();
-    expect(read({})).toBeNull();
-    expect(creditFor(undefined)).toBeNull();
-    // Two fields that contradict each other.
-    for (const other of [
-      { License: "cc-by-sa-4.0" }, { License: "gfdl" }, { UsageTerms: "Creative Commons Attribution-Share Alike 4.0" }, { UsageTerms: "Non-commercial use only" },
-      { LicenseUrl: "https://creativecommons.org/licenses/by-sa/4.0" }, { LicenseUrl: "https://evil.example/by/4.0" }, { NonFree: "true" },
-    ]) expect(read({ LicenseShortName: "CC BY 4.0", ...other }), JSON.stringify(other)).toBeNull();
-  });
-
-  it("needs an author for CC BY only, and cleans the name", () => {
-    expect(read({ LicenseShortName: "CC BY 4.0", Artist: "<span></span>" })).toBeNull();
-    expect(read({ LicenseShortName: "CC0", Artist: "" })).toBe("Unknown author, CC0, via Wikimedia Commons");
+  it("names the author as they want it, and cleans the name", () => {
+    expect(read({ LicenseShortName: "CC BY 4.0", Artist: "<span></span>" })).toBe("Unknown author, CC BY 4.0, via Wikimedia Commons");
     expect(read({ LicenseShortName: "CC BY 4.0", Attribution: "Photo by <b>Ann</b> / example.org" })).toBe("Photo by Ann / example.org, CC BY 4.0, via Wikimedia Commons");
     expect(plain("<a href='x'>Ann &amp;&#32;Lee</a>\n\u202e&#x1F600;", 80)).toBe("Ann & Lee 😀");
     expect(plain("&#1114112;x", 80)).toBe("x");
@@ -213,5 +208,7 @@ describe("what a model saw", () => {
     expect(readPicks('{"picks":[2,null]}', clips)).toEqual([1, null]);
     expect(readPicks('{"picks":[0,2]}', clips)).toEqual([null, null]);
     expect(readPicks('{"picks":[1]}', clips)).toBeNull();
+    expect(readReasons('{"picks":[2,null],"why":["Shows it.",7]}', clips)).toEqual(["Shows it.", ""]);
+    expect(readReasons('{"picks":[2,null]}', clips)).toEqual(["", ""]);
   });
 });

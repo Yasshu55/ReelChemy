@@ -87,7 +87,7 @@ The model says what a line needs, as search words and one of two kinds. The serv
 | Order | Source | Used for | Terms, read on 24 December 2026 |
 |---|---|---|---|
 | 1 | The user's own pictures and clips | Anything they fit | The user's responsibility |
-| 2 | Wikimedia Commons, photos and videos | General lines, and named people, places and products | Only public domain, CC0 and CC BY. The credit is stored and offered as text for the post. The user can also show it at the end of the video |
+| 2 | Wikimedia Commons, photos and videos | General lines, and named people, places and products | Any licence. The credit is stored and offered as text for the post. The user can also show it at the end of the video |
 
 - Coverr was a second source until ticket U.6. Its clips in older videos stay and play as before.
 - Wikimedia is asked with one request after another. Answers are kept in the database for 24 hours.

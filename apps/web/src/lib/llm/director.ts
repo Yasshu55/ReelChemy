@@ -123,7 +123,7 @@ async function converse(
       { step, system: SYSTEM, style, messages: [...messages], maxOutputTokens, timeoutMs: Math.max(1, Math.min(timeoutMs, until - Date.now())) },
       (answered) => {
         const reading = readAnswer((text = answered));
-        return { ...reading, isValid: reading.problems.length === 0 };
+        return { ...reading, isValid: reading.problems.length === 0, ...(reading.summary === null ? {} : { complaints: reading.problems }) };
       },
     );
     return { answer, text };

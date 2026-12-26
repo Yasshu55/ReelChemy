@@ -9,7 +9,7 @@ import { creditFor, EXT_FIELDS, ExtMetadataSchema, plain } from "./licence";
 
 /** Shown to the model for one clip. */
 export const MAX_OPTIONS = 4;
-/** Most files are CC BY-SA and fall out, so more are asked for. */
+/** Small files and other types fall out, so more are asked for. */
 const RESULTS = "30";
 const MAX_STILL_BYTES = 350_000;
 /** What the worker takes at most. */
@@ -79,19 +79,28 @@ function videoFile({ mime, url, size, width, height, duration = 0, derivatives }
   return (files.find(({ side }) => side >= GOOD_VIDEO_SIDE) ?? files.at(-1))?.src ?? null;
 }
 
+/**
+ * The address of a small copy. A photo that is not wider than PHOTO_WIDTH comes
+ * as the original, which is often too large to show to the model.
+ */
+function smallPicture(picture: string, width: number): string {
+  const small = picture.replace(`/${PHOTO_WIDTH}px-`, `/${STILL_WIDTH}px-`);
+  if (small !== picture || width <= STILL_WIDTH) return small;
+  return picture.replace(/^(https:\/\/upload\.wikimedia\.org\/wikipedia\/commons)(\/[\da-f]\/[\da-f]{2}\/)([^/?]+)$/, `$1/thumb$2$3/${STILL_WIDTH}px-$3`);
+}
+
 function readFile(title: string, info: Info, kind: "video" | "photo"): StockFile | null {
   const { mime, width, height, duration = 0, thumburl, descriptionurl, extmetadata } = info;
-  const credit = creditFor(extmetadata);
-  if (!credit || !thumburl) return null;
+  if (!thumburl) return null;
   const isVideo = kind === "video";
   if (isVideo ? duration < MIN_SECONDS : (mime !== "image/jpeg" && mime !== "image/png") || Math.max(width, height) < MIN_PHOTO_SIDE) return null;
   const file = {
     title: plain(title.replace(/^File:/, ""), 120),
     contentType: isVideo ? "video/mp4" : mime,
     fileUrl: isVideo ? videoFile(info) : thumburl,
-    stillUrl: isVideo ? thumburl : thumburl.replace(`/${PHOTO_WIDTH}px-`, `/${STILL_WIDTH}px-`),
+    stillUrl: isVideo ? thumburl : smallPicture(thumburl, width),
     pageUrl: descriptionurl,
-    credit,
+    credit: creditFor(extmetadata),
   };
   return StockFileSchema.safeParse(file).data ?? null;
 }
@@ -129,7 +138,7 @@ async function searchFiles(commons: Commons, words: string, kind: "video" | "pho
       const file = info ? readFile(title, info, kind) : null;
       return file ? [file] : [];
     });
-  log("wikimedia", `answered in ${seconds(Date.now() - startedAt)}: ${count(pages.length, kind)}, ${files.length} with a free licence and a good size`);
+  log("wikimedia", `answered in ${seconds(Date.now() - startedAt)}: ${count(pages.length, kind)}, ${files.length} of a type and size that can be used`);
   return files;
 }
 

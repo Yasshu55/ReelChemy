@@ -3,6 +3,7 @@
 import { formatOf } from "@reelchemy/edl";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FoundClips } from "./FoundClips";
 import { CreditList } from "@/components/CreditList";
 import { startProcessing } from "@/lib/ingest-client";
 import type { Project } from "@/lib/project-client";
@@ -174,6 +175,7 @@ export function RunCard({ projectId }: { projectId: string }) {
             The AI was not sure about {project.run!.leftOut.length === 1 ? "one cut" : `${project.run!.leftOut.length} cuts`} and left {project.run!.leftOut.length === 1 ? "it" : "them"} out. You can decide in the editor.
           </p>
         )}
+        {videoUrl && <FoundClips clips={project.run?.checks?.clips ?? []} />}
         {credits.length > 0 && (
           <div className="flex flex-col gap-1 text-sm text-muted">
             <h3 className="font-medium">Credits for your post</h3>

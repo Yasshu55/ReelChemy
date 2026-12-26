@@ -83,13 +83,16 @@ export const joinRuns = (runs: readonly ModelRun[]): ModelRun =>
     newRun(),
   );
 
+/** Shown for one answer. More would fill the screen. */
+const MAX_REASONS = 6;
+
 export type RunAnswer<T> = { ok: true; reading: T } | { ok: false; code: LlmErrorCode };
 
 /**
  * Makes one call and adds it to the run. `read` says whether the answer has the
  * agreed form. A failed call can cost money too, so it is kept as well.
  */
-export async function askModel<T extends { isValid: boolean }>(
+export async function askModel<T extends { isValid: boolean; /** Why some ideas of a readable answer cannot be used. */ complaints?: readonly string[] }>(
   llm: LlmProvider,
   run: ModelRun,
   request: LlmRequest,
@@ -106,7 +109,12 @@ export async function askModel<T extends { isValid: boolean }>(
   try {
     const { text, latencyMs, usage } = await llm.generate(request);
     const reading = read(text);
-    log("ai", `${request.step}: ${reading.isValid ? "answered" : "answered in the wrong form"} in ${seconds(latencyMs)}, tokens: ${allInput(usage) ?? "?"} in, ${usage.outputTokens ?? "?"} out`);
+    log("ai", `${request.step}: ${reading.isValid || reading.complaints ? "answered" : "answered in the wrong form"} in ${seconds(latencyMs)}, tokens: ${allInput(usage) ?? "?"} in, ${usage.outputTokens ?? "?"} out`);
+    if (reading.complaints && reading.complaints.length > 0) {
+      log("ai", `${request.step}: ${count(reading.complaints.length, "idea")} should change`);
+      // What stands in brackets can be a name that the model wrote.
+      for (const reason of reading.complaints.slice(0, MAX_REASONS)) log("ai", `  - ${reason.replace(/ \([^)]*\)$/, "").slice(0, 200)}`);
+    }
     record(latencyMs, usage, reading.isValid ? null : "llm_bad_answer");
     run.schemaValidFirstPass ??= reading.isValid;
     return { ok: true, reading };

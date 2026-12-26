@@ -24,6 +24,7 @@ Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for ea
   - Schema: `showCredits` in the document, with `set_credits`. Migration `0015_commons`: the table `stock_searches`. Apply it before the web app that uses it. No column is dropped.
   - Env: `COVERR_API_KEY` is gone. `WIKIMEDIA_CONTACT` (web) is new and optional, but without it nothing is searched. The worker gets it with each job, so deploy the worker first.
   - Status: one real answer of the API (30 videos) went through the search and the licence check. Real downloads were not possible, because Wikimedia refused the address of the build machine (429, wait 600 s). WebM and OGV were converted from files made with FFmpeg. Later the real search, the licences and a still worked through our own code. In two real edits Wikimedia refused most searches (429, a shared address of the cloud), and they went on without clips. **One edit with real clips is the owner's test.**
+  - Changed by the owner on 2026-12-26: the licence no longer decides which files are used. The dashboard shows what Wikimedia found, what the model chose and why.
 - [x] **U.7 Generated graphics.** SPEC.md §7.10.
   - Schema: element kind `generated` in a scene. Old documents are unchanged. Migration `0018_generated_graphics` only widens four checks: asset type `video/webm`, asset origin `generated`, run step `graphics`, stage `graphic`. Apply it before the web app that uses it, and deploy the worker first. No env change. New packages of the worker: `esbuild`, `acorn`. Instructions `director-15`.
   - Still open: `scripts/check-container.ts` on Modal itself (it draws one graphic, and passed in the image on this machine) and Safari on a real device. One automatic edit of a real clip with Sonnet 5.6 made, checked and exported a graphic.
@@ -127,7 +128,7 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
   - Status: tried with the real Claude Code on three pictures. Every mark was drawn on its picture and sat on the right spot.
 - [x] **CF.3 B-roll.** Clips from Coverr, and Wikimedia Commons for a named person, place or thing. Check with `pnpm exec vitest run tests/project-assets.test.ts tests/stock.test.ts`.
   - Schema: migration 0007. Env: optional `COVERR_API_KEY`.
-  - Many portraits on Wikimedia are CC BY-SA and are not used. Pixabay is not connected.
+  - Pixabay is not connected.
 - [x] **CF.4 Pauses and sounds.** Gentler pauses by default, and five new sounds, which came with CF.1.
 - [x] **CF.5 Automatic run.** From ingest to MP4 without a click. Check with `pnpm exec vitest run tests/run.test.ts`.
 - [x] **CF.6 Start box.** Video, pictures, wish and model in one place. There is one style, so there is no choice of it yet. Check with `pnpm exec vitest run apps/web/tests/start.test.ts`.

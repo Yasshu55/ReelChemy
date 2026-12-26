@@ -6,7 +6,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { users } from "../apps/web/src/db/schema.ts";
+import { eq } from "../apps/web/tests/drizzle.ts";
+import { editRuns, users } from "../apps/web/src/db/schema.ts";
 import { probeMedia } from "../workers/media-worker/src/probe.ts";
 import { addSession, routeStorage } from "./fixtures/browser.ts";
 import { db, env, read } from "./fixtures/editor.ts";
@@ -89,6 +90,26 @@ test("turns a video, a picture and a wish into a finished MP4", async ({ page })
   } finally {
     await rm(folder, { recursive: true, force: true });
   }
+
+  // What Wikimedia had for a clip can be seen, with what the AI made of it.
+  await expect(card(page).getByText("What Wikimedia found")).toHaveCount(0);
+  const [run] = await db.select().from(editRuns).where(eq(editRuns.projectId, id));
+  const still = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/A.jpg/500px-A.jpg";
+  const option = (title: string, state: "chosen" | "rejected" | "unseen") => ({ title, state, isVideo: true, stillUrl: still, pageUrl: `https://commons.wikimedia.org/wiki/File:${title}` });
+  const clips = [
+    { search: "pile of invoices", says: "Every week", outcome: "chosen" as const, why: "It shows the paper.", options: [option("A.webm", "rejected"), option("B.webm", "chosen"), option("C.webm", "unseen")] },
+    { search: "old clock", says: "", outcome: "no_answer" as const, why: "", options: [] },
+  ];
+  await db.update(editRuns).set({ checks: { ...run!.checks!, clips } }).where(eq(editRuns.projectId, id));
+  await page.route("https://upload.wikimedia.org/**", (route) => route.fulfill({ path: imageFile, contentType: "image/png" }));
+  await page.reload();
+  await card(page).getByText("What Wikimedia found").click();
+  const [invoices, clock] = [clips[0]!, clips[1]!].map(({ search }) => card(page).getByRole("listitem", { name: search, exact: true }));
+  await expect(invoices!).toContainText("The AI chose one of 2. It shows the paper.");
+  await expect(invoices!.getByRole("link")).toHaveText(["Rejected, video", "Chosen, video", "Not loaded, video"]);
+  await expect(invoices!.getByRole("link").nth(1)).toHaveAttribute("href", "https://commons.wikimedia.org/wiki/File:B.webm");
+  await expect(clock!).toContainText("Wikimedia gave no answer");
+  await page.screenshot({ path: test.info().outputPath("clips.png"), fullPage: true });
 
   // The doubtful cut waits in the editor.
   await card(page).getByRole("link", { name: "Edit this video" }).click();

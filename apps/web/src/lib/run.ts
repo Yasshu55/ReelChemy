@@ -15,13 +15,13 @@ import { failOverdueStyles, findReadyStyle, findUserStyle } from "../db/user-sty
 import { appendVersion, findVersion } from "../db/versions";
 import { requireAuth } from "./auth";
 import { checkEdit, settle } from "./check";
-import { fetchFootage, findFootage, type Found, waitForAssets } from "./footage";
+import { type ClipSearch, fetchFootage, findFootage, type Found, waitForAssets } from "./footage";
 import { drawKeyframes } from "./keyframes";
 import { HttpError, readJson } from "./http";
 import { makeGraphics } from "./graphics";
 import { type IngestContext, parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH, MAX_TAG_LENGTH } from "./limits";
-import { log, seconds, short } from "./log";
+import { count, log, seconds, short } from "./log";
 import { listModels, type LlmProvider } from "./llm";
 import { requestStory } from "./llm/director";
 import { newRun } from "./llm/run";
@@ -265,17 +265,22 @@ async function makeEdit(
   // Doubtful scenes are not shown, so their clips are not needed.
   const accepted = firstChoice(plan.groups);
   const groups = plan.groups.filter((group) => accepted.has(group.id));
+  let searches: ClipSearch[] = [];
   if (plan.footage) {
     const clips = newRun();
     let found: Found[] = [];
     try {
-      found = await findFootage(context, { groups, footage: plan.footage, edl: base.edl, llm, run: clips });
+      ({ found, searches } = await findFootage(context, { groups, footage: plan.footage, edl: base.edl, llm, run: clips }));
     } finally {
       await recordRun(planning, payer, llm, clips, null);
     }
     await fetchFootage(context, owner, found, CLIPS_WAIT_MS);
   }
   const assets = await listAssets(db, userId, projectId);
+  for (const one of searches) {
+    const chosen = one.options.find(({ state }) => state === "chosen");
+    if (chosen && !assets.some(({ sourceUrl, status }) => sourceUrl === chosen.pageUrl && status === "ready")) one.outcome = "failed";
+  }
 
   const sees = { ...base, images: planImagesOf(assets) };
   const planned = settle(sees, plan);
@@ -300,7 +305,8 @@ async function makeEdit(
       return stills;
     },
   }).finally(() => recordRun(planning, payer, llm, looking, null));
-  await move({ step: "saving", checks });
+  await move({ step: "saving", checks: { ...checks, ...(searches.length > 0 ? { clips: searches } : {}) } });
+  if (settled) log("edit", `${short(projectId)}: ${count(settled.accepted.length, "idea")} of ${plan.groups.length + plan.dropped} are in the video, ${count(settled.edl.scenes?.length ?? 0, "scene")}`);
   if (!settled) return "no_ideas";
   let current = revision;
   if (checked !== plan) {

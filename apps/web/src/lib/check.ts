@@ -3,12 +3,14 @@
 // or the speaker alone. After that the new scenes are looked at once more.
 import { applyGroups, chooseStills, type Fault, firstChoice, type Group, groupAt, keepClips, MILD_FAULTS, type Plan, type PlanContext, sceneOf, type Still } from "@reelchemy/editorial";
 import { applyPatch, type EdlPatchResponse, type EdlV1 } from "@reelchemy/edl";
+import type { ClipSearch } from "./footage";
 import type { LlmProvider } from "./llm";
 import type { LlmImage } from "./llm/types";
 import { requestAnotherIdea } from "./llm/director";
 import { CHECK_TIME_MS, MIN_REPAIR_MS, SECOND_LOOK_MS } from "./llm/limits";
 import { findFaults } from "./llm/look";
 import { addCalls, type ModelRun } from "./llm/run";
+import { count, log } from "./log";
 
 /** Other ideas cost a call each. Beyond this the speaker is shown. */
 const MAX_FIXES = 6;
@@ -24,6 +26,8 @@ export interface EditChecks {
   /** Faults that were found, and those that are gone. */
   found: number;
   fixed: number;
+  /** What the library had for each clip, and what the model chose. Older runs and those without clips have none. */
+  clips?: ClipSearch[];
 }
 
 export interface Settled {
@@ -80,6 +84,7 @@ export async function checkEdit(
   if (stills.length === 0) return unseen(null);
   const faults = await look(settled.edl, stills);
   if (typeof faults === "string") return unseen(faults);
+  log("edit", faults.length === 0 ? "the look found nothing wrong" : `the look found ${count(faults.length, "fault")}: ${faults.map(({ kind }) => kind).join(", ")}`);
   if (faults.length === 0) return unseen(null, stills.length);
 
   const groupOf = (from: Plan, { still }: Fault) => from.groups.find((group) => sceneOf(group)?.firstWordId === still.firstWordId && settled.accepted.includes(group.id));
@@ -158,5 +163,6 @@ export async function checkEdit(
       if (typeof end !== "string") checks.fixed += inTheWay.length - captionsOf(end).length;
     }
   }
+  log("edit", `${checks.fixed} of them solved, by another idea or by leaving the scene out`);
   return { plan: next, settled: last, checks };
 }

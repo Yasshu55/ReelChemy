@@ -118,8 +118,13 @@ The web app and the worker write one short line when a call begins and one when 
 15:59:02 [speech] calling deepgram with 17.8 s of sound
 15:59:04 [speech] deepgram (nova-3) answered in 2.1 s: 61 words
 15:59:31 [ai] storyboard: asking claude-sonnet-5-6, effort high, 1 picture
-15:59:52 [wikimedia] answered in 0.8 s: 30 videos, 6 with a free licence and a good size
+15:59:52 [wikimedia] answered in 0.8 s: 30 videos, 21 of a type and size that can be used
+15:59:58 [wikimedia] the AI looked at 2 clips and chose a file for 1
 ```
+
+"3 ideas should change" is normal: some ideas of the AI broke a rule of the editor. The lines below it say which, and the AI is asked once to correct them. What still fails is left out of the video.
+
+To see the pictures that Wikimedia returned, open the finished video on the dashboard and then **What Wikimedia found**. It shows each search, the picture that the AI chose, the ones it rejected, and why. Edits from before this was added show nothing there.
 
 The IDs are the first 8 characters of the project or of the job. `lib/log.ts` in the web app and `src/log.ts` in the worker write them. Never log a key, a signed address, a prompt, a transcript or search words.
 

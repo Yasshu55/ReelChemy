@@ -1,6 +1,7 @@
 // What the dashboard says about an automatic edit, step by step.
 import { type EdlV1, usedAssets } from "@reelchemy/edl";
 import type { EditChecks } from "./check";
+import type { ClipSearch } from "./footage";
 import { describeFailure } from "./ingest-client";
 import type { Project } from "./project-client";
 import { describeExportFailure, type ExportState } from "./render-client";
@@ -90,6 +91,18 @@ export function describeLook({ skipped, stills, found, fixed }: EditChecks): str
   return `${looked} and found ${problems}. ${fixed === 0 ? "None" : fixed === 1 ? "One" : fixed} could be fixed, so please watch the video before you publish it.`;
 }
 
+/** One line about a clip that was looked for in Wikimedia. */
+export function describeClip({ outcome, why, options }: ClipSearch): string {
+  const seen = options.filter(({ state }) => state !== "unseen").length;
+  const reason = why ? ` ${why}` : "";
+  if (outcome === "no_answer") return "Wikimedia gave no answer, so there was nothing to choose from.";
+  if (outcome === "nothing") return "Wikimedia had nothing for these words.";
+  if (outcome === "failed") return `The AI chose one, but it could not be downloaded.${reason}`;
+  if (outcome === "chosen") return `The AI chose one of ${seen}.${reason}`;
+  if (seen === 0) return "The pictures could not be loaded, so the AI saw none of them.";
+  return `The AI used none of ${seen}.${reason}`;
+}
+
 export interface Credit {
   credit: string;
   url: string | null;
@@ -107,5 +120,5 @@ export function creditsOf({ assets, current }: Pick<Project, "assets"> & { curre
     .filter((one, index, list) => list.findIndex((other) => keyOf(other) === keyOf(one)) === index);
 }
 
-/** One line each, with the page that names the licence. CC BY asks for both. */
+/** One line each, with the page of the file. */
 export const creditLines = (credits: readonly Credit[]) => credits.map(({ credit, url }) => (url ? `${credit}: ${url}` : credit)).join("\n");

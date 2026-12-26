@@ -2,7 +2,7 @@
 // whether the finished edit has a fault.
 // What is asked, and how the answers are checked, is in packages/editorial.
 import {
-  askToCheck, askToLook, askToLookAtGraphic, askToPick, CHECK_SYSTEM, CHECK_WITH_REFERENCE_SYSTEM, type ClipChoice, type Fault, type Graphic, GRAPHIC_LOOK_SYSTEM, LOOK_SYSTEM, PICK_SYSTEM, type PlanImage, readFaults, readGraphicProblems, readLook, readPicks, type Seen, type Still, stylePart,
+  askToCheck, askToLook, askToLookAtGraphic, askToPick, CHECK_SYSTEM, CHECK_WITH_REFERENCE_SYSTEM, type ClipChoice, type Fault, type Graphic, GRAPHIC_LOOK_SYSTEM, LOOK_SYSTEM, PICK_SYSTEM, type PlanImage, readFaults, readGraphicProblems, readLook, readPicks, readReasons, type Seen, type Still, stylePart,
 } from "@reelchemy/editorial";
 import type { EdlV1 } from "@reelchemy/edl";
 import { CALLS } from "./limits";
@@ -27,13 +27,13 @@ export async function lookAtPicture(llm: LlmProvider, run: ModelRun, image: LlmI
   return answer.ok ? answer.reading.seen : null;
 }
 
-/** The chosen option for each clip. Null for a clip means that none fits. */
+/** The chosen option for each clip, and why. Null for a clip means that none fits. */
 export async function pickClips(
   llm: LlmProvider,
   run: ModelRun,
   clips: readonly ClipChoice[],
   stills: LlmImage[],
-): Promise<(number | null)[] | null> {
+): Promise<{ pick: number | null; why: string }[] | null> {
   if (!llm.canSee) return null;
   const answer = await askModel(
     llm,
@@ -41,7 +41,8 @@ export async function pickClips(
     { step: "clips", ...CALLS.clips, system: PICK_SYSTEM, messages: [{ role: "user", content: askToPick(clips), images: stills }] },
     (text) => {
       const picks = readPicks(text, clips);
-      return { picks, isValid: picks !== null };
+      const reasons = readReasons(text, clips);
+      return { picks: picks && picks.map((pick, index) => ({ pick, why: reasons[index]! })), isValid: picks !== null };
     },
   );
   return answer.ok ? answer.reading.picks : null;

@@ -24,7 +24,7 @@ export function Credits({ edl, store, images }: { edl: EdlV1; store: EditStore; 
         <input type="checkbox" className="size-4 accent-accent" checked={isShown} onChange={(event) => choose(event.target.checked)} />
       </label>
       <p className="text-sm text-muted">
-        A CC BY licence asks for the credit wherever you publish the video. If you do not show it in the video, put it in the text of your post.
+        Many licences ask for the credit wherever you publish the video. If you do not show it in the video, put it in the text of your post.
       </p>
     </section>
   );

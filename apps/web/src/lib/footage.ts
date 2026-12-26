@@ -30,9 +30,9 @@ const POLL_MS = 1_500;
 const SEARCH_MS = 150_000;
 const KEEP_MS = 24 * 60 * 60 * 1_000;
 /** Changes when an answer is read in another way, so that older ones are not used. */
-const ANSWERS = "commons-1";
+const ANSWERS = "commons-2";
 
-async function search(db: IngestContext["db"], commons: Commons, { search: words, named }: Footage): Promise<StockFile[]> {
+async function search(db: IngestContext["db"], commons: Commons, { search: words, named }: Footage): Promise<StockFile[] | null> {
   const key = createHash("sha256").update(JSON.stringify([ANSWERS, named, searchWords(words)])).digest("hex");
   const kept = z.array(StockFileSchema).safeParse(await findSearch(db, key)).data;
   if (kept) {
@@ -42,7 +42,7 @@ async function search(db: IngestContext["db"], commons: Commons, { search: words
   const found = await searchCommons(commons, words, named);
   // No answer is not kept, so that the next edit asks again.
   if (found) await saveSearch(db, key, found, new Date(Date.now() + KEEP_MS));
-  return found ?? [];
+  return found;
 }
 
 const pause = () => new Promise((resolve) => setTimeout(resolve, POLL_MS));
@@ -60,30 +60,55 @@ export interface Found {
   file: StockFile;
 }
 
-/** The best file for each clip of a plan, among those whose still could be seen. */
+/** What happened to one clip that the plan asked for. The user can see it. */
+export interface ClipSearch {
+  search: string;
+  says: string;
+  /** "failed" is a chosen file that could not be fetched, "no_answer" a search that Wikimedia refused. */
+  outcome: "chosen" | "rejected" | "nothing" | "no_answer" | "failed";
+  /** In the words of the model. Empty if it did not say. */
+  why: string;
+  options: { title: string; stillUrl: string; pageUrl: string; isVideo: boolean; /** "unseen" could not be shown to the model. */ state: "chosen" | "rejected" | "unseen" }[];
+}
+
+/** The best file for each clip of a plan, among those whose still could be seen, and what became of the others. */
 export async function findFootage(
   { env, db, send }: IngestContext,
   { groups, footage, edl, llm, run }: { groups: readonly Group[]; footage: readonly Footage[]; edl: EdlV1; llm: LlmProvider; run: ModelRun },
-): Promise<Found[]> {
+): Promise<{ found: Found[]; searches: ClipSearch[] }> {
   if (!env.WIKIMEDIA_CONTACT) {
     log("wikimedia", "not asked, because WIKIMEDIA_CONTACT is not set");
-    return [];
+    return { found: [], searches: [] };
   }
   log("wikimedia", `looking for ${count(footage.length, "clip")}`);
   const commons = openCommons({ contact: env.WIKIMEDIA_CONTACT, until: Date.now() + SEARCH_MS, ...(send ? { send } : {}) });
   const clips: { wanted: Footage; options: { file: StockFile; still: LlmImage }[] }[] = [];
+  const searches: ClipSearch[] = [];
+  const searchOf = new Map<Footage, ClipSearch>();
   // One after another, as Wikimedia asks.
   for (const wanted of footage) {
     const options: { file: StockFile; still: LlmImage }[] = [];
-    for (const file of await search(db, commons, wanted)) {
+    const files = await search(db, commons, wanted);
+    for (const file of files ?? []) {
       const still = await readStill(commons, file.stillUrl);
       if (still) options.push({ file, still });
     }
+    if (files && options.length < files.length) log("wikimedia", `${files.length - options.length} of ${count(files.length, "still")} could not be loaded, so the AI does not see them`);
+    const one: ClipSearch = {
+      search: wanted.search, says: saysDuring(edl, groups, wanted.assetId).slice(0, 300), why: "",
+      outcome: files === null ? "no_answer" : files.length === 0 ? "nothing" : "rejected",
+      options: (files ?? []).map((file) => ({
+        title: file.title, stillUrl: file.stillUrl, pageUrl: file.pageUrl, isVideo: file.contentType === "video/mp4",
+        state: options.some((option) => option.file === file) ? "rejected" : "unseen",
+      })),
+    };
+    searches.push(one);
+    searchOf.set(wanted, one);
     if (options.length > 0) clips.push({ wanted, options });
   }
   if (clips.length === 0) {
     log("wikimedia", "found nothing to use");
-    return [];
+    return { found: [], searches };
   }
   // One question holds the stills of a few clips only.
   const rounds = Array.from({ length: Math.ceil(clips.length / CLIPS_PER_QUESTION) }, (_, round) =>
@@ -99,21 +124,29 @@ export async function findFootage(
         stills,
       );
       // Without an answer the library's own order counts.
-      return some.map((_, index) => (picks ? picks[index] : 0));
+      return some.map((_, index) => picks?.[index] ?? { pick: 0, why: "" });
     }),
   );
   const picks = answers.flat();
   const used = new Set<string>();
   const found = clips.flatMap(({ wanted, options }, index) => {
-    const pick = picks[index];
-    const file = pick === null || pick === undefined ? undefined : options[pick]?.file;
+    const { pick, why } = picks[index]!;
+    const file = pick === null ? undefined : options[pick]?.file;
+    const one = searchOf.get(wanted)!;
+    one.why = why;
+    if (!file) return [];
     // The same clip twice looks like a mistake.
-    if (!file || used.has(file.fileUrl)) return [];
+    if (used.has(file.fileUrl)) {
+      one.why = "The best one is already used for another clip.";
+      return [];
+    }
     used.add(file.fileUrl);
+    one.outcome = "chosen";
+    one.options.find(({ pageUrl }) => pageUrl === file.pageUrl)!.state = "chosen";
     return [{ wanted, file }];
   });
-  log("wikimedia", `the AI chose ${found.length} of ${count(footage.length, "clip")}`);
-  return found;
+  log("wikimedia", `the AI looked at ${count(clips.length, "clip")} and chose a file for ${found.length}`);
+  return { found, searches };
 }
 
 /** Notes the file and starts the job that prepares it. */

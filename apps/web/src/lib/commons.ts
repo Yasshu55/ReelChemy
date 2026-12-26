@@ -25,6 +25,13 @@ const ErrorSchema = z.object({ error: z.object({ code: z.string() }) });
 /** Errors that go away by themselves. They come with status 200. */
 const PASSES = /^(maxlag|ratelimited|readonly|cirrussearch-too-busy-error|internal_api_error.*)$/;
 
+class NotNow {
+  readonly code: string;
+  constructor(code: string) {
+    this.code = code;
+  }
+}
+
 const waitOf = (response: Response | null) => {
   const text = response?.headers.get("retry-after") ?? "";
   if (/^\d+$/.test(text)) return Number(text) * 1_000;
@@ -45,21 +52,25 @@ export function openCommons({ contact, until, send = fetch, pause = (ms) => new 
   let isOver = false;
   let last: Promise<unknown> = Promise.resolve();
 
-  /** `read` says "again" for an answer that only means "not now". */
-  async function ask<T>(address: string, read: (response: Response) => Promise<T | "again">, retries: (status: number) => boolean): Promise<T | null> {
+  /** `read` returns a NotNow for an answer that only means "ask again later". */
+  async function ask<T>(address: string, read: (response: Response) => Promise<T | NotNow>, retries: (status: number) => boolean): Promise<T | null> {
     for (let attempt = 0; attempt < MAX_ATTEMPTS && !isOver; attempt += 1) {
       const left = until - Date.now();
       if (left <= 0) break;
       let response: Response | null = null;
+      let reason = "no connection";
       try {
         response = await send(address, {
           headers: { "user-agent": userAgent(contact) },
           redirect: "manual",
           signal: AbortSignal.timeout(Math.min(TIMEOUT_MS, left)),
         });
+        reason = `status ${response.status}`;
         if (response.status === 200) {
+          reason = "the answer could not be read";
           const answer = await read(response);
-          if (answer !== "again") return answer;
+          if (!(answer instanceof NotNow)) return answer;
+          reason = answer.code;
         } else {
           await response.body?.cancel();
           if (!retries(response.status)) return null;
@@ -67,13 +78,12 @@ export function openCommons({ contact, until, send = fetch, pause = (ms) => new 
       } catch {
         // No connection, or no answer in time.
       }
-      const problem = response ? `status ${response.status}` : "no connection";
       const wait = Math.max(waitOf(response) ?? 0, FIRST_WAIT_MS * 2 ** attempt);
       if (attempt + 1 >= MAX_ATTEMPTS || Date.now() + wait >= until) {
-        log("wikimedia", `refused (${problem}), giving up for this edit`);
+        log("wikimedia", `refused (${reason}), giving up for this edit`);
         break;
       }
-      log("wikimedia", `refused (${problem}), trying again in ${seconds(wait)}`);
+      log("wikimedia", `refused (${reason}), trying again in ${seconds(wait)}`);
       await pause(wait);
     }
     // Asking for the next clip would only add to the load.
@@ -93,7 +103,7 @@ export function openCommons({ contact, until, send = fetch, pause = (ms) => new 
         ask<unknown>(`${API}?${new URLSearchParams({ action: "query", format: "json", formatversion: "2", maxlag: "5", ...params })}`, async (response) => {
           const answer: unknown = await response.json();
           const code = ErrorSchema.safeParse(answer).data?.error.code;
-          return code === undefined ? answer : PASSES.test(code) ? "again" : null;
+          return code === undefined ? answer : PASSES.test(code) ? new NotNow(code) : null;
         }, (status) => status === 429 || status >= 500),
       ),
     file: (address) => 
