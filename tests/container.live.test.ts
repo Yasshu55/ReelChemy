@@ -15,6 +15,7 @@ interface Report {
   problems: string[];
   versions: Record<string, string>;
   fonts: Record<string, string>;
+  speech: { model: string; words: number; ms: number; text: string };
   files: number;
   frames: number;
   renderMs: number;
@@ -40,6 +41,7 @@ it("builds a complete image without anything private", { timeout: 25 * 60_000 },
   console.log(report);
   expect(report.problems).toEqual([]);
   expect(report.versions.node).toMatch(/^v22\./);
+  expect(report.speech.words).toBeGreaterThan(15);
   expect(report.frames).toBe(180);
   expect(report.exportBytes).toBeGreaterThan(100_000);
 });

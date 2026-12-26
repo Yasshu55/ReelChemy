@@ -136,6 +136,14 @@ const isSafeUrl = (value: string, nodeEnv: string) => {
   return protocol === "https:" || (nodeEnv !== "production" && ["localhost", "127.0.0.1"].includes(hostname));
 };
 
+export const STT_PROVIDERS = ["deepgram", "sarvam", "whisper"] as const;
+export type SpeechProvider = (typeof STT_PROVIDERS)[number];
+
+const SttListSchema = z
+  .string()
+  .regex(/^(deepgram|sarvam|whisper)(\s*,\s*(deepgram|sarvam|whisper))*$/, "must be a list such as deepgram,whisper")
+  .transform((text) => STT_PROVIDERS.filter((name) => text.includes(name)));
+
 const LANGFUSE = ["LANGFUSE_BASE_URL", "LANGFUSE_PROJECT_ID", "LANGFUSE_SECRET_KEY"] as const;
 
 export const WebEnvSchema = z
@@ -206,7 +214,10 @@ export const WebEnvSchema = z
       .string()
       .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a bucket name"),
     // Who writes down the speech of new videos. Deepgram if it is not set.
-    STT_PROVIDER: z.enum(["deepgram", "sarvam", "whisper"], { error: "must be deepgram, sarvam or whisper" }).optional(),
+    STT_PROVIDER: z.enum(STT_PROVIDERS, { error: "must be deepgram, sarvam or whisper" }).optional(),
+    // Whom the worker is set up for, such as "deepgram,whisper". The user can
+    // choose among them for each video. The keys stay with the worker.
+    STT_PROVIDERS: SttListSchema.optional(),
     // The model for prompt edits. Without one, only manual edits work.
     LLM_PROVIDER: providerSchema.optional(),
     /** Without it, anthropic and local-cli offer Sonnet and Opus. */
@@ -288,6 +299,10 @@ export const WebEnvSchema = z
       for (const { at, message } of problems(env.LLM_PROVIDER, env.LLM_REASONING)) {
         add(at === "provider" ? "LLM_PROVIDER" : at === "reasoning" ? "LLM_REASONING" : at, message ?? needed);
       }
+    }
+
+    if (env.STT_PROVIDERS && !env.STT_PROVIDERS.includes(env.STT_PROVIDER ?? "deepgram")) {
+      add("STT_PROVIDERS", "must include the default, which is STT_PROVIDER or deepgram");
     }
 
     const missing = LANGFUSE.filter((name) => env[name] === undefined);

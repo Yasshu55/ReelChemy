@@ -25,7 +25,9 @@ Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for ea
 - [ ] **U.8 Reference video.** Private styles, SPEC.md §6.10, and the offline script for our own.
 - [ ] **U.9 Keyframes.** Up to 20 for the storyboard and 6 for each part of the plan.
 - [ ] **U.10 Compare with the reference.** The stills of the style in the check for faults. Limits unchanged: 36 stills, 6 fixes, two looks.
-- [ ] **U.11 Whisper on Modal.** In the image, checked by `scripts/check-container.ts`. Selectable for each project.
+- [x] **U.11 Whisper on Modal.** In the image, checked by `scripts/check-container.ts`. Selectable for each project.
+  - Status: the image was built and checked with Docker on Linux, without a network. It was not deployed to Modal. A second FFmpeg (9.1) runs Whisper, so the other jobs keep theirs. With two or more in `STT_PROVIDERS`, the start box offers the choice.
+  - Found on the way: FFmpeg 8 cuts words in pieces, so it is refused now. No database change. Env: `STT_PROVIDERS` (web), `WHISPER_FFMPEG_PATH` and `WHISPER_THREADS` (worker), all optional.
 - [x] **U.12 Music and transitions.** One uploaded piece of music, lowered under speech, and the four named transitions.
   - Schema: `music` in the document and `transition` in a scene, both optional, with `set_music` and `update_music`. Old documents draw and sound as before. Migration `0014_music`: `project_assets.rights_confirmed_at`, the audio types, and new versions of `create_asset` and `hide_asset`. Apply it before the web app that uses it. No env change. Instructions `director-11`.
   - Still open: the exact signed size and type of the three audio types on real R2 (SPEC.md §6.6).

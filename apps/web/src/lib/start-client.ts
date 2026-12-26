@@ -10,6 +10,8 @@ type ApiFetch = (input: string, init?: RequestInit) => Promise<Response>;
 export type StartChoice = Pick<RunView, "mode" | "pace" | "format" | "style" | "footage"> & {
   /** Left out if no AI model is set up. */
   model?: string;
+  /** Who writes down the speech. Left out, the settings of the server decide. */
+  speech?: string;
   wish: string;
   /** Names a comparison. */
   tag?: string;
@@ -41,7 +43,7 @@ export function createStart(
   { video, pictures, choice }: { video: File; pictures: readonly StartPicture[]; choice: StartChoice },
   { apiFetch, put, readDuration }: Dependencies,
 ) {
-  const upload = createUpload(video, { apiFetch, put, readDuration });
+  const upload = createUpload(video, { apiFetch, put, readDuration }, choice.speech);
   /** By project, because a second try can get a new one. */
   const sent = new Set<string>();
 
@@ -59,7 +61,8 @@ export function createStart(
     };
     let sending = Promise.resolve();
     const result = await upload(signal, onProgress, async (projectId) => {
-      const { wish, tag = "", ...rest } = choice;
+      // The speech belongs to the project, not to the run.
+      const { wish, tag = "", speech: _, ...rest } = choice;
       const response = await apiFetch(`/api/projects/${projectId}/run`, { ...post({ ...rest, ...(wish.trim() ? { wish } : {}), ...(tag.trim() ? { tag } : {}) }), signal });
       if (!response.ok) return response.status === 401 ? "signed_out" : response.status === 429 ? "rate_limited" : "failed";
       if (choice.mode === "full") sending = sendPictures(projectId);

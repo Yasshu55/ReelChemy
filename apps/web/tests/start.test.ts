@@ -35,6 +35,13 @@ function start(changes: Partial<StartChoice> = {}, pictures = [picture("IMG_1.pn
 }
 
 describe("the start", () => {
+  it("sends the chosen speech provider with the upload only", async () => {
+    const { run, calls } = start({ speech: "whisper" }, []);
+    await run();
+    expect(calls[0]).toMatchObject({ path: "presign", body: { sttProvider: "whisper" } });
+    expect(calls[1]!.body).not.toHaveProperty("speech");
+  });
+
   it("notes the wishes before the file and starts only when all has arrived", async () => {
     const { run, calls } = start({ wish: "Calm" });
     expect(await run()).toEqual({ ok: true, projectId: "p1", processing: null, lostPictures: [] });
@@ -42,6 +49,7 @@ describe("the start", () => {
     expect(paths.slice(0, 2)).toEqual(["presign", "run"]);
     expect(paths.at(-1)).toBe("ingest");
     expect(calls[1]!.body).toEqual({ mode: "full", model: "opus", pace: "gentle", format: "auto", style: "paper", footage: false, wish: "Calm" });
+    expect(calls[0]!.body).not.toHaveProperty("sttProvider");
     // A picture without a note is named by its file.
     expect(calls.filter(({ path }) => path === "assets").map(({ body }) => body.description)).toEqual(["IMG_1", "After"]);
   });

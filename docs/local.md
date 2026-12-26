@@ -68,7 +68,9 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `SARVAM_API_KEY` | worker | 1.11 | Needed only for projects whose speech is written down by Sarvam |
 | `WHISPER_MODEL` | worker | S8 | Needed only for projects that use Whisper. Full path of the ggml model file |
 | `WHISPER_LANGUAGE`, `WHISPER_GPU` | worker | S8 | Optional, default `auto` and `false` |
-| `STT_PROVIDER` | web, worker | S8 | Optional, default `deepgram`. Who writes down the speech of new uploads: `deepgram`, `sarvam` or `whisper`. With `whisper` the worker checks at start that it can run |
+| `WHISPER_FFMPEG_PATH`, `WHISPER_THREADS` | worker | U.11 | Optional. An FFmpeg only for Whisper, and its number of threads. The container for Modal sets both |
+| `STT_PROVIDERS` | web | U.11 | Optional, such as `deepgram,whisper`. The providers that the worker is set up for. With two or more, the user can choose one for each video in the start box. Must include the default |
+| `STT_PROVIDER` | web, worker | S8 | Optional, default `deepgram`. Who writes down the speech of new uploads, unless the user chooses another: `deepgram`, `sarvam` or `whisper`. With `whisper` the worker checks at start that it can run |
 | `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and the automatic edit. Without a model a video gets captions and cuts only. `anthropic`, `openai`, `google` or, in development, `local-cli`. `anthropic` and `local-cli` work without `LLM_MODEL`, and then offer Claude Sonnet 5.6 (the default) and Claude Opus 5.6 |
 | `LLM_MODELS` | web | S8 | Optional. Several models to choose from, see below. Wins over `LLM_PROVIDER` and `LLM_MODEL` |
 | `LLM_REASONING` | web | 3.1 | Optional, default `high`. How hard the model thinks. Claude, also in Claude Code, takes `low`, `medium`, `high`, `xhigh` and `max`. OpenAI also takes `none` and `minimal`, and Gemini all but `max`. One model may know fewer, and then the vendor refuses the call. `max` costs much more than `high` |
@@ -155,13 +157,13 @@ Create one API key with each provider. Live transcription tests use paid credit.
 
 ### Whisper, on this computer
 
-A third speech provider. It is free, runs on your own computer and does not tell speakers apart. Modal cannot run it, because its container has an older FFmpeg.
+A third speech provider. It is free, runs in the media worker and does not tell speakers apart. The container for Modal brings its own, see [modal.md](modal.md). These steps are for your own computer.
 
-1. Check that FFmpeg has the filter: `ffmpeg -hide_banner -h filter=whisper`. It needs FFmpeg 8 or later built with whisper.cpp, such as the "full" build from gyan.dev.
+1. Check that FFmpeg has the filter: `ffmpeg -hide_banner -h filter=whisper`. It needs FFmpeg 9 or later built with whisper.cpp, such as the "full" build from gyan.dev.
 2. Download a model, for example `ggml-large-v3-turbo.bin` (about 1.6 GB) from <https://huggingface.co/ggerganov/whisper.cpp/tree/main>. Keep it outside the repository.
 3. In `.env.local` set `WHISPER_MODEL` to its full path, such as `D:\models\ggml-large-v3-turbo.bin`, set `STT_PROVIDER=whisper`, and restart `pnpm dev`.
 
-It counts for new uploads. A project keeps the provider it was uploaded with.
+`STT_PROVIDERS=deepgram,whisper` offers both under "Speech to text" in the start box, for each video. `STT_PROVIDER=whisper` makes it the default for new uploads. A project keeps the provider it was uploaded with.
 
 To compare it with a transcript that is already stored, without any paid call, run this in `workers/media-worker`:
 

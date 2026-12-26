@@ -49,6 +49,13 @@ describe("web settings", () => {
     });
   });
 
+  it("takes a list of speech providers that holds the default", () => {
+    expect(parseWebEnv({ ...dev, STT_PROVIDERS: "whisper, deepgram" }).STT_PROVIDERS).toEqual(["deepgram", "whisper"]);
+    expect(() => parseWebEnv({ ...dev, STT_PROVIDERS: "deepgram,other" })).toThrow("STT_PROVIDERS: must be a list such as deepgram,whisper");
+    expect(() => parseWebEnv({ ...dev, STT_PROVIDERS: "whisper" })).toThrow("STT_PROVIDERS: must include the default");
+    expect(parseWebEnv({ ...dev, STT_PROVIDER: "whisper", STT_PROVIDERS: "whisper" }).STT_PROVIDER).toBe("whisper");
+  });
+
   it("takes a callback address only with https", () => {
     const WORKER_CALLBACK_ORIGIN = "https://tunnel.example";
     expect(parseWebEnv({ ...dev, WORKER_CALLBACK_ORIGIN })).toMatchObject({ WORKER_CALLBACK_ORIGIN });
