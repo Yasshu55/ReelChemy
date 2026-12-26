@@ -105,7 +105,8 @@ export const STYLES: readonly Style[] = [
         "icons",
         "chat",
         "giant",
-        "chapter"
+        "chapter",
+        "generated"
       ],
       "handwriting": true,
       "scenesPerMinute": null
@@ -297,7 +298,8 @@ export const STYLES: readonly Style[] = [
         "steps",
         "icons",
         "giant",
-        "chapter"
+        "chapter",
+        "generated"
       ],
       "handwriting": false,
       "scenesPerMinute": 16
@@ -505,7 +507,8 @@ export const STYLES: readonly Style[] = [
         "curve",
         "icons",
         "chat",
-        "chapter"
+        "chapter",
+        "generated"
       ],
       "handwriting": false,
       "scenesPerMinute": 8
@@ -706,7 +709,8 @@ export const STYLES: readonly Style[] = [
         "steps",
         "curve",
         "giant",
-        "chapter"
+        "chapter",
+        "generated"
       ],
       "handwriting": false,
       "scenesPerMinute": 13

@@ -3,6 +3,8 @@
 import { formatOf } from "@reelchemy/edl";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { FoundClips } from "./FoundClips";
+import { CreditList } from "@/components/CreditList";
 import { startProcessing } from "@/lib/ingest-client";
 import type { Project } from "@/lib/project-client";
 import { type ExportState, readExport } from "@/lib/render-client";
@@ -25,7 +27,6 @@ export function RunCard({ projectId }: { projectId: string }) {
   const [seen, setSeen] = useState<Seen | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [copied, setCopied] = useState(false);
   const readAt = useRef(0);
   const frame = useRef<HTMLIFrameElement>(null);
 
@@ -100,10 +101,6 @@ export function RunCard({ projectId }: { projectId: string }) {
   const credits = videoUrl ? creditsOf(project) : [];
   const meta = project.current?.edl.meta;
   const isWide = meta ? formatOf(meta) === "horizontal" : project.run?.format === "horizontal";
-  const copy = async () => {
-    await navigator.clipboard.writeText(credits.map(({ credit }) => credit).join("\n")).catch(() => undefined);
-    setCopied(true);
-  };
   return (
     <section aria-label="Your video" className="flex flex-col gap-5 rounded-2xl border border-line bg-surface p-5 shadow-sm sm:flex-row">
       <div className={`${isWide ? "aspect-16/9 max-w-md" : "aspect-9/16 max-w-64"} w-full shrink-0 self-center overflow-hidden rounded-xl bg-raised sm:self-start`}>
@@ -178,23 +175,11 @@ export function RunCard({ projectId }: { projectId: string }) {
             The AI was not sure about {project.run!.leftOut.length === 1 ? "one cut" : `${project.run!.leftOut.length} cuts`} and left {project.run!.leftOut.length === 1 ? "it" : "them"} out. You can decide in the editor.
           </p>
         )}
+        {videoUrl && <FoundClips clips={project.run?.checks?.clips ?? []} />}
         {credits.length > 0 && (
           <div className="flex flex-col gap-1 text-sm text-muted">
             <h3 className="font-medium">Credits for your post</h3>
-            <ul>
-              {credits.map(({ credit, url }) => (
-                <li key={credit} className="break-words">
-                  {url ? (
-                    <a href={url} target="_blank" rel="noreferrer" className="underline">{credit}</a>
-                  ) : (
-                    credit
-                  )}
-                </li>
-              ))}
-            </ul>
-            <button type="button" className="self-start underline" onClick={() => void copy()}>
-              {copied ? "Copied" : "Copy credits"}
-            </button>
+            <CreditList credits={credits} />
           </div>
         )}
         <iframe ref={frame} title="Download" hidden />

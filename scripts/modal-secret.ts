@@ -10,7 +10,9 @@ import { parseEnv } from "node:util";
 import { parseCloudEnv } from "../workers/media-worker/src/env.ts";
 
 const NEEDED = ["R2_ACCOUNT_ID", "R2_BUCKET", "WORKER_DISPATCH_KEY", "WORKER_CALLBACK_KEY"];
-const OPTIONAL = ["DEEPGRAM_API_KEY", "SARVAM_API_KEY"];
+// Whisper's model and program are in the image, so their paths on this computer
+// stay here.
+const OPTIONAL = ["DEEPGRAM_API_KEY", "SARVAM_API_KEY", "WHISPER_LANGUAGE"];
 
 export function workerSecret(
   settings: Record<string, string | undefined>,

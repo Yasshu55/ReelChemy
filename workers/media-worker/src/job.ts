@@ -1,12 +1,13 @@
 // How every kind of job names its problems.
 import { DownloadError } from "./download.ts";
+import { MusicError } from "./music.ts";
 import { PictureError } from "./picture.ts";
 import { MediaError } from "./probe.ts";
 import { ProcessError } from "./process.ts";
 import { SttError } from "./stt/index.ts";
 import { UploadError } from "./upload.ts";
 
-type JobKind = "ingest" | "render" | "asset" | "cutout" | "stills";
+type JobKind = "ingest" | "render" | "asset" | "cutout" | "stills" | "frames" | "reference" | "graphic";
 
 export class JobError extends Error {
   readonly kind: JobKind;
@@ -23,6 +24,7 @@ export class JobError extends Error {
 const ERROR_PREFIXES: [new (code: never) => Error & { code: string }, string][] = [
   [MediaError, "media"],
   [PictureError, "picture"],
+  [MusicError, "music"],
   [DownloadError, "download"],
   [ProcessError, "process"],
   [UploadError, "upload"],

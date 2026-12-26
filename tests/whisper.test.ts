@@ -111,6 +111,9 @@ describe("whisper arguments", () => {
     expect(args[args.indexOf("-i") + 1]).toBe("speech.pcm");
     expect(whisperArguments({ FFMPEG_PATH: "ffmpeg", WHISPER_MODEL: model, WHISPER_LANGUAGE: "hi", WHISPER_GPU: "true" }).join(" "))
       .toContain("language=hi:queue=30:use_gpu=true");
+    expect(args).not.toContain("-filter_threads");
+    const four = whisperArguments({ FFMPEG_PATH: "ffmpeg", WHISPER_MODEL: model, WHISPER_THREADS: 4 });
+    expect(four[four.indexOf("-filter_threads") + 1]).toBe("4");
   });
 });
 
@@ -124,11 +127,14 @@ describe("whisper settings", () => {
     }
   });
 
-  it("is refused in the cloud, with the reason", () => {
-    const cloud = { ...settings, NODE_ENV: "production", APP_ORIGIN: "https://app.example" };
-    expect(() => parseCloudEnv({ ...cloud, STT_PROVIDER: "whisper", WHISPER_MODEL: model })).toThrow(
-      "STT_PROVIDER: Whisper cannot run in the cloud",
-    );
+  it("runs in the cloud, but not on a graphics card", () => {
+    const cloud = {
+      ...settings, NODE_ENV: "production", APP_ORIGIN: "https://app.example",
+      STT_PROVIDER: "whisper", WHISPER_MODEL: model, WHISPER_FFMPEG_PATH: "/opt/whisper/bin/ffmpeg", WHISPER_THREADS: "4",
+    };
+    expect(parseCloudEnv(cloud)).toMatchObject({ STT_PROVIDER: "whisper", WHISPER_MODEL: model, WHISPER_THREADS: 4 });
+    expect(() => parseCloudEnv({ ...cloud, WHISPER_GPU: "true" })).toThrow("WHISPER_GPU: must not be true");
+    expect(() => parseCloudEnv({ ...cloud, WHISPER_THREADS: "0" })).toThrow("WHISPER_THREADS:");
   });
 });
 
@@ -181,6 +187,7 @@ describe("whisper run", () => {
     vi.mocked(runProcess).mockImplementationOnce(help).mockImplementationOnce(async (file, args, options) => {
       expect(file).toBe("ffmpeg");
       expect(args).toEqual(whisperArguments({ FFMPEG_PATH: "ffmpeg", WHISPER_MODEL: path.resolve("package.json") }));
+      expect(options.env).toEqual({ OMP_WAIT_POLICY: "passive" });
       folder = options.cwd!;
       // One second, filled to a whole window.
       expect((await stat(path.join(folder, "speech.pcm"))).size).toBe(30 * 32_000);
@@ -222,6 +229,25 @@ describe("whisper run", () => {
   it("names an FFmpeg without the filter", async () => {
     vi.mocked(runProcess).mockResolvedValueOnce("Unknown filter 'whisper'.");
     await expect(checkWhisper(env())).rejects.toThrow("stt no_whisper_filter");
+  });
+});
+
+describe("the FFmpeg for whisper", () => {
+  const file = path.resolve("package.json");
+  it("can be another program than the one for everything else", async () => {
+    vi.mocked(runProcess).mockClear().mockResolvedValueOnce("Filter whisper");
+    await checkWhisper({ FFMPEG_PATH: "ffmpeg", WHISPER_FFMPEG_PATH: "whisper-ffmpeg", WHISPER_MODEL: file });
+    expect(vi.mocked(runProcess).mock.calls[0]![0]).toBe("whisper-ffmpeg");
+  });
+
+  it.each([["8.1.4", false], ["n8.0", false], ["9.1", true], ["N-120000-gabcdef", true]])("version %s", async (version, isGood) => {
+    vi.mocked(runProcess).mockImplementationOnce(async (_file, _args, options) => {
+      options.onErrors?.(`ffmpeg version ${version} Copyright (c) the FFmpeg developers\n`);
+      return "Filter whisper";
+    });
+    const checked = checkWhisper({ FFMPEG_PATH: "ffmpeg", WHISPER_MODEL: file });
+    if (isGood) await expect(checked).resolves.toBe(file);
+    else await expect(checked).rejects.toThrow("stt no_whisper_filter");
   });
 });
 

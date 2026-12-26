@@ -2,10 +2,12 @@ import { z } from "zod";
 import { createUploadProject, findUploadProject } from "../db/projects";
 import { requireAuth } from "./auth";
 import { HttpError, readJson } from "./http";
+import { STT_PROVIDERS } from "./env";
 import { requireOrigin } from "./origin";
 import { presignUpload } from "./r2";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
+import { listSpeech } from "./speech";
 import {
   MAX_FILE_BYTES,
   type UploadTicket,
@@ -18,6 +20,8 @@ const RequestSchema = z.strictObject({
   contentLength: z.int().min(1).max(MAX_FILE_BYTES),
   /** Set when retrying, to sign a new URL for the same project. */
   projectId: z.uuid().optional(),
+  /** Who writes down the speech. Counts for a new project only, which then keeps it. */
+  sttProvider: z.enum(STT_PROVIDERS).optional(),
 });
 
 function titleFrom(filename: string): string {
@@ -38,6 +42,9 @@ export async function presignVideoUpload(
   const { filename, contentLength: expectedBytes } = body;
   const extension = videoExtension(filename);
   if (!extension) throw new HttpError(400, "unsupported_type");
+  const speech = listSpeech(env);
+  const sttProvider = body.sttProvider ?? speech[0]!.id;
+  if (!speech.some(({ id }) => id === sttProvider)) throw new HttpError(400, "speech_not_configured");
   await takeToken(db, `upload:${userId}`, 30);
 
   let project: { id: string; rawVideoKey: string };
@@ -58,7 +65,7 @@ export async function presignVideoUpload(
       title,
       extension,
       expectedBytes,
-      sttProvider: env.STT_PROVIDER,
+      sttProvider,
     });
   }
 

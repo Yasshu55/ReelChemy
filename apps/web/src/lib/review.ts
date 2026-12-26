@@ -3,6 +3,7 @@
 import { applyGroups, fitsCorner, type Group, groupAt, isSwappable, type Plan, type PlanContext, sceneOf, withNeeds } from "@reelchemy/editorial";
 import {
   assetIdsOf,
+  builtIn,
   buildSchedule,
   type EdlV1,
   extractFacts,
@@ -11,6 +12,7 @@ import {
   placeWords,
   readComparison,
   type Scene,
+  type Transition,
   type WordToken,
 } from "@reelchemy/edl";
 import { writeFigure } from "@reelchemy/remotion";
@@ -101,6 +103,13 @@ const LAYOUT: Record<Scene["layout"], string> = {
   band: "You below, as wide as the picture.",
   cover: "Only clips, with your voice.",
 };
+export const TRANSITION_NAMES: Record<Transition, string> = { cut: "Cut", fade: "Fade", slide: "Slide", zoom: "Zoom" };
+const BEGINS: Record<Transition, string> = {
+  cut: "At once, with a cut.",
+  fade: "The old picture fades out and the new one in.",
+  slide: "Slides in from the right.",
+  zoom: "Comes closer into its place.",
+};
 const LINE = { rising: "a rising line", falling: "a falling line", flat: "a flat line", peak: "a line that goes up and then down", dip: "a line that goes down and then up", late: "a line that stays flat and then goes up" };
 const RESULT = { difference: "the difference", sum: "the sum", ratio: "how many times as much" };
 
@@ -118,7 +127,8 @@ export function describeScene(
   const lines: Line[] = [];
   const add = (label: string, text: string) => lines.push({ label, text });
 
-  for (const element of scene.elements) {
+  if (scene.elements.some(({ kind }) => kind === "generated")) add("Drawn by AI", "Motion graphics made only for this scene. If the words or the look change later, this takes their place:");
+  for (const element of scene.elements.map(builtIn)) {
     if (element.kind === "asset") add("Picture", `“${imageOf(element.assetId)}”${element.treatment === "stack" ? ", as a pile" : ""}`);
     if (element.kind === "paper_stack") add("Picture", "A drawn pile of paper. It stands for paperwork and shows none of yours.");
     if (element.kind === "takeaway") add("Large text", said(element.wordIds));
@@ -162,8 +172,9 @@ export function describeScene(
     const at = wordId === null ? "" : ` from ${said([wordId])}`;
     add("Movement", move === "push_in" ? `A slow move closer${at}.` : `A quick step closer${wordId === null ? "" : ` at ${said([wordId])}`}.`);
   }
+  if (scene.transition) add("Begins", BEGINS[scene.transition]);
   if (scene.reveals.length > 0) {
-    add("Appears with", scene.reveals.map(({ wordId: id, sound }) => `${said([id])}${sound ? ` (${sound} sound)` : ""}`).join(", "));
+    add("Appears with", scene.reveals.map(({ wordId }) => said([wordId])).join(", "));
   }
   if (scene.returnsTo !== null) add("Comes back", "The picture of an earlier scene.");
   return lines;

@@ -115,7 +115,7 @@ function Changes({ group, images, disabled, onChange }: {
 }) {
   const [isAsking, setAsking] = useState(false);
   const [wish, setWish] = useState("");
-  const possible = possibleChanges(group, images.assets.filter(({ status, isRemoved }) => status === "ready" && !isRemoved));
+  const possible = possibleChanges(group, images.assets.filter(({ status, isRemoved, kind }) => status === "ready" && !isRemoved && kind !== "music"));
   if (!possible) return null;
   return (
     <>

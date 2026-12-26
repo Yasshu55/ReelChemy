@@ -18,9 +18,11 @@ import { childEnvironment } from "./process.ts";
 /** Made by scripts/bundle.ts. */
 export const BUNDLE_DIRECTORY = path.resolve(import.meta.dirname, "../build/composition");
 const MAX_VIDEO_BYTES = 2_000_000_000;
-/** A normalized picture. Far more than one needs. */
+/** A normalized picture, or music. Far more than one needs. */
 const MAX_PICTURE_BYTES = 40_000_000;
 const STOP_GRACE_MS = 10_000;
+
+const assetFields = { assetId: z.uuid(), url: z.url(), bytes: z.int().positive().max(MAX_PICTURE_BYTES) };
 
 /** The edit and its files, as the web app sends them. */
 export const DrawingSchema = z.object({
@@ -28,19 +30,22 @@ export const DrawingSchema = z.object({
   projectId: z.uuid(),
   /** The frozen edit. Later changes in the editor do not reach it. */
   edl: EdlV1Schema,
-  /** The pictures that the scenes of this edit show. */
+  /** The pictures that the scenes of this edit show, and its music. */
   assets: z
     .array(
-      z.object({
-        assetId: z.uuid(),
-        url: z.url(),
-        bytes: z.int().positive().max(MAX_PICTURE_BYTES),
-        contentType: z.enum(["image/png", "image/jpeg", "video/mp4"]),
-        width: z.int().positive(),
-        height: z.int().positive(),
-        /** Only for clips. */
-        durationMs: z.int().positive().nullable().default(null),
-      }),
+      z.union([
+        z.object({
+          ...assetFields,
+          contentType: z.enum(["image/png", "image/jpeg", "video/mp4", "video/webm"]),
+          width: z.int().positive(),
+          height: z.int().positive(),
+          /** Only for clips. */
+          durationMs: z.int().positive().nullable().default(null),
+          /** Whom to name, for the end of the video. */
+          credit: z.string().max(300).nullable().default(null),
+        }),
+        z.object({ ...assetFields, contentType: z.literal("audio/mp4") }),
+      ]),
     )
     .max(80)
     .default([]),
@@ -50,9 +55,9 @@ type Kind = "render" | "stills";
 
 /** Refuses what could not be drawn completely, before anything is downloaded. */
 export function checkDrawing(kind: Kind, { edl, assets }: Drawing): void {
-  // Never leaves a scene out without saying so.
-  const given = new Set(assets.map(({ assetId }) => assetId));
-  if (usedAssets(edl).some(({ assetId }) => !given.has(assetId))) throw new JobError(kind, "asset_missing");
+  // Never leaves a scene or the music out without saying so.
+  const given = new Map(assets.map(({ assetId, contentType }) => [assetId, contentType === "audio/mp4"]));
+  if (usedAssets(edl).some(({ assetId, sceneId }) => given.get(assetId) !== (sceneId === null))) throw new JobError(kind, "asset_missing");
   if (!existsSync(path.join(BUNDLE_DIRECTORY, "index.html"))) throw new JobError(kind, "no_bundle");
 }
 
@@ -97,8 +102,9 @@ export function drawEdit(
       ...(cutout ? { "cutout.mp4": { file: cutout.file, type: "video/mp4" } } : {}),
       ...Object.fromEntries(pictures.map(({ assetId, file, contentType }) => [assetId, { file, type: contentType }])),
     },
-    (urlOf) =>
-      draw(
+    (urlOf) => {
+      const music = pictures.find(({ assetId }) => assetId === edl.music?.assetId);
+      return draw(
         {
           ...job,
           bundle: BUNDLE_DIRECTORY,
@@ -108,17 +114,21 @@ export function drawEdit(
             edl,
             videoUrl: urlOf("master.mp4"),
             audioUrl: urlOf(track ? "track.wav" : "master.mp4"),
+            // Stills are silent.
+            ...(music && track ? { musicUrl: urlOf(music.assetId) } : {}),
             cutouts: cutout ? [{ url: urlOf("cutout.mp4"), parts: cutout.parts }] : [],
             assets: Object.fromEntries(
-              pictures.map(({ assetId, width, height, durationMs }) => [
-                assetId,
-                { url: urlOf(assetId), width, height, ...(durationMs === null ? {} : { durationMs }) },
-              ]),
+              pictures.flatMap((picture) => {
+                if (picture.contentType === "audio/mp4") return [];
+                const { assetId, width, height, durationMs, credit } = picture;
+                return [[assetId, { url: urlOf(assetId), width, height, ...(durationMs === null ? {} : { durationMs }), ...(credit === null ? {} : { credit }) }]];
+              }),
             ),
           },
         },
         options,
-      ),
+      );
+    },
   );
 }
 
@@ -179,14 +189,19 @@ async function withFileServer<T>(
   }
 }
 
-/** Draws the video into a file. Settles only after the drawing process ended. */
-function draw(
-  job: DrawJob,
-  { directory, signal, onProgress }: { directory: string; signal: AbortSignal; onProgress: (share: number) => void },
+/** Draws the video into a file. */
+const draw = (job: DrawJob, { onProgress, ...options }: { directory: string; signal: AbortSignal; onProgress: (share: number) => void }) =>
+  drawInProcess(path.join(import.meta.dirname, "draw.ts"), job, { ...options, onMessage: (share) => onProgress(Number(share)) });
+
+/** Runs one of our drawing programs. Settles only after its process ended. */
+export function drawInProcess(
+  program: string,
+  job: object,
+  { directory, signal, onMessage }: { directory: string; signal: AbortSignal; onMessage: (message: unknown) => void },
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
-    const child = spawn(process.execPath, [path.join(import.meta.dirname, "draw.ts")], {
+    const child = spawn(process.execPath, [program], {
       env: { ...childEnvironment(), TEMP: directory, TMP: directory, TMPDIR: directory },
       shell: false,
       stdio: ["ignore", "ignore", "ignore", "ipc"],
@@ -206,10 +221,9 @@ function draw(
       else if (code === 0) resolve();
       else reject(new JobError("render", "draw_failed"));
     };
-    child.on("message", (share) => onProgress(Number(share)));
+    child.on("message", onMessage);
     child.on("error", () => child.pid === undefined && settle(null));
     child.on("exit", settle);
     child.send(job, () => {});
   });
 }
-

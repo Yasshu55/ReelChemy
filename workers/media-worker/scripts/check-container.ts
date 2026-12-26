@@ -1,5 +1,5 @@
 // Checks the finished image from the inside: that everything is there, nothing
-// private is, and an export works without any network. Prints one JSON report.
+// private is, and Whisper and an export work without any network. Prints one JSON report.
 // modal_app.py runs it with `modal run`.
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
@@ -8,9 +8,11 @@ import path from "node:path";
 import { applyPatch, buildSchedule, compileInitialEdl } from "@reelchemy/edl";
 import { parseWorkerEnv } from "../src/env.ts";
 import { createMaster } from "../src/master.ts";
+import { drawGraphic } from "../src/graphic/job.ts";
 import { probeMedia } from "../src/probe.ts";
 import { withJobDirectory } from "../src/process.ts";
 import { BUNDLE_DIRECTORY, createRenderHandler, exportKey } from "../src/render.ts";
+import { transcribe } from "../src/stt/index.ts";
 
 const root = path.resolve(import.meta.dirname, "../../..");
 const problems: string[] = [];
@@ -22,6 +24,7 @@ const versions = {
   node: process.version,
   ffmpeg: run("ffmpeg", ["-version"]).split("\n")[0],
   ffprobe: run("ffprobe", ["-version"]).split("\n")[0],
+  whisperFfmpeg: run(process.env.WHISPER_FFMPEG_PATH ?? "ffmpeg", ["-version"]).split("\n")[0],
 };
 
 // Fonts for captions. Without one, Chrome draws nothing and reports no error.
@@ -36,8 +39,8 @@ for (const language of Object.keys(scripts)) {
   need(run("fc-list", [`:lang=${language}`]) !== "", `no font for ${language}`);
 }
 
-for (const file of [path.join(BUNDLE_DIRECTORY, "index.html"), ...["whoosh", "pop", "ding", "thud"].map((name) => path.join(BUNDLE_DIRECTORY, `public/sfx/${name}.wav`))]) {
-  need(existsSync(file), `missing: ${path.relative(root, file)}`);
+for (const file of ["index.html", "drawing-runtime.js", ...["Manrope", "Caveat", "Anton"].map((name) => `public/fonts/${name}.ttf`)]) {
+  need(existsSync(path.join(BUNDLE_DIRECTORY, file)), `missing: ${path.relative(root, path.join(BUNDLE_DIRECTORY, file))}`);
 }
 for (const file of ["apps", "tests", "docs", "HANDOFF.md", ".git", ".env.local", "workers/media-worker/dev", "workers/media-worker/node_modules/@remotion/bundler"]) {
   need(!existsSync(path.join(root, file)), `must not be in the image: ${file}`);
@@ -60,7 +63,6 @@ for (const name of Object.keys(process.env)) {
 const online = await fetch("https://example.com", { signal: AbortSignal.timeout(5_000) }).then(() => true, () => false);
 need(!online, "the network is not blocked, so the export below proves less");
 
-// One whole export with captions in every script.
 const [projectId, jobId] = [crypto.randomUUID(), crypto.randomUUID()];
 const env = parseWorkerEnv({
   RENDER_CONCURRENCY: process.env.RENDER_CONCURRENCY,
@@ -69,9 +71,48 @@ const env = parseWorkerEnv({
   R2_BUCKET: "offline",
   WORKER_DISPATCH_KEY: "a".repeat(43),
   WORKER_CALLBACK_KEY: "b".repeat(43),
+  WHISPER_MODEL: process.env.WHISPER_MODEL,
+  WHISPER_FFMPEG_PATH: process.env.WHISPER_FFMPEG_PATH,
+  WHISPER_THREADS: process.env.WHISPER_THREADS,
 });
 const store = `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com/${env.R2_BUCKET}/`;
 const never = new AbortController().signal;
+
+// Whisper really writes down 11 s of speech (John F. Kennedy, public domain).
+const speech = { model: "", words: 0, ms: 0, text: "" };
+try {
+  const before = performance.now();
+  const { transcript } = await transcribe(env, "whisper", {
+    wav: new Uint8Array(await readFile("/opt/whisper/sample.wav")),
+    durationMs: 11_000, mode: "default", signal: never, jobId: crypto.randomUUID(),
+  });
+  const { model, words } = transcript;
+  Object.assign(speech, { model, words: words.length, ms: Math.round(performance.now() - before), text: words.map(({ text }) => text).join(" ") });
+  const plain = speech.text.toLowerCase().replace(/[^a-z ]/g, "");
+  need(plain.includes("ask not what your country can do for you"), `Whisper understood: ${speech.text}`);
+  need(words.every(({ startMs, endMs }) => startMs < endMs && endMs <= 11_000), "Whisper's times are wrong");
+} catch (error) {
+  problems.push(`whisper: ${error instanceof Error ? error.message : "failed"}`);
+}
+
+// One graphic as a model would write it (SPEC.md §7.10), with everything that
+// compiles, checks and draws it. Its browser has no way out of the machine.
+let graphicMs = 0;
+try {
+  await withJobDirectory(async (directory) => {
+    const before = performance.now();
+    const source = 'import { useCurrentFrame } from "remotion";\nexport default function Drawing({ width, height }) { const frame = useCurrentFrame(); return <svg width={width} height={height}><circle cx={60 + frame} cy={60} r={40} fill="#D9480F" /></svg>; }';
+    const colors = { background: "#FFFFFF", text: "#111111", muted: "#666666", accent: "#D9480F", line: "#DDDDDD", card: "#FFFFFF", second: "#222222" };
+    const graphic = { width: 240, height: 120, durationInFrames: 10, colors, fonts: { main: "sans-serif", hand: "sans-serif", narrow: "sans-serif" }, words: [] };
+    const result = await drawGraphic(env, { source, graphic, wantsFilm: true }, directory, never);
+    need(result.ok && result.film !== null, `graphic: ${result.ok ? "no film" : `${result.code}, ${result.problems.join(" ")}`}`);
+    graphicMs = Math.round(performance.now() - before);
+  });
+} catch (error) {
+  problems.push(`graphic: ${error instanceof Error ? error.message : "failed"}`);
+}
+
+// One whole export with captions in every script.
 const events: Record<string, unknown>[] = [];
 let exported: Buffer | undefined;
 let picture = "";
@@ -143,5 +184,5 @@ const ending = events.at(-1);
 need(ending?.type === "succeeded" && ending.frames === frames, `export ended with ${JSON.stringify(ending)}`);
 
 console.log(
-  JSON.stringify({ problems, versions, fonts, files: files.length, frames, renderMs, totalMs: Math.round(performance.now() - started), exportBytes: exported?.length ?? 0, picture }),
+  JSON.stringify({ problems, versions, fonts, speech, files: files.length, frames, renderMs, graphicMs, totalMs: Math.round(performance.now() - started), exportBytes: exported?.length ?? 0, picture }),
 );

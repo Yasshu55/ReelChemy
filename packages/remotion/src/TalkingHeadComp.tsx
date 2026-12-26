@@ -1,9 +1,11 @@
-import { buildSchedule, type EdlV1 } from "@reelchemy/edl";
+import { buildSchedule, drawnEdit, type EdlV1 } from "@reelchemy/edl";
 import { AbsoluteFill, Html5Audio, OffthreadVideo, Sequence } from "remotion";
 import { CaptionLayer } from "./captions/CaptionLayer.tsx";
-import { Cues } from "./Cues.tsx";
 import { usesDesignFonts } from "./fonts.ts";
 import { LoadFonts } from "./LoadFonts.tsx";
+import { Music } from "./Music.tsx";
+import { Credits } from "./overlays/Credits.tsx";
+import { Titles } from "./overlays/Titles.tsx";
 import type { AssetFiles } from "./scenes/Picture.tsx";
 import type { Reel } from "./scenes/film.ts";
 import { type Cutouts, getDepth } from "./scenes/depth.ts";
@@ -20,12 +22,16 @@ export type TalkingHeadProps = {
   videoUrl: string;
   /** The WAV from buildAudioTrack for this same edl, not the source audio. */
   audioUrl: string;
+  /** The file of `edl.music`. The editor says so if it is missing, and an export refuses. */
+  musicUrl?: string | undefined;
   /** Player only. Without it, Remotion logs the signed URL on an error. */
   onVideoError?: () => void;
   /** The project's pictures that the scenes use, by asset ID. */
   assets?: AssetFiles;
   /** Where the people are, for giant words behind them. Without it the words are in front. */
   cutouts?: Cutouts;
+  /** False in a browser that cannot play transparent films. It draws what stands in for them. */
+  showsFilms?: boolean;
 };
 
 /** How long before a cut its next part starts loading in the Player. */
@@ -55,15 +61,27 @@ export function getVideoMetadata({ keepSegments, meta }: EdlV1) {
   };
 }
 
+const shown = { true: new WeakMap<EdlV1, EdlV1>(), false: new WeakMap<EdlV1, EdlV1>() };
+/** The same object for every frame, because others remember what they worked out from it. */
+function shownEdit(edl: EdlV1, showsFilms: boolean): EdlV1 {
+  const known = shown[`${showsFilms}`];
+  const drawn = known.get(edl) ?? drawnEdit(edl, showsFilms);
+  known.set(edl, drawn);
+  return drawn;
+}
+
 /** The one video that both the Player and the export draw (SPEC.md §7.4). */
 export function TalkingHeadComp({
-  edl,
+  edl: given,
   videoUrl,
   audioUrl,
+  musicUrl,
   onVideoError,
   assets,
   cutouts,
+  showsFilms = true,
 }: TalkingHeadProps) {
+  const edl = shownEdit(given, showsFilms);
   const shots = getShots(edl);
   const depth = getDepth(edl, shots, cutouts);
   const play = (reels: readonly Reel[], src = videoUrl) =>
@@ -102,13 +120,15 @@ export function TalkingHeadComp({
       <DepthLayer edl={edl} shots={shots} depth={depth} play={play} />
       <SceneLayer on="footage" shots={shots} edl={edl} assets={assets} behind={depth.behind} />
       <CaptionLayer edl={edl} shots={shots} />
-      <Cues edl={edl} />
+      <Titles edl={edl} />
+      <Credits edl={edl} assets={assets} />
       {/* Outside the cuts: it is already joined, so it must never restart. */}
       <Html5Audio
         src={audioUrl}
         pauseWhenBuffering
         acceptableTimeShiftInSeconds={MAX_DRIFT_SECONDS}
       />
+      {edl.music && musicUrl && <Music edl={edl} url={musicUrl} />}
     </AbsoluteFill>
   );
 }

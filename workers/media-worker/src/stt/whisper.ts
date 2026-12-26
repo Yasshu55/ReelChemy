@@ -1,4 +1,4 @@
-// Whisper, run on this machine by FFmpeg's "whisper" filter (FFmpeg 8 and
+// Whisper, run on this machine by FFmpeg's "whisper" filter (FFmpeg 9 and
 // later, built with whisper.cpp). Free, but it does not tell speakers apart,
 // reports no confidence and often leaves "uh" and "um" out.
 import { readFile, stat, writeFile } from "node:fs/promises";
@@ -8,7 +8,10 @@ import { isFiller, SttError, type SttProvider } from "./provider.ts";
 import type { TranscriptInputWord } from "@reelchemy/edl";
 import type { WorkerEnv } from "../env.ts";
 
-export type WhisperSettings = Pick<WorkerEnv, "FFMPEG_PATH" | "WHISPER_MODEL" | "WHISPER_LANGUAGE" | "WHISPER_GPU">;
+export type WhisperSettings = Pick<
+  WorkerEnv,
+  "FFMPEG_PATH" | "WHISPER_FFMPEG_PATH" | "WHISPER_MODEL" | "WHISPER_LANGUAGE" | "WHISPER_GPU" | "WHISPER_THREADS"
+>;
 
 const TIMEOUT_MS = 600_000;
 const RATE = 16_000;
@@ -117,11 +120,12 @@ export function whisperArguments(settings: WhisperSettings & { WHISPER_MODEL: st
     `use_gpu=${settings.WHISPER_GPU ?? "false"}`,
     `destination=${OUTPUT}`,
     "format=json",
-    // With any max_len the filter splits only between words, so 1 gives one word per line.
+    // Since FFmpeg 9 the filter splits only between words, so 1 gives one word per line.
     "max_len=1",
   ].join(":");
   return [
     "-hide_banner", "-nostdin", "-loglevel", "error",
+    ...(settings.WHISPER_THREADS ? ["-filter_threads", String(settings.WHISPER_THREADS)] : []),
     "-f", "s16le", "-ar", String(RATE), "-ac", "1", "-i", INPUT,
     "-af", `asetnsamples=n=${(RATE * PIECE_MS) / 1000}:p=0,whisper=${filter}`,
     "-f", "null", "-",
@@ -215,9 +219,11 @@ export function toWords(lines: Line[], windows: Window[], durationMs: number): T
   return words;
 }
 
-const program = (settings: WhisperSettings) =>
+const program = (settings: WhisperSettings) => {
+  const file = settings.WHISPER_FFMPEG_PATH ?? settings.FFMPEG_PATH;
   // The job runs in its own folder, so a relative path must be resolved here.
-  /[\\/]/.test(settings.FFMPEG_PATH) ? path.resolve(settings.FFMPEG_PATH) : settings.FFMPEG_PATH;
+  return /[\\/]/.test(file) ? path.resolve(file) : file;
+};
 
 function processError(error: unknown): unknown {
   if (!(error instanceof ProcessError)) return error;
@@ -232,13 +238,16 @@ export async function checkWhisper(settings: WhisperSettings, signal?: AbortSign
   if (!model) throw new SttError("not_configured");
   const file = await stat(model).catch(() => null);
   if (!file?.isFile() || file.size === 0) throw new SttError("no_model");
-  const help = await runProcess(program(settings), ["-hide_banner", "-h", "filter=whisper"], {
+  let banner = "";
+  const help = await runProcess(program(settings), ["-h", "filter=whisper"], {
     timeoutMs: 30_000,
+    onErrors: (text) => (banner = text),
     ...(signal ? { signal } : {}),
   }).catch((error: unknown) => {
     throw processError(error);
   });
-  if (!help.includes("Filter whisper")) throw new SttError("no_whisper_filter");
+  // FFmpeg 8 has the filter too, but cuts words in pieces ("in", "vo", "ices").
+  if (!help.includes("Filter whisper") || /^ffmpeg version n?8\./m.test(banner)) throw new SttError("no_whisper_filter");
   return model;
 }
 
@@ -256,6 +265,8 @@ export const whisper = async (
     let errors = "";
     await runProcess(program(env), whisperArguments({ ...env, WHISPER_MODEL: model }), {
       cwd: directory,
+      // Faces are looked for at the same time. Threads that wait must sleep, not spin.
+      env: { OMP_WAIT_POLICY: "passive" },
       signal,
       timeoutMs: TIMEOUT_MS,
       onErrors: (text) => (errors = text),

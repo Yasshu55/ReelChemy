@@ -17,13 +17,13 @@ const { readyProject, edit, move, post, versionsOf, row } = historyTools(env, db
 it("rejects a bad edit as a whole and logs what it named", async () => {
   const project = await readyProject();
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  const unknown = { op: "remove_sfx", id: "sfx_nope\nforged line" } as const;
+  const unknown = { op: "remove_overlay", id: "overlay_nope\nforged line" } as const;
   expect(await edit(project, patchOf(setText("ok"), unknown))).toMatchObject({
     status: 422,
-    error: "unknown_sfx",
+    error: "unknown_overlay",
   });
   expect(warn.mock.calls).toEqual([
-    ['edit rejected: unknown_sfx at 1, "sfx_nope\\nforged line"'],
+    ['edit rejected: unknown_overlay at 1, "overlay_nope\\nforged line"'],
   ]);
   const { keepSegments } = (await versionsOf(project.id))[0]!.edlJson;
   const erase = keepSegments.map(({ id: segmentId }) => ({

@@ -30,7 +30,7 @@ Modal's Starter plan has no monthly fee and includes $30 of compute a month ([pr
 
 ## Check the image
 
-Builds the image on Modal and checks it from the inside, without secrets and with the network off: Chrome, FFmpeg, fonts for ten languages, the bundle, no private files, and one whole export. The first build takes several minutes.
+Builds the image on Modal and checks it from the inside, without secrets and with the network off: Chrome, FFmpeg, fonts for ten languages, the bundle, no private files, Whisper with 11 s of real speech, and one whole export. The first build takes about ten minutes, most of it for Whisper.
 
 ```powershell
 pnpm exec vitest run tests/container.live.test.ts
@@ -50,9 +50,23 @@ node scripts/modal-secret.ts https://your-web-app.example
 python -m modal deploy workers/media-worker/modal_app.py
 ```
 
-The first command sends only the seven settings the worker uses, and prints their names. Modal does not get the storage keys, the database address or the sign-in keys. Run both again after a key or the address changes.
+The first command sends only the settings the worker uses, and prints their names. Modal does not get the storage keys, the database address or the sign-in keys. Run both again after a key or the address changes.
 
 `deploy` prints the endpoint's address, like `https://name--reelchemy-worker-web.modal.run`. The web app needs it as `WORKER_ORIGIN`.
+
+## Whisper on Modal
+
+The image can write down speech by itself, free of any speech provider's price. It needs no key and no setting in the worker. To offer it in the start box, name it in the settings of the web app:
+
+```
+STT_PROVIDERS=deepgram,whisper
+```
+
+- It is a second, very small FFmpeg 9.1 with whisper.cpp 1.9.6 in `/opt/whisper` (20 MB) and the model `small` in 8 bits (264 MB). Everything else still uses Debian's FFmpeg, so no other job changes.
+- `small` was chosen by measuring on 4 processor threads: 60 s of English speech took 12 s with `small`, `small` in 8 bits needed the same time at half the size, and `large-v3-turbo` took 67 to 88 s. With turbo a video of five minutes could run past the limit of ten minutes for Whisper.
+- **Use it for clear English.** In a small trial with four Hindi sentences it got about half of the words wrong. Use Sarvam or Deepgram for Indian languages.
+- `WHISPER_LANGUAGE` in `.env.local` is sent along, for example `en`. Paths on your computer and `WHISPER_GPU` are not.
+- For another model, change `MODEL` and `MODEL_SHA256` in the `Dockerfile`, and the file name in `WHISPER_MODEL` there.
 
 ## Test it with the web app on this computer
 

@@ -22,7 +22,7 @@ interface Master {
 }
 
 /** How much each frame differs from the one before. */
-async function readScores({ FFMPEG_PATH }: Pick<WorkerEnv, "FFMPEG_PATH">, file: string, signal: AbortSignal): Promise<number[]> {
+export async function readScores({ FFMPEG_PATH }: Pick<WorkerEnv, "FFMPEG_PATH">, file: string, signal: AbortSignal): Promise<number[]> {
   const output = await runProcess(
     FFMPEG_PATH,
     ["-v", "error", "-nostdin", "-i", `file:${file}`, "-vf", "scale=160:-2,select='gte(scene,0)',metadata=print:key=lavfi.scene_score:file=-", "-f", "null", "-"],
@@ -45,9 +45,9 @@ export async function findPeople(
   env: Pick<WorkerEnv, "FFMPEG_PATH">,
   { masterFile, frames, picture }: Master,
   durationMs: number,
-  { signal }: { signal: AbortSignal },
+  { signal, scores: known }: { signal: AbortSignal; /** If they were read before. */ scores?: number[] },
 ): Promise<SeenShot[]> {
-  const scores = await readScores(env, masterFile, signal);
+  const scores = known ?? (await readScores(env, masterFile, signal));
   const every = frames <= SHORT_VIDEO_FRAMES ? OFTEN : SELDOM;
   // Also both ends of every shot, so that a short one is not missed.
   const ends = [...sureCuts(scores).flatMap((cut) => [cut - 1, cut]), frames - 1];

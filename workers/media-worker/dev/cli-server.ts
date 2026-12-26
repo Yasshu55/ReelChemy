@@ -10,18 +10,28 @@ import { MAX_CLOCK_SKEW_SECONDS, verifySignature } from "../src/transport.ts";
 import {
   assertLocalCliAllowed,
   createLocalCliProvider,
+  EFFORTS,
   LocalCliError,
   type LocalCliProvider,
 } from "./local-cli.ts";
 
 /** Pictures come as base64. */
-const MAX_BODY_BYTES = 12_000_000;
+const MAX_BODY_BYTES = 24_000_000;
 const MAX_AT_ONCE = 4;
-const MAX_IMAGES = 30;
+/** The stills of a reference video, SPEC.md §6.10. */
+const MAX_IMAGES = 40;
+/** Above everything in apps/web/src/lib/llm/limits.ts. */
+const MAX_OUTPUT_TOKENS = 64_000;
+const MAX_TIME_MS = 900_000;
+/** Node.js gives up on an answer that is silent for 300 s. */
+const SIGN_OF_LIFE_MS = 15_000;
 
 const RequestSchema = z.strictObject({
   jobId: z.uuid(),
   model: z.string(),
+  effort: z.enum(EFFORTS),
+  maxOutputTokens: z.int().min(1).max(MAX_OUTPUT_TOKENS),
+  timeoutMs: z.int().min(1).max(MAX_TIME_MS),
   system: z.string(),
   messages: z
     .array(
@@ -67,7 +77,7 @@ export function createCliServer({ env, provider, log = console.log }: {
   /** Accepted signatures and when they stop being valid. */
   const seen = new Map<string, number>();
 
-  async function handle(request: IncomingMessage, signal: AbortSignal): Promise<[number, object]> {
+  async function handle(request: IncomingMessage, signal: AbortSignal, onStart: () => void): Promise<[number, object]> {
     const { method = "", url = "" } = request;
     if (method === "GET" && url === "/health") return [200, { result: "ok" }];
     if (url !== "/llm") return [404, { error: "not_found" }];
@@ -93,8 +103,9 @@ export function createCliServer({ env, provider, log = console.log }: {
     if (running >= MAX_AT_ONCE) return [429, { error: "llm_limited" }];
     running += 1;
     try {
-      const { model, system, messages } = input;
-      return [200, await provider.generate({ model, system, messages, signal })];
+      onStart();
+      const { jobId: _, ...question } = input;
+      return [200, await provider.generate({ ...question, signal })];
     } catch (error) {
       const known = error instanceof LocalCliError ? error : new LocalCliError("llm_unavailable");
       log(`Local AI call failed. ${known.message}`);
@@ -107,11 +118,22 @@ export function createCliServer({ env, provider, log = console.log }: {
   const server = createServer((request, response) => {
     // Stops the program when the web app gives up or the server closes.
     const controller = new AbortController();
-    response.on("close", () => controller.abort());
-    handle(request, controller.signal)
+    let alive: NodeJS.Timeout | undefined;
+    response.on("close", () => {
+      clearInterval(alive);
+      controller.abort();
+    });
+    /** From here on the status is 200, also for a failure. JSON may begin with spaces. */
+    const onStart = () => {
+      response.writeHead(200, { "content-type": "application/json" });
+      response.write(" ");
+      alive = setInterval(() => response.write(" "), SIGN_OF_LIFE_MS);
+    };
+    handle(request, controller.signal, onStart)
       .catch((): [number, object] => [400, { error: "bad_request" }])
       .then(([status, result]) => {
-        response.writeHead(status, { "content-type": "application/json" });
+        clearInterval(alive);
+        if (!response.headersSent) response.writeHead(status, { "content-type": "application/json" });
         response.end(JSON.stringify(result));
       });
   });

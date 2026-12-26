@@ -22,14 +22,17 @@ import { sessionClient } from "@/lib/session-client";
 import { AutoEdit } from "./AutoEdit";
 import { Chat } from "./Chat";
 import { Controls } from "./Controls";
+import { Credits } from "./Credits";
 import { Export, lastJob } from "./Export";
 import { History } from "./History";
 import { Images } from "./Images";
 import { LeftOut } from "./LeftOut";
+import { Music } from "./Music";
 import { People } from "./People";
 import { Preview, type Trial } from "./Preview";
 import { useCutouts } from "./useCutouts";
 import { Transcript } from "./Transcript";
+import { Transitions } from "./Transitions";
 import { useAssets } from "./useAssets";
 
 const PROBLEMS: Record<ReadProblem, string> = {
@@ -222,9 +225,12 @@ function Workspace({
         />
         <Export project={project} snapshot={snapshot} job={job} setJob={setJob} />
         <Images projectId={projectId} images={images} />
+        <Music projectId={projectId} edl={edl} store={store} images={images} />
         <Chat snapshot={snapshot} store={store} />
         <People edl={edl} store={store} player={player} />
+        <Credits edl={edl} store={store} images={images} />
         <Controls edl={edl} store={store} />
+        <Transitions edl={edl} store={store} />
         <Transcript edl={edl} store={store} player={player} />
       </div>
     </div>

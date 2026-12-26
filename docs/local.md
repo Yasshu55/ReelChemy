@@ -41,6 +41,8 @@ If a tool is installed but not on `PATH`, set its full path in `FFMPEG_PATH` or 
 
 Install dependencies separately in Windows and WSL. The two need different native binaries, so they cannot share one `node_modules` folder.
 
+A warning such as `AI answer cut off: plan reached 32000 tokens` in the log of the web app means that a limit in `apps/web/src/lib/llm/limits.ts` is too small for the effort. Thinking counts toward these limits.
+
 ## Settings
 
 All processes read `.env.local` in the repository root, which git ignores. Each process validates only its own settings when it starts. Variables already set in your shell win over the file.
@@ -63,18 +65,19 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `WORKER_PORT` | worker | 1.7 | Optional, default 4100. Must match `WORKER_ORIGIN` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | web | 1.4 | Required. OAuth web client |
 | `DEEPGRAM_API_KEY` | worker | 1.10 | Needed only for projects that use Deepgram, the default |
-| `SARVAM_API_KEY` | worker, web | 1.11, 3.1 | Needed only for projects that use Sarvam, or for `LLM_PROVIDER=sarvam` |
+| `SARVAM_API_KEY` | worker | 1.11 | Needed only for projects whose speech is written down by Sarvam |
 | `WHISPER_MODEL` | worker | S8 | Needed only for projects that use Whisper. Full path of the ggml model file |
 | `WHISPER_LANGUAGE`, `WHISPER_GPU` | worker | S8 | Optional, default `auto` and `false` |
-| `STT_PROVIDER` | web, worker | S8 | Optional, default `deepgram`. Who writes down the speech of new uploads: `deepgram`, `sarvam` or `whisper`. With `whisper` the worker checks at start that it can run |
-| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and the automatic edit. Without a model a video gets captions and cuts only. `google`, `openrouter`, `cerebras`, `groq`, `sarvam`, `openai`, `anthropic`, `server` or `local-cli`. With `local-cli` the dashboard also offers Sonnet and Opus |
-| `LLM_MODELS` | web | S8 | Optional. Several models to choose from, see below. Wins over `LLM_PROVIDER` and `LLM_MODEL` |
-| `LLM_REASONING` | web | 3.1 | Optional, default `none`. Models that always think refuse `none`, so give those their lowest level |
+| `WHISPER_FFMPEG_PATH`, `WHISPER_THREADS` | worker | U.11 | Optional. An FFmpeg only for Whisper, and its number of threads. The container for Modal sets both |
+| `STT_PROVIDERS` | web | U.11 | Optional, such as `deepgram,whisper`. The providers that the worker is set up for. With two or more, the user can choose one for each video in the start box. Must include the default |
+| `STT_PROVIDER` | web, worker | S8 | Optional, default `deepgram`. Who writes down the speech of new uploads, unless the user chooses another: `deepgram`, `sarvam` or `whisper`. With `whisper` the worker checks at start that it can run |
+| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and the automatic edit. Without a model a video gets captions and cuts only. `anthropic`, `openai`, `google` or, in development, `local-cli`. `anthropic` and `local-cli` work without `LLM_MODEL`, and then use Claude Sonnet 5.6 |
+| `LLM_MODELS` | web | S8 | Optional. Several models in one list, see below. The first one is used. Wins over `LLM_PROVIDER` and `LLM_MODEL` |
+| `LLM_REASONING` | web | 3.1 | Optional, default `high`. How hard the model thinks. Claude, also in Claude Code, takes `low`, `medium`, `high`, `xhigh` and `max`. OpenAI also takes `none` and `minimal`, and Gemini all but `max`. One model may know fewer, and then the vendor refuses the call. `max` costs much more than `high` |
 | `LLM_VISION` | web | S8 | Optional, `true` or `false`: whether the one model can see. Default `true` for `anthropic` and `local-cli`, else `false` |
-| `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `CEREBRAS_API_KEY`, `GROQ_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | web | 3.1, S8 | Only the keys of the chosen vendors are needed |
-| `LLM_SERVER_URL`, `LLM_SERVER_KEY` | web | S8 | For `server`. A base URL such as `http://localhost:11434/v1`. Plain http only on this computer and outside production. The key is optional |
+| `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | web | 3.1, S8 | Only the keys of the chosen vendors are needed |
 | `ALLOW_LOCAL_CLI_LLM` | web, local AI | 3.2 | Development only. Must be exactly `true` for `LLM_PROVIDER=local-cli` |
-| `COVERR_API_KEY` | web | CF.3 | Optional. Clips for the automatic edit. Without it only photos from Wikimedia Commons are used |
+| `WIKIMEDIA_CONTACT` | web | U.6 | Optional. An email address or an `https` address. Photos and clips for the automatic edit come from Wikimedia Commons, which asks each program to name a contact. It is sent with every search and download. Without it nothing is searched. The web app passes it to the worker with each job, so Modal needs no setting for it |
 | `LOCAL_CLI_PATH` | local AI | 3.2 | Optional. Full path of `claude.exe` if it is not on PATH |
 | `LOCAL_CLI_PORT` | web, local AI | 3.2 | Optional, default 4101 |
 | `LANGFUSE_BASE_URL`, `LANGFUSE_PROJECT_ID`, `LANGFUSE_SECRET_KEY` | web | 3.4 | Optional, all three or none. Sends tokens, cost, time and result of each AI edit to Langfuse, never any text. The base URL depends on your region |
@@ -83,13 +86,47 @@ A setting takes effect once its ticket adds it to `apps/web/src/lib/env.ts` or `
 
 ### Choosing AI models
 
-`LLM_MODELS` is one line of JSON with 1 to 12 models. The first is the default, and the dashboard shows the choice "AI model" when there are two or more.
+The dashboard has no choice of a model. Set it in `.env.local`, and start the app again after a change:
 
 ```text
-LLM_MODELS='[{"id":"sonnet","name":"Claude Sonnet","provider":"anthropic","model":"claude-sonnet-5-6"},{"id":"opus","name":"Claude Opus","provider":"anthropic","model":"claude-opus-5-6","reasoning":"medium"},{"id":"gpt","name":"OpenAI","provider":"openai","model":"YOUR_MODEL","vision":true},{"id":"home","name":"On this computer","provider":"server","model":"llama3.2"}]'
+LLM_MODEL=claude-opus-5-6
+LLM_REASONING=high
 ```
 
-Each entry has `id` (up to 40 letters, digits, `.`, `_` or `-`), `name`, `provider` and `model`, and may have `vision` and `reasoning` (default `none`). Each needs the key of its vendor, and `server` needs `LLM_SERVER_URL`. Recommended Claude models are `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`. Claude can see unless `vision` is `false`, the other hosted models only with `"vision": true`. Ollama and LM Studio run a `server` model on your own computer.
+Instead, `LLM_MODELS` can hold 1 to 12 models as one line of JSON. The first one is used. A request to the API can name another. It wins over the two lines above, so leave it out if you use them.
+
+```text
+LLM_MODELS='[{"id":"sonnet","name":"Claude Sonnet","provider":"anthropic","model":"claude-sonnet-5-6"},{"id":"opus","name":"Claude Opus","provider":"anthropic","model":"claude-opus-5-6","reasoning":"medium"},{"id":"gpt","name":"OpenAI","provider":"openai","model":"YOUR_MODEL","vision":true}]'
+```
+
+Each entry has `id` (up to 40 letters, digits, `.`, `_` or `-`), `name`, `provider` and `model`, and may have `vision` and `reasoning` (default `high`, the same levels as `LLM_REASONING`). Each needs the key of its vendor. Recommended Claude models are `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`. Claude can see unless `vision` is `false`, the other hosted models only with `"vision": true`.
+
+### Comparing models
+
+1. On the dashboard write a name such as `invoices` into **Tag** and start. When the video is done, set the other model in `.env.local`, start the app again, and start the same raw clip with the same tag.
+2. Open **Costs and times** on the dashboard, or run `pnpm runs:report --tag invoices`. It prints the runs side by side and writes `runs-report.csv`. `--csv other.csv` and `--limit 20` are possible too.
+
+The script reads the database of `DATABASE_URL` in `.env.local`, for all users, and changes nothing in it. Migration 0013 must be applied first.
+
+The cost comes from the prices in `apps/web/src/lib/llm/prices.ts`, each with its page and day. Add a row there for another model. A short name such as `haiku` has no row, so use the full ID. Claude Code also reports a cost of its own, which stands in a line of its own. "At least" means that some calls did not say what they used, or that their model has no price. Calls from before migration 0013 have no cost by the table.
+
+### What the terminal shows
+
+The web app and the worker write one short line when a call begins and one when its answer is there, with the time and what came back:
+
+```text
+15:59:02 [speech] calling deepgram with 17.8 s of sound
+15:59:04 [speech] deepgram (nova-3) answered in 2.1 s: 61 words
+15:59:31 [ai] storyboard: asking claude-sonnet-5-6, effort high, 1 picture
+15:59:52 [wikimedia] answered in 0.8 s: 30 videos, 21 of a type and size that can be used
+15:59:58 [wikimedia] the AI looked at 2 clips and chose a file for 1
+```
+
+"3 ideas should change" is normal: some ideas of the AI broke a rule of the editor. The lines below it say which, and the AI is asked once to correct them. What still fails is left out of the video.
+
+To see the pictures that Wikimedia returned, open the finished video on the dashboard and then **What Wikimedia found**. It shows each search, the picture that the AI chose, the ones it rejected, and why. Edits from before this was added show nothing there.
+
+The IDs are the first 8 characters of the project or of the job. `lib/log.ts` in the web app and `src/log.ts` in the worker write them. Never log a key, a signed address, a prompt, a transcript or search words.
 
 ### Session and worker keys
 
@@ -106,10 +143,12 @@ To change the signing key without signing anyone out:
 For development, prompts can go to the Claude Code program on this computer instead of a paid API. It uses your own Claude sign-in and counts toward its limits.
 
 1. Install Claude Code and run `claude` once to sign in. A native `claude.exe` is needed. The `.cmd` file of an npm install is refused.
-2. In `.env.local` set `LLM_PROVIDER=local-cli`, `LLM_MODEL=haiku` and `ALLOW_LOCAL_CLI_LLM=true`. If `claude.exe` is not on PATH, also set `LOCAL_CLI_PATH`.
+2. In `.env.local` set `LLM_PROVIDER=local-cli` and `ALLOW_LOCAL_CLI_LLM=true`. The dashboard then offers Claude Sonnet 5.6 and Claude Opus 5.6. Set `LLM_MODEL`, such as `haiku`, to use only that model. If `claude.exe` is not on PATH, also set `LOCAL_CLI_PATH`. `LLM_REASONING` and the limits of each call reach the program as they are set.
 3. Run `pnpm dev`. It then also starts the local AI server on `127.0.0.1:4101`.
 
 The tool runs without tools, settings, MCP servers or your project folder, and an answer is refused if it reports any of them as active. The web app does not start in production with this provider.
+
+Its prompt cache is on, also if your own settings turn it off. A second call within 5 minutes reads the instructions from the cache.
 
 ## Accounts
 
@@ -143,13 +182,13 @@ Create one API key with each provider. Live transcription tests use paid credit.
 
 ### Whisper, on this computer
 
-A third speech provider. It is free, runs on your own computer and does not tell speakers apart. Modal cannot run it, because its container has an older FFmpeg.
+A third speech provider. It is free, runs in the media worker and does not tell speakers apart. The container for Modal brings its own, see [modal.md](modal.md). These steps are for your own computer.
 
-1. Check that FFmpeg has the filter: `ffmpeg -hide_banner -h filter=whisper`. It needs FFmpeg 8 or later built with whisper.cpp, such as the "full" build from gyan.dev.
+1. Check that FFmpeg has the filter: `ffmpeg -hide_banner -h filter=whisper`. It needs FFmpeg 9 or later built with whisper.cpp, such as the "full" build from gyan.dev.
 2. Download a model, for example `ggml-large-v3-turbo.bin` (about 1.6 GB) from <https://huggingface.co/ggerganov/whisper.cpp/tree/main>. Keep it outside the repository.
 3. In `.env.local` set `WHISPER_MODEL` to its full path, such as `D:\models\ggml-large-v3-turbo.bin`, set `STT_PROVIDER=whisper`, and restart `pnpm dev`.
 
-It counts for new uploads. A project keeps the provider it was uploaded with.
+`STT_PROVIDERS=deepgram,whisper` offers both under "Speech to text" in the start box, for each video. `STT_PROVIDER=whisper` makes it the default for new uploads. A project keeps the provider it was uploaded with.
 
 To compare it with a transcript that is already stored, without any paid call, run this in `workers/media-worker`:
 
@@ -193,7 +232,7 @@ pnpm exec vitest run tests/runtime.live.test.ts
 
 This takes about a minute and is free. It builds the app, makes the files that a deployment would upload, checks them, and runs them in workerd in production mode. The database, storage, media worker, AI and Langfuse are stand-ins, and it needs no `.env.local`. Port 4199 must be free.
 
-With `LIVE_SARVAM=1` and `SARVAM_API_KEY` set, it also sends one real AI edit, or two requests if the answer needs a repair. That uses Sarvam credit.
+With `LIVE_LLM=1`, `OPENAI_API_KEY` and `LLM_MODEL` set, it also sends one real AI edit, or two requests if the answer needs a repair. That uses OpenAI credit.
 
 To check only the files, for example before a deployment:
 

@@ -2,11 +2,15 @@ import {
   type Analysis,
   applyPatch,
   assetIdsOf,
+  type BuiltInElement,
+  builtIn,
   type EdlOperation,
   type EdlV1,
   extractFacts,
   FPS,
   MAX_FULL_CLIPS,
+  MAX_GENERATED,
+  MAX_GRAPHIC_FRAMES,
   mentionsNumber,
   type PatchErrorCode,
   partsOf,
@@ -18,12 +22,16 @@ import {
   SceneElementSchema,
   ScenePatchSchema,
   sceneStatus,
+  type Transition,
+  TRANSITIONS,
   type WordToken,
 } from "@reelchemy/edl";
 import {
   type Footage,
   FootageSchema,
   firstChoice,
+  type Graphic,
+  GraphicSchema,
   type Group,
   GroupAnswerSchema,
   type GroupKind,
@@ -58,6 +66,10 @@ export interface PlanContext {
   newClipId?: () => string;
   /** Clips that were asked for already. */
   footage?: readonly Footage[];
+  /** Names a graphic that a model will write. Without it, no scene may ask for one. */
+  newGraphicId?: () => string;
+  /** Graphics that were asked for already. */
+  graphics?: readonly Graphic[];
   /** Set if this is only a part of a longer video. */
   place?: PartPlace;
   /** The rules of the style, for the model. What it may use is in the document. */
@@ -68,14 +80,14 @@ export interface PlanContext {
 
 /** Applies some groups of a plan the way an approval does. */
 export function applyGroups(
-  { edl, analysis, images, proposalId, footage = [] }: PlanContext,
-  plan: Pick<Plan, "summary" | "groups" | "footage">,
+  { edl, analysis, images, proposalId, footage = [], graphics = [] }: PlanContext,
+  plan: Pick<Plan, "summary" | "groups" | "footage" | "graphics">,
   accepted: ReadonlySet<string>,
 ) {
   const { patch, operationIndexes } = toPatch(plan, accepted);
   const result = applyPatch(edl, patch, analysis, proposalId, {
     requestedBy: "director",
-    assetIds: [...images.map(({ id }) => id), ...[...footage, ...(plan.footage ?? [])].map(({ assetId }) => assetId)],
+    assetIds: [...images.map(({ id }) => id), ...[...footage, ...(plan.footage ?? []), ...graphics, ...(plan.graphics ?? [])].map(({ assetId }) => assetId)],
     operationIndexes,
   });
   return { patch, result };
@@ -88,22 +100,36 @@ const clip = (value: unknown, length: number) =>
   typeof value === "string" && value.trim().length > length ? `${value.trim().slice(0, length - 1)}…` : value;
 /** A word without its punctuation, to compare it. */
 const plain = (text: string) => text.toLowerCase().replaceAll("’", "'").replace(/[^\p{L}\p{M}\p{N}']+/gu, "");
-const without = (value: Json, key: string): Json => Object.fromEntries(Object.entries(value).filter(([k]) => k !== key));
+const without = <T extends object, K extends string>(value: T, key: K) => Object.fromEntries(Object.entries(value).filter(([k]) => k !== key)) as Omit<T, K>;
+
+/** What an answer asks for that is not there yet. */
+interface Wanted {
+  footage: Footage[];
+  graphics: Graphic[];
+}
+
+/** What may stand in for a generated graphic. The others need a layout of their own or a file that is still to be found. */
+export const STAND_INS: readonly BuiltInElement["kind"][] = ["evidence", "asset", "paper_stack", "comparison", "figure", "list", "phrase", "contrast", "steps", "curve", "icons", "chat"];
+const DRAWN_LAYOUTS: readonly unknown[] = ["split", "corner", "graphic"];
 
 /**
  * Settles what has one obvious meaning, so that it costs no second call:
  * missing empty fields, long sentences and the short names of images.
  */
-function tidyScene(scene: Json, context: PlanContext, wanted: Footage[]): Json {
+function tidyScene(scene: Json, context: PlanContext, wanted: Wanted): Json {
   const { edl } = context;
-  const all = (Array.isArray(scene.elements) ? scene.elements : []).map((element: unknown) => tidyElement(element, context, wanted));
+  const given: unknown[] = Array.isArray(scene.elements) ? scene.elements : [];
+  // A graphic that is drawn for the scene stands alone. Elsewhere what stands in for it is used at once.
+  const canDraw = given.length === 1 && DRAWN_LAYOUTS.includes(scene.layout);
+  const all = given.map((element) => tidyElement(element, canDraw ? context : without(context, "newGraphicId"), wanted));
   // They fill the picture, so nothing else fits next to them.
   const alone = all.find((element: unknown) => isObject(element) && (element.kind === "giant" || element.kind === "chapter"));
   const [giant, chapter] = ["giant", "chapter"].map((kind) => isObject(alone) && alone.kind === kind);
   const elements = alone ? [alone] : all;
   const only = (...kinds: unknown[]) => elements.length > 0 && elements.every((one: unknown) => isObject(one) && kinds.includes(one.kind));
   const isFilling = only("clip") && elements.length <= (scene.layout === "cover" ? MAX_FULL_CLIPS : scene.layout === "band" ? 1 : 0);
-  const heading = typeof scene.heading === "string" ? scene.heading : null;
+  const isDrawn = all.some((element) => isObject(element) && element.kind === "generated");
+  const heading = isDrawn ? null : typeof scene.heading === "string" ? scene.heading : null;
   const reveals = alone ? [] : tidyReveals(scene.reveals, elements);
   const used = [
     isObject(scene.framing) ? scene.framing.wordId : null,
@@ -115,7 +141,9 @@ function tidyScene(scene: Json, context: PlanContext, wanted: Footage[]): Json {
   ];
   const tidied: Json = {
     // A scene never carries an ID of its own.
-    ...without(tidyEnds(scene, edl.words, used), "id"),
+    ...without(without(tidyEnds(scene, edl.words, used), "id"), "transition"),
+    // Decoration too. Null and names that do not exist mean the usual one.
+    ...(TRANSITIONS.includes(scene.transition as Transition) ? { transition: scene.transition } : {}),
     purpose: clip(scene.purpose, 120),
     // Beside a graphic, words alone leave an empty page until they are said.
     // The other way round, a graphic would lie on the face.
@@ -132,8 +160,9 @@ function tidyScene(scene: Json, context: PlanContext, wanted: Footage[]): Json {
   return alone || isFilling || tidied.layout === "speaker" ? tidied : openOnContent(tidied, edl.words);
 }
 
-function tidyElement(value: unknown, { edl, images, newClipId }: PlanContext, wanted: Footage[]): unknown {
+function tidyElement(value: unknown, context: PlanContext, wanted: Wanted): unknown {
   if (!isObject(value)) return value;
+  const { edl, images, newClipId, newGraphicId, graphics = [], place } = context;
   const { words } = edl;
   const idOf = (name: unknown) => images.find((_, index) => imageName(index) === name)?.id ?? name;
   let element = findWords({ version: 1, ...value }, words);
@@ -190,13 +219,28 @@ function tidyElement(value: unknown, { edl, images, newClipId }: PlanContext, wa
       if (!newClipId) return rest;
       const footage = FootageSchema.safeParse({ assetId: newClipId(), search: clip(search, 80), named: named === true });
       if (!footage.success) return rest;
-      wanted.push(footage.data);
+      wanted.footage.push(footage.data);
       return { ...rest, assetId: footage.data.assetId };
+    }
+    case "generated": {
+      const { instead, shows, wordIds, version } = element;
+      const other = tidyElement(instead, context, wanted);
+      if (!isObject(other) || !(STAND_INS as readonly unknown[]).includes(other.kind)) return { kind: "generated", version, assetId: NO_FILM, wordIds, timing: "", instead: null };
+      const isFull = graphics.length + wanted.graphics.length >= (place?.graphics ?? MAX_GENERATED);
+      const graphic = newGraphicId && !isFull ? GraphicSchema.safeParse({ assetId: newGraphicId(), shows: clip(shows, 400) }).data : undefined;
+      if (!graphic || !Array.isArray(wordIds) || wordIds.length === 0) return other;
+      wanted.graphics.push(graphic);
+      return { kind: "generated", version, assetId: graphic.assetId, wordIds: wordIds.slice(0, MAX_DRAWN_WORDS), timing: "", instead: other };
     }
     default:
       return element;
   }
 }
+
+/** Only so that the message is about what is really wrong. */
+const NO_FILM = "00000000-0000-4000-8000-000000000000";
+/** As many as the document allows. */
+const MAX_DRAWN_WORDS = 16;
 
 /**
  * Models copy text well and miscount IDs. So where an answer also says the
@@ -244,7 +288,8 @@ function tidyReveals(reveals: unknown, elements: readonly unknown[]): unknown[] 
   const seen = new Set<string>();
   return (Array.isArray(reveals) ? reveals : []).flatMap((value: unknown) => {
     if (!isObject(value)) return [value];
-    const reveal: Json = { part: 0, sound: null, ...value };
+    // There are no sounds anymore. A model that still sends one means the reveal.
+    const reveal: Json = { part: 0, ...value, sound: null };
     const element = elements[Number(reveal.element)];
     // A clip learns its size later. An element that cannot be read fails with its own message.
     const read = SceneElementSchema.safeParse(isObject(element) && element.kind === "clip" ? { ...element, treatment: "photo" } : element);
@@ -299,7 +344,7 @@ function tidyCaptions(operations: readonly unknown[], words: readonly WordToken[
   return [...others, ...all.filter(isPlain), ...all.filter((look) => !isPlain(look))];
 }
 
-function tidyGroup(group: unknown, context: PlanContext, wanted: Footage[]): unknown {
+function tidyGroup(group: unknown, context: PlanContext, wanted: Wanted): unknown {
   if (!isObject(group)) return group;
   const { words } = context.edl;
   const given = (Array.isArray(group.operations) ? group.operations : []).map((operation: unknown) => findWords(operation, words));
@@ -410,7 +455,7 @@ function sceneObjection(group: Pick<Group, "operations">, after: EdlV1): string 
   if (uses && !uses.layouts.includes(scene.layout)) {
     return `the style of this video has no layout "${scene.layout}". Use one of these: ${uses.layouts.join(", ")}`;
   }
-  const foreign = scene.elements.find(({ kind }) => uses && !uses.graphics.includes(kind));
+  const foreign = scene.elements.flatMap((element) => [element, builtIn(element)]).find(({ kind }) => uses && !uses.graphics.includes(kind));
   if (foreign) return `the style of this video has no element "${foreign.kind}". Use one of these: ${uses!.graphics.join(", ")}`;
   for (const phrase of scene.elements.flatMap(phrasesOfElement)) {
     const first = heard.indexOf(phrase[0]!);
@@ -428,6 +473,9 @@ function sceneObjection(group: Pick<Group, "operations">, after: EdlV1): string 
   if (title.length > MOST_CHAPTER_LETTERS) return `the title of a chapter has at most ${MOST_CHAPTER_LETTERS} letters, and this one has ${title.length}. Take only the words that name the part`;
   const status = sceneStatus(after).get(after.scenes?.find((one) => one.firstWordId === scene.firstWordId)?.id ?? "");
   if (!status?.active) return null;
+  if (scene.elements.some(({ kind }) => kind === "generated") && status.endFrame - status.startFrame > MAX_GRAPHIC_FRAMES) {
+    return `a generated graphic lasts at most ${MAX_GRAPHIC_FRAMES / FPS} seconds. End the scene earlier`;
+  }
   const mustRead = scene.layout !== "speaker" && scene.elements.some(({ kind }) => !SEEN_AT_ONCE.includes(kind));
   if (mustRead && status.endFrame - status.startFrame < LEAST_SECONDS * FPS) {
     return `the scene is over in less than ${LEAST_SECONDS} seconds, which nobody can read. Let it cover more of the words around it, or leave the group out`;
@@ -453,6 +501,8 @@ const LEAST_KINDS = 4;
 interface Shown {
   id: string;
   kinds: SceneElement["kind"][];
+  /** What may be shown in place of a generated graphic. */
+  spare: SceneElement["kind"][];
   startFrame: number;
 }
 /** The scenes that show a graphic, in the order of the video. A name on the speaker is none, and a takeaway next to a graphic only goes with it. */
@@ -463,7 +513,7 @@ function shownScenes(edl: EdlV1): Shown[] {
     const all = elements.map(({ kind }) => kind).filter((kind) => kind !== "card");
     const graphics = all.filter((kind) => kind !== "takeaway");
     const kinds = graphics.length > 0 ? graphics : all;
-    return state?.active && kinds.length > 0 ? [{ id, kinds, startFrame: state.startFrame }] : [];
+    return state?.active && kinds.length > 0 ? [{ id, kinds, spare: elements.flatMap((element) => (element.kind === "generated" ? [element.instead.kind] : [])), startFrame: state.startFrame }] : [];
   });
 }
 
@@ -477,8 +527,9 @@ export function repetition(edl: EdlV1, firstWordId: string): string | null {
   const at = shown.findIndex((scene) => scene.id === id);
   const scene = shown[at];
   if (!scene) return null;
-  const has = (index: number, kind: SceneElement["kind"]) => shown[index]?.kinds.includes(kind) ?? false;
-  for (const kind of new Set(scene.kinds)) {
+  const allOf = ({ kinds, spare }: Shown) => [...kinds, ...spare];
+  const has = (index: number, kind: SceneElement["kind"]) => shown[index] !== undefined && allOf(shown[index]).includes(kind);
+  for (const kind of new Set(allOf(scene))) {
     // Between two chapters there may be only the speaker. They have a distance of their own.
     if (kind === "chapter") continue;
     const [before, after] = [has(at - 1, kind), has(at + 1, kind)];
@@ -488,7 +539,7 @@ export function repetition(edl: EdlV1, firstWordId: string): string | null {
     }
   }
   const isNear = (kind: SceneElement["kind"], seconds: number) =>
-    scene.kinds.includes(kind) && shown.some((other) => other !== scene && other.kinds.includes(kind) && Math.abs(other.startFrame - scene.startFrame) < seconds * FPS);
+    allOf(scene).includes(kind) && shown.some((other) => other !== scene && allOf(other).includes(kind) && Math.abs(other.startFrame - scene.startFrame) < seconds * FPS);
   if (isNear("list", LIST_EVERY_SECONDS)) {
     return `there is another "list" less than a minute away. Use steps, icons or a contrast if that is what the words say, or leave the group out`;
   }
@@ -521,6 +572,32 @@ export function monotony(edl: EdlV1): { firstWordIds: string[]; kinds: string[] 
   });
   const ids = new Set(repeated.slice(0, missing).map(({ id }) => id));
   return { firstWordIds: (edl.scenes ?? []).flatMap(({ id, firstWordId }) => (ids.has(id) ? [firstWordId] : [])), kinds };
+}
+
+/** These move the whole picture, so two in a row make a viewer restless. */
+const LIVELY: readonly (Transition | undefined)[] = ["slide", "zoom"];
+
+/** Leaves the usual transition to every new scene that follows or comes before a lively one. The others stay as they are. */
+function calmTransitions(added: readonly Group[], others: readonly Group[], { words }: Pick<EdlV1, "words">): Group[] {
+  const at = new Map(words.map(({ id }, index) => [id, index]));
+  const begins = (group: Group) => at.get(sceneOf(group)?.firstWordId ?? "") ?? -1;
+  const inOrder = [...others, ...added].filter((group) => sceneOf(group)).sort((a, b) => begins(a) - begins(b));
+  const calmed = new Set<Group>();
+  const isLively = (group: Group | undefined) => group !== undefined && !calmed.has(group) && LIVELY.includes(sceneOf(group)?.transition);
+  inOrder.forEach((group, index) => {
+    if (!added.includes(group) || !isLively(group)) return;
+    const next = inOrder[index + 1];
+    if (isLively(inOrder[index - 1]) || (next && others.includes(next) && isLively(next))) calmed.add(group);
+  });
+  return added.map((group) => {
+    if (!calmed.has(group)) return group;
+    const operations = group.operations.map((operation): EdlOperation => {
+      if (operation.op !== "add_scene") return operation;
+      const { transition: _, ...scene } = operation.scene;
+      return { ...operation, scene };
+    });
+    return { ...group, operations };
+  });
 }
 
 /** A scene that shows just what is there without it. */
@@ -561,6 +638,7 @@ const HINTS: Record<string, string> = {
   "this layout needs an element":
     "this layout needs an element. Add a takeaway of words that are said in this scene, or use the layout \"speaker\" with a movement",
   "Too small: expected array to have >=1 items": "nothing is left here. If this was emphasis, choose phrases of 1 to 4 words, not whole sentences",
+  "Invalid input: expected object, received null": `"instead" must be one complete element of these kinds: ${STAND_INS.join(", ")}`,
   "Invalid UUID": "there is no such image. Use a takeaway instead, or leave the group out",
   "Invalid input: expected string, received undefined": "something required is missing here",
 };
@@ -572,6 +650,8 @@ export interface PlanReading {
   groups: Group[];
   /** The clips that these ideas need and that are not found yet. */
   footage: Footage[];
+  /** The same for graphics that a model has to write. */
+  graphics: Graphic[];
   /** One line for everything that was refused. */
   problems: string[];
   /** How many ideas were refused. */
@@ -599,11 +679,12 @@ export function readPlan(
   if (!answer.success) {
     const issue = answer.error.issues[0];
     const problem = parseJson(text) === undefined ? "It is not valid JSON." : `${issue?.path.join(".") || "answer"}: ${issue?.message}`;
-    return { summary: null, groups: [], footage: [], problems: [problem], dropped: 0, refused: [], dull: [] };
+    return { summary: null, groups: [], footage: [], graphics: [], problems: [problem], dropped: 0, refused: [], dull: [] };
   }
 
   const { summary, groups: raw } = answer.data;
-  const footage: Footage[] = [];
+  const wanted: Wanted = { footage: [], graphics: [] };
+  const { footage, graphics } = wanted;
   const problems: string[] = [];
   const refused: number[] = [];
   const refuse = (position: number, reason: string) => {
@@ -612,7 +693,7 @@ export function readPlan(
   };
   const read = raw.flatMap((value, index) => {
     const position = positions[index] ?? index;
-    const parsed = GroupAnswerSchema.safeParse(tidyGroup(value, context, footage));
+    const parsed = GroupAnswerSchema.safeParse(tidyGroup(value, context, wanted));
     if (!parsed.success) {
       const issues = parsed.error.issues.slice(0, 3).map(({ path, message }) => `${path.join(".")}: ${HINTS[message] ?? message}`);
       refuse(position, issues.join("; "));
@@ -646,11 +727,11 @@ export function readPlan(
     const sure = firstChoice(groups);
     const isDoubtful = group.needs.some((id) => !sure.has(id));
     const together = withNeeds(next, isDoubtful ? new Set() : sure, group.id);
-    if (footageOf(next, footage).length + (context.footage?.length ?? 0) > (context.place?.clips ?? MAX_FOOTAGE)) {
+    if (shownOf(next, footage).length + (context.footage?.length ?? 0) > (context.place?.clips ?? MAX_FOOTAGE)) {
       refuse(position, `there are at most ${context.place?.clips ?? MAX_FOOTAGE} clips from the library`);
       continue;
     }
-    const { result } = applyGroups(context, { summary, groups: next, footage }, together);
+    const { result } = applyGroups(context, { summary, groups: next, footage, graphics }, together);
     if (!result.ok) {
       const { code, reference, message } = result.error;
       refuse(position, `${ADVICE[code] ?? message}${reference ? ` (${reference.slice(0, 60)})` : ""}`);
@@ -668,10 +749,10 @@ export function readPlan(
     }
     groups = judgement === "loss" ? [...groups, { ...group, uncertain: true }] : next;
   }
-  const added = groups.slice(others.length);
+  const added = calmTransitions(groups.slice(others.length), others, edl);
   const dull: number[] = [];
   // Only once, because an answer to this may say that the words allow nothing else.
-  const applied = positions.length === 0 && others.length === 0 ? applyGroups(context, { summary, groups, footage }, firstChoice(groups)).result : null;
+  const applied = positions.length === 0 && others.length === 0 ? applyGroups(context, { summary, groups, footage, graphics }, firstChoice(groups)).result : null;
   const alike = applied?.ok ? monotony(applied.edl) : null;
   for (const { position, group } of alike ? read : []) {
     const firstWordId = sceneOf(group)?.firstWordId;
@@ -679,13 +760,13 @@ export function readPlan(
     dull.push(position);
     problems.push(`groups.${position}: this works, but the video shows only ${alike!.kinds.join(", ")}. Show these words with a kind that is not among them, if one says it better`);
   }
-  return { summary, groups: added, footage: footageOf(added, footage), problems, dropped: refused.length, refused, dull };
+  return { summary, groups: added, footage: shownOf(added, footage), graphics: shownOf(added, graphics), problems, dropped: refused.length, refused, dull };
 }
 
-/** Only the clips that these ideas still show. */
-export function footageOf(groups: readonly Group[], footage: readonly Footage[]): Footage[] {
+/** Only the clips or graphics that these ideas still show. */
+export function shownOf<T extends { assetId: string }>(groups: readonly Group[], wanted: readonly T[]): T[] {
   const shown = new Set(groups.flatMap((group) => sceneOf(group)?.elements ?? []).flatMap(assetIdsOf));
-  return footage.filter(({ assetId }) => shown.has(assetId));
+  return wanted.filter(({ assetId }) => shown.has(assetId));
 }
 
 /**
@@ -705,14 +786,18 @@ export function readCorrections(text: string, context: PlanContext, first: PlanR
   const positions = [...asked, ...Array.from({ length: additions }, (_, index) => free + index)];
   const isDull = ({ id }: Group) => first.dull.some((position) => id === `g${position + 1}`);
   const kept = first.groups.filter((group) => !isDull(group));
-  const { groups: corrected, footage: more, problems } = readPlan(text, { ...context, footage: first.footage }, kept, positions);
-  const footage = [...first.footage, ...more];
+  const known = { footage: first.footage, graphics: shownOf(kept, first.graphics) };
+  const { groups: corrected, problems, ...more } = readPlan(text, { ...context, ...known }, kept, positions);
+  const footage = [...first.footage, ...more.footage];
+  const graphics = [...first.graphics, ...more.graphics];
   const numberOf = ({ id }: Group) => Number(id.slice(1));
   const inOrder = (list: readonly Group[]) => [...list].sort((a, b) => ORDER[a.kind] - ORDER[b.kind] || numberOf(a) - numberOf(b));
   const works = (list: readonly Group[]) => {
     // They were tried last, but are applied in this order.
-    const { result } = applyGroups(context, { summary: first.summary ?? "", groups: [...list], footage }, firstChoice(list));
-    return result.ok && (result.edl.scenes ?? []).every(({ firstWordId }) => repetition(result.edl, firstWordId) === null);
+    const { result } = applyGroups(context, { summary: first.summary ?? "", groups: [...list], footage, graphics }, firstChoice(list));
+    // An old one may come back next to those that were made for its place.
+    const isWithin = shownOf(list, graphics).length <= (context.place?.graphics ?? MAX_GENERATED);
+    return isWithin && result.ok && (result.edl.scenes ?? []).every(({ firstWordId }) => repetition(result.edl, firstWordId) === null);
   };
   // An idea that was only dull comes back if nothing took its place. Two of
   // them may only work together, so the largest set that works counts.
@@ -724,7 +809,7 @@ export function readCorrections(text: string, context: PlanContext, first: PlanR
     .find(works);
   if (!groups) return first;
   const isBack = (position: number) => groups.some(({ id }) => id === `g${position + 1}`);
-  return { ...first, groups, footage: footageOf(groups, footage), problems, dropped: asked.filter((position) => !isBack(position)).length, dull: [] };
+  return { ...first, groups, footage: shownOf(groups, footage), graphics: shownOf(groups, graphics), problems, dropped: asked.filter((position) => !isBack(position)).length, dull: [] };
 }
 
 /**
@@ -744,10 +829,10 @@ export function readBetter(text: string, context: PlanContext, first: PlanReadin
 export function withoutWeak(context: PlanContext, reading: PlanReading, ids: readonly string[]): PlanReading {
   return ids.reduce((all, id) => {
     const groups = all.groups.filter((group) => group.id !== id).map((group) => ({ ...group, needs: group.needs.filter((need) => need !== id) }));
-    const { result } = applyGroups(context, { summary: "x", groups, footage: all.footage }, firstChoice(groups));
+    const { result } = applyGroups(context, { summary: "x", groups, footage: all.footage, graphics: all.graphics }, firstChoice(groups));
     // Two scenes of one kind may now meet.
     const works = groups.length > 0 && result.ok && (result.edl.scenes ?? []).every(({ firstWordId }) => repetition(result.edl, firstWordId) === null);
-    return works ? { ...all, groups, footage: footageOf(groups, all.footage) } : all;
+    return works ? { ...all, groups, footage: shownOf(groups, all.footage), graphics: shownOf(groups, all.graphics) } : all;
   }, reading);
 }
 

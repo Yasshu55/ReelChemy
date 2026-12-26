@@ -17,12 +17,12 @@ const web = path.resolve(import.meta.dirname, "../apps/web");
 export const MAX_GZIP_BYTES = 3 * 1024 * 1024;
 
 /** Our own code that may reach the server. */
-const OWN_CODE = /^(apps\/web\/src|packages\/(edl|remotion)\/src)\//;
+const OWN_CODE = /^(apps\/web\/src|packages\/(edl|editorial|remotion)\/src)\//;
 const FORBIDDEN_PACKAGES = [
   /^@remotion\/(renderer|bundler|cli|lambda|compositor)/,
   /ffmpeg|ffprobe/,
   /^(execa|cross-spawn|tinyspawn|node-pty|shelljs)$/,
-  /^(playwright|puppeteer|vitest|@electric-sql\/pglite|esbuild|wrangler|miniflare)/,
+  /^(playwright|puppeteer|vitest|@electric-sql\/pglite|esbuild|acorn|wrangler|miniflare)/,
   /^(pg|postgres|ws)$/,
 ];
 /** Text that only the media worker and the local AI tool contain. */

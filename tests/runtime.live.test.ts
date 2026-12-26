@@ -2,8 +2,8 @@
 // in production mode. The database, storage, worker and Langfuse are stand-ins.
 // Needs Linux or WSL. See docs/local.md.
 //
-// With LIVE_SARVAM=1 and SARVAM_API_KEY it also sends one real AI edit, which
-// uses paid credit.
+// With LIVE_LLM=1, OPENAI_API_KEY and LLM_MODEL it also sends one real AI edit,
+// which uses paid credit.
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
@@ -31,8 +31,9 @@ const root = path.resolve(import.meta.dirname, "..");
 const web = path.join(root, "apps/web");
 const ORIGIN = "https://app.offline.example";
 const WORKER = "https://worker.offline.example";
-const live = process.env.LIVE_SARVAM === "1";
-if (live && !process.env.SARVAM_API_KEY) throw new Error("LIVE_SARVAM=1 needs SARVAM_API_KEY");
+const live = process.env.LIVE_LLM === "1";
+if (live && !(process.env.OPENAI_API_KEY && process.env.LLM_MODEL)) throw new Error("LIVE_LLM=1 needs OPENAI_API_KEY and LLM_MODEL");
+const MODEL = (live && process.env.LLM_MODEL) || "offline-model";
 
 const settings = {
   ...fakeAuthSettings(),
@@ -44,9 +45,9 @@ const settings = {
   R2_ACCESS_KEY_ID: "b".repeat(32),
   R2_SECRET_ACCESS_KEY: "c".repeat(64),
   R2_BUCKET: "reelchemy-offline",
-  LLM_PROVIDER: "sarvam",
-  LLM_MODEL: "sarvam-105b",
-  SARVAM_API_KEY: (live && process.env.SARVAM_API_KEY) || "offline-sarvam-key",
+  LLM_PROVIDER: "openai",
+  LLM_MODEL: MODEL,
+  OPENAI_API_KEY: (live && process.env.OPENAI_API_KEY) || "offline-openai-key",
   LANGFUSE_BASE_URL: "https://langfuse.offline.example",
   LANGFUSE_PROJECT_ID: "offline-project",
   LANGFUSE_SECRET_KEY: "offline-langfuse-key",
@@ -72,9 +73,9 @@ let standIn: ChildProcess;
 let workerd: Miniflare;
 let db: Db;
 let bundle: ReturnType<typeof checkBundle>;
-/** The next AI edit goes to the real Sarvam. */
-let askSarvam = false;
-let sarvamCalls = 0;
+/** The next AI edit goes to the real vendor. */
+let askVendor = false;
+let vendorCalls = 0;
 const jobs: DispatchedJob[] = [];
 const refused: string[] = [];
 
@@ -88,10 +89,10 @@ async function outside(request: Request): Promise<Response> {
   }
   const headers = Object.fromEntries([...request.headers].filter(([name]) => name !== "host" && name !== "content-length"));
   let target: string;
-  if (askSarvam && url.href === "https://api.sarvam.ai/v1/chat/completions") {
-    sarvamCalls += 1;
+  if (askVendor && url.href === "https://api.openai.com/v1/chat/completions") {
+    vendorCalls += 1;
     target = url.href;
-  } else if (/(^|\.)(offline\.example|r2\.cloudflarestorage\.com)$|^api\.sarvam\.ai$/.test(url.hostname)) {
+  } else if (/(^|\.)(offline\.example|r2\.cloudflarestorage\.com)$|^api\.openai\.com$/.test(url.hostname)) {
     target = `${STAND_IN}/${url.hostname}${url.pathname}${url.search}`;
   } else {
     refused.push(url.hostname);
@@ -306,7 +307,7 @@ describe("in workerd", { timeout: 60_000 }, () => {
       return answer;
     };
     const routes: [string, () => Promise<{ status: number }>, number][] = [
-      ["a static file", () => user.call("/sfx/pop.wav"), 100],
+      ["a static file", () => user.call("/fonts/Anton.ttf"), 100],
       ["GET jwks.json, no database", () => user.call("/.well-known/jwks.json"), 100],
       ["GET /login, signed out", () => workerd.dispatchFetch(`${ORIGIN}/login`).then(async (r) => (await r.text(), r)), 100],
       ["GET /dashboard", () => user.call("/dashboard"), 100],
@@ -330,26 +331,26 @@ describe("in workerd", { timeout: 60_000 }, () => {
     expect(rows.every(({ cpuMs }) => cpuMs > 0)).toBe(true);
   });
 
-  it.runIf(live)("gets one real edit from sarvam-105b", { timeout: 130_000 }, async () => {
+  it.runIf(live)("gets one real edit from the model of the settings", { timeout: 130_000 }, async () => {
     const user = await signIn();
     const { id, current } = await makeProject(user);
-    askSarvam = true;
+    askVendor = true;
     const prompt = "Make the captions yellow and add a short title at the start.";
     const edited = await user
       .call<EditState & { summary: string; error?: string }>(
         `/api/projects/${id}/edl/prompt`,
         promptBody(current.versionId, prompt),
       )
-      .finally(() => (askSarvam = false));
+      .finally(() => (askVendor = false));
     const [run] = await db.select().from(pipelineRuns).where(eq(pipelineRuns.stage, "ai_patch")).then((runs) => runs.filter((r) => r.projectId === id));
     const { summary, error, current: next } = edited.body;
-    console.log(JSON.stringify({ status: edited.status, error, summary, style: next?.edl.captionStyle, titles: next?.edl.overlays, run, sarvamCalls }, null, 1));
+    console.log(JSON.stringify({ status: edited.status, error, summary, style: next?.edl.captionStyle, titles: next?.edl.overlays, run, vendorCalls }, null, 1));
     expect(edited.status).toBe(200);
     expect(next.versionNumber).toBe(2);
     expect(next.edl.overlays).toHaveLength(1);
-    expect(run).toMatchObject({ provider: "sarvam", model: "sarvam-105b", status: "success" });
+    expect(run).toMatchObject({ provider: "openai", model: MODEL, status: "success" });
     expect(run!.inputTokens).toBeGreaterThan(1_000);
-    expect(sarvamCalls).toBe(1 + run!.retryCount);
+    expect(vendorCalls).toBe(1 + run!.retryCount);
   });
 
   it("asked no other service for anything", () => {

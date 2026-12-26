@@ -1,9 +1,12 @@
-// How the editor adds, loads and removes pictures.
+// How the editor adds, loads and removes pictures and music.
 import {
   type ImageTicket,
   isImageType,
+  MAX_DESCRIPTION_LENGTH,
   MAX_IMAGE_BYTES,
   MAX_IMAGES,
+  MAX_MUSIC_BYTES,
+  musicTypeOf,
 } from "./asset-rules";
 import type { ProjectAsset } from "./project-client";
 import type { PutOptions } from "./upload-client";
@@ -40,6 +43,31 @@ export function checkImage(file: Pick<File, "type" | "size">): string | null {
   return file.size > MAX_IMAGE_BYTES ? "too_large" : null;
 }
 
+const MUSIC_MESSAGES: Record<string, string> = {
+  ...MESSAGES,
+  unsupported_type: "Please choose an MP3, M4A or WAV file.",
+  too_large: "That file is over 50 MB.",
+  too_much_music: "A project can have one piece of music. Remove the other one first.",
+  asset_in_use: "The video plays this music now. Take it out of the video first.",
+  upload_missing: "The upload did not finish. Remove it and add the music again.",
+  music_unsupported: "This file is not MP3, M4A or WAV music.",
+  music_damaged: "This file is damaged and could not be read.",
+  music_too_short: "This piece is shorter than a second.",
+  music_silent: "Nothing can be heard in this file.",
+  asset_deadline: "Preparing the music took too long. Please try again.",
+  rate_limited: "Too many files in a short time. Please wait ten minutes.",
+};
+export const describeMusicFailure = (code: string | null) =>
+  MUSIC_MESSAGES[code ?? ""] ?? "The music could not be added. Please try again.";
+export const needsNewMusic = (code: string | null) =>
+  code?.startsWith("music_") || code === "upload_missing";
+
+export function checkMusic(file: Pick<File, "name" | "size">): string | null {
+  if (!musicTypeOf(file.name)) return "unsupported_type";
+  if (file.size === 0) return "empty";
+  return file.size > MAX_MUSIC_BYTES ? "too_large" : null;
+}
+
 const errorOf = async (response: Response) =>
   response.status === 401
     ? "signed_out"
@@ -73,23 +101,34 @@ export async function removeImage(
   }
 }
 
+interface Ways {
+  apiFetch: ApiFetch;
+  put: (options: PutOptions) => Promise<number>;
+}
+type Watch = Pick<PutOptions, "signal" | "onProgress">;
+
 /** Uploads one picture and starts preparing it. Null, or an error code. */
-export async function addImage(
-  { apiFetch, put }: { apiFetch: ApiFetch; put: (options: PutOptions) => Promise<number> },
+export async function addImage(ways: Ways, projectId: string, { file, description, ...watch }: Watch & { file: File; description: string }): Promise<string | null> {
+  return checkImage(file) ?? addFile(ways, projectId, file, { contentType: file.type, description }, watch);
+}
+
+/** The same for music, which needs the user's yes to having the right to use it. */
+export async function addMusic(ways: Ways, projectId: string, { file, rightsConfirmed, ...watch }: Watch & { file: File; rightsConfirmed: boolean }): Promise<string | null> {
+  const contentType = musicTypeOf(file.name);
+  const invalid = checkMusic(file);
+  if (invalid || !contentType) return invalid;
+  return addFile(ways, projectId, file, { contentType, description: file.name.slice(0, MAX_DESCRIPTION_LENGTH), rightsConfirmed }, watch);
+}
+
+async function addFile(
+  { apiFetch, put }: Ways,
   projectId: string,
-  { file, description, signal, onProgress }: Pick<PutOptions, "signal" | "onProgress"> & {
-    file: File;
-    description: string;
-  },
+  file: File,
+  about: { contentType: string; description: string; rightsConfirmed?: boolean },
+  { signal, onProgress }: Watch,
 ): Promise<string | null> {
-  const invalid = checkImage(file);
-  if (invalid) return invalid;
-  const body = JSON.stringify({
-    requestId: crypto.randomUUID(),
-    contentType: file.type,
-    contentLength: file.size,
-    description,
-  });
+  const { contentType } = about;
+  const body = JSON.stringify({ requestId: crypto.randomUUID(), contentLength: file.size, ...about });
   const ask = () =>
     apiFetch(`/api/projects/${projectId}/assets`, {
       method: "POST",
@@ -102,7 +141,7 @@ export async function addImage(
     const response = await ask().catch(ask);
     if (!response.ok) return await errorOf(response);
     const { assetId, uploadUrl } = (await response.json()) as ImageTicket;
-    const status = await put({ url: uploadUrl, file, contentType: file.type, signal, onProgress });
+    const status = await put({ url: uploadUrl, file, contentType, signal, onProgress });
     return status === 200 ? await prepareImage(apiFetch, projectId, assetId) : "failed";
   } catch {
     return "failed";
@@ -115,17 +154,20 @@ export interface LoadedPicture {
   width: number;
   height: number;
   durationMs?: number;
+  /** Whom to name for a file of the library. */
+  credit?: string;
 }
 
 /** Loads and decodes a picture, so that it can be drawn at once. */
-export async function loadPicture({ url, width, height, durationMs }: ProjectAsset, signal: AbortSignal): Promise<LoadedPicture> {
+export async function loadPicture({ url, width, height, durationMs, credit, kind }: ProjectAsset, signal: AbortSignal): Promise<LoadedPicture> {
   if (!url || !width || !height) throw new Error("not ready");
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error("picture not available");
   // A type that says what it is, or a browser may refuse to play it.
   const blob = await response.blob();
-  const blobUrl = URL.createObjectURL(durationMs === null ? blob : new Blob([blob], { type: "video/mp4" }));
-  if (durationMs !== null) return { url: blobUrl, width, height, durationMs };
+  const blobUrl = URL.createObjectURL(durationMs === null ? blob : new Blob([blob], { type: kind === "graphic" ? "video/webm" : "video/mp4" }));
+  const file = { url: blobUrl, width, height, ...(credit ? { credit } : {}) };
+  if (durationMs !== null) return { ...file, durationMs };
   try {
     const image = new Image();
     image.src = blobUrl;
@@ -135,5 +177,13 @@ export async function loadPicture({ url, width, height, durationMs }: ProjectAss
     URL.revokeObjectURL(blobUrl);
     throw error;
   }
-  return { url: blobUrl, width, height };
+  return file;
+}
+
+/** Loads a piece of music into memory, so that it can be played at any place at once. */
+export async function loadSound({ url }: Pick<ProjectAsset, "url">, signal: AbortSignal): Promise<string> {
+  if (!url) throw new Error("not ready");
+  const response = await fetch(url, { signal });
+  if (!response.ok) throw new Error("music not available");
+  return URL.createObjectURL(new Blob([await response.blob()], { type: "audio/mp4" }));
 }

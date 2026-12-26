@@ -1,3 +1,4 @@
+import { readdir, readFile } from "node:fs/promises";
 import {
   buildSchedule,
   compileInitialEdl,
@@ -7,7 +8,9 @@ import {
 import { Children, isValidElement, type ReactElement } from "react";
 import { Composition, Html5Audio, OffthreadVideo, Sequence } from "remotion";
 import { describe, expect, it } from "vitest";
+import legacy from "../../../tests/fixtures/legacy-edl.json" with { type: "json" };
 import { getVideoMetadata, TalkingHeadComp } from "../src/index.ts";
+import { Music } from "../src/Music.tsx";
 import { calculateMetadata, Root } from "../src/Root.tsx";
 
 type Keep = [startMs: number, endMs: number];
@@ -151,6 +154,27 @@ describe.each(fixtures)("with $name", ({ keeps, parts }) => {
   });
 });
 
+describe("an old edit with sound effects", () => {
+  const old = { ...(legacy as EdlV1), overlays: [] };
+
+  it("has nothing but its speech to play", async () => {
+    expect(old.sfx).toHaveLength(1);
+    const tree = TalkingHeadComp({ edl: old, videoUrl: "v", audioUrl: "blob:joined" });
+    expect(find(tree, Html5Audio).map(([sound]) => sound.props.src)).toEqual(["blob:joined"]);
+    // And no component below it plays anything.
+    const source = new URL("../src/", import.meta.url);
+    const files = (await readdir(source, { recursive: true })).filter((name) => /\.tsx?$/.test(name));
+    const texts = await Promise.all(files.map(async (name) => ({ name, text: await readFile(new URL(name.replaceAll("\\", "/"), source), "utf8") })));
+    expect(texts.filter(({ text }) => /Audio\b.*from "remotion"/.test(text)).map(({ name }) => name).sort()).toEqual(["Music.tsx", "TalkingHeadComp.tsx"]);
+    // The music plays only if the user chose a piece, and its file is there.
+    const music = { assetId: "11111111-1111-4111-8111-111111111111", volume: 0.6, duck: 0.7 };
+    expect(find(TalkingHeadComp({ edl: old, videoUrl: "v", audioUrl: "a", musicUrl: "m" }), Music)).toEqual([]);
+    expect(find(TalkingHeadComp({ edl: { ...old, music }, videoUrl: "v", audioUrl: "a" }), Music)).toEqual([]);
+    expect(find(TalkingHeadComp({ edl: { ...old, music }, videoUrl: "v", audioUrl: "a", musicUrl: "m" }), Music).map(([sound]) => sound.props.url)).toEqual(["m"]);
+    expect(texts.filter(({ text }) => /\bsfx\b/.test(text))).toEqual([]);
+  });
+});
+
 describe("the Player", () => {
   it("loads the next part before its cut", () => {
     const { videos } = draw([[0, 2_000], [3_000, 4_000]]);
@@ -170,8 +194,8 @@ describe("the Player", () => {
 describe("the export", () => {
   const [composition] = find(Root(), Composition)[0]!;
 
-  it("offers one composition", () => {
-    expect(find(Root(), Composition)).toHaveLength(1);
+  it("offers the video, and the page that draws one graphic", () => {
+    expect(find(Root(), Composition).map(([{ props }]) => (props as { id: string }).id)).toEqual(["TalkingHead", "Graphic"]);
     expect(composition.props).toMatchObject({
       id: "TalkingHead",
       component: TalkingHeadComp,

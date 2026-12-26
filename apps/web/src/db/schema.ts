@@ -5,7 +5,10 @@ import type {
   EdlPatchResponse,
   EdlV1,
   Silence,
+  ReferenceMeasures,
   Stretch,
+  Style,
+  StyleBeat,
   Transcript,
 } from "@reelchemy/edl";
 import type { EditChecks } from "../lib/check";
@@ -59,17 +62,19 @@ const STT_MODES = [
 ] as const;
 const EDL_SOURCES = ["initial_auto", "manual_ui", "ai_prompt", "ai_director"] as const;
 const RENDER_STATUSES = ["queued", "rendering", "completed", "failed"] as const;
-const PIPELINE_STAGES = ["ingest", "ai_patch", "render", "ai_plan", "asset"] as const;
+/** "transcription" is a part of the ingest with the same attempt, so their times must not be added. */
+const PIPELINE_STAGES = ["ingest", "transcription", "ai_patch", "render", "ai_plan", "asset", "stills", "keyframes", "reference", "graphic"] as const;
 const ASSET_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
 const CUTOUT_STATUSES = ["processing", "ready", "failed"] as const;
-const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4"] as const;
-const ASSET_ORIGINS = ["upload", "stock"] as const;
+const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4", "video/webm", "audio/mpeg", "audio/mp4", "audio/wav"] as const;
+const ASSET_ORIGINS = ["upload", "stock", "generated"] as const;
 export const RUN_MODES = ["full", "captions"] as const;
 export const RUN_PACES = ["gentle", "tight"] as const;
 /** "auto" takes the format that is nearest to the shape of the upload. */
 export const RUN_FORMATS = ["auto", "vertical", "horizontal"] as const;
 /** In this order. A captions run goes from "waiting" to "export". */
-const RUN_STEPS = ["waiting", "pictures", "storyboard", "planning", "clips", "checking", "saving", "export", "rendering", "failed"] as const;
+const RUN_STEPS = ["waiting", "style", "pictures", "storyboard", "planning", "clips", "graphics", "checking", "saving", "export", "rendering", "failed"] as const;
+const USER_STYLE_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
 const PROPOSAL_STATUSES = ["planning", "ready", "failed", "approved", "dismissed"] as const;
 const PIPELINE_STATUSES = ["success", "error"] as const;
 const CREDIT_REASONS = [
@@ -237,7 +242,7 @@ export const projectAssets = pgTable(
     /** What the picture shows, in the words of the user. */
     description: text().notNull(),
     contentType: text({ enum: ASSET_TYPES }).notNull(),
-    /** "stock" comes from a public library, and never proves a claim. */
+    /** "stock" comes from a public library, and never proves a claim. "generated" is a film that a model drew for one scene. */
     origin: text({ enum: ASSET_ORIGINS }).notNull().default("upload"),
     /** The key of the upload, or the public address of a stock file. */
     rawKey: text().notNull(),
@@ -245,7 +250,7 @@ export const projectAssets = pgTable(
     /** Who made a stock file, and where it can be found. */
     credit: text(),
     sourceUrl: text(),
-    // Set when it is processed.
+    /** Set when it is processed. Of a generated film it is the timing that it was drawn for. */
     rawEtag: text(),
     jobId: uuid().unique(),
     deadline: timestamptz(),
@@ -259,6 +264,8 @@ export const projectAssets = pgTable(
     /** What a model saw in it. Null until one has looked. */
     seenJson: jsonb().$type<Seen>(),
     errorCode: text(),
+    /** When the user confirmed the right to use this music. Pictures do not need it. */
+    rightsConfirmedAt: timestamptz(),
     /** The user removed it. Saved edits that use it still can. */
     hiddenAt: timestamptz(),
     createdAt: createdAt(),
@@ -273,6 +280,7 @@ export const projectAssets = pgTable(
     oneOf("project_assets_status_check", t.status, ASSET_STATUSES),
     oneOf("project_assets_type_check", t.contentType, ASSET_TYPES),
     oneOf("project_assets_origin_check", t.origin, ASSET_ORIGINS),
+    check("project_assets_rights_check", sql`${t.contentType} not like 'audio/%' or ${t.rightsConfirmedAt} is not null`),
   ],
 );
 
@@ -315,7 +323,7 @@ export const styleRules = pgTable(
   {
     id: id(),
     userId: userId(),
-    /** The ID of a folder. A rule outlives a folder that is taken away. */
+    /** The ID of a folder or of a private style. A rule outlives a folder that is taken away. */
     styleId: text().notNull(),
     rule: text().notNull(),
     /** The look of the captions that came with it. */
@@ -323,6 +331,59 @@ export const styleRules = pgTable(
     createdAt: createdAt(),
   },
   (t) => [unique().on(t.userId, t.styleId, t.rule)],
+);
+
+/**
+ * What Wikimedia Commons answered, for a day. Shared by all users, because it
+ * holds nothing about anybody. An expired row is written over, never deleted.
+ */
+export const stockSearches = pgTable("stock_searches", {
+  /** A hash of the search. */
+  key: text().primaryKey(),
+  answer: jsonb().notNull(),
+  expiresAt: timestamptz().notNull(),
+});
+
+/** Private styles, each made from a reference video of the user (SPEC.md §6.10). */
+export const userStyles = pgTable(
+  "user_styles",
+  {
+    id: id(),
+    userId: userId(),
+    /** With whose raw footage it was uploaded. What it costs is recorded there. */
+    projectId: uuid(),
+    status: text({ enum: USER_STYLE_STATUSES }).notNull().default("uploading"),
+    /** When the user confirmed the right to use the video. Nothing is taken without it. */
+    rightsConfirmedAt: timestamptz().notNull(),
+    rawKey: text().notNull(),
+    expectedBytes: integer().notNull(),
+    // Set when it is processed.
+    rawEtag: text(),
+    jobId: uuid().unique(),
+    /** Of the worker, and then of the model that writes the style. */
+    deadline: timestamptz(),
+    measuresJson: jsonb().$type<ReferenceMeasures>(),
+    // Set once it is ready.
+    name: text(),
+    styleJson: jsonb().$type<Style>(),
+    /** What the AI reads: the rules, the measured numbers and the beats. */
+    guide: text(),
+    beatsJson: jsonb().$type<StyleBeat[]>(),
+    /** Under a prefix that does not expire. */
+    stillKeys: text().array().notNull().default(sql`'{}'::text[]`),
+    errorCode: text(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index().on(t.userId),
+    foreignKey({
+      name: "user_styles_project_fk",
+      columns: [t.projectId, t.userId],
+      foreignColumns: [projects.id, projects.userId],
+    }),
+    oneOf("user_styles_status_check", t.status, USER_STYLE_STATUSES),
+    check("user_styles_ready_check", sql`${t.status} <> 'ready' or (${t.name} is not null and ${t.styleJson} is not null and ${t.guide} is not null)`),
+  ],
 );
 
 /** The way of one project from upload to MP4 without a click. */
@@ -338,11 +399,15 @@ export const editRuns = pgTable(
     model: text().notNull(),
     pace: text({ enum: RUN_PACES }).notNull(),
     format: text({ enum: RUN_FORMATS }).notNull().default("auto"),
-    /** The folder in styles/. It can be gone later, so nothing here checks it. */
+    /** The folder in styles/, or a private style. It can be gone later, so nothing here checks it. */
     style: text().notNull().default("paper"),
+    /** A style that is still being made from a reference video. If that fails, `style` stays. */
+    referenceStyleId: uuid().references(() => userStyles.id, { onDelete: "set null" }),
     /** Whether clips from public libraries may be shown. */
     footage: boolean().notNull(),
     wish: text(),
+    /** Runs with the same tag stand side by side in the report. */
+    tag: text(),
     step: text({ enum: RUN_STEPS }).notNull().default("waiting"),
     /** One process at a time works on a run. After this another may take over. */
     leaseUntil: timestamptz(),
@@ -438,12 +503,29 @@ export const pipelineRuns = pgTable(
     provider: text().notNull(),
     model: text(),
     promptVersion: text(),
+    /** Any ID that the automatic edit had, for what it did itself. Null for what the user asked for by hand. */
+    runId: uuid(),
+    /** What a call to a model was for. Null for other work, and for rows from before 2026-12-26, which hold several calls. */
+    step: text(),
+    effort: text(),
     latencyMs: integer().notNull(),
+    /** All input together, the sum of the four below. */
     inputTokens: integer(),
+    uncachedInputTokens: integer(),
+    /** Written to a cache for 5 minutes, and for an hour. */
+    cacheWriteTokens: integer(),
+    cacheWriteHourTokens: integer(),
+    cacheReadTokens: integer(),
+    /** With the thinking tokens. */
     outputTokens: integer(),
     thinkingTokens: integer(),
+    /** Pictures that the model was shown. */
+    images: integer(),
     schemaValidFirstPass: boolean(),
+    /** By the price table of llm/prices.ts. Null if it does not know. */
     estimatedCostUsd: numeric({ precision: 10, scale: 6 }),
+    /** What Claude Code itself says. */
+    reportedCostUsd: numeric({ precision: 10, scale: 6 }),
     retryCount: integer().notNull().default(0),
     errorCode: text(),
     status: text({ enum: PIPELINE_STATUSES }).notNull(),

@@ -16,15 +16,18 @@ import {
 } from "../db/projects";
 import { findRunCut } from "../db/runs";
 import { listRules } from "../db/style-rules";
+import { findReadyStyle } from "../db/user-styles";
 import { DEFAULT_STYLE, findStyle } from "../styles";
 import { requireAuth } from "./auth";
 import type { WebEnv } from "./env";
 import { HttpError, readJson } from "./http";
+import { count, log, seconds as inSeconds, short } from "./log";
 import { requireOrigin } from "./origin";
 import { presign } from "./r2";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
 import { ownStyle } from "./style-rules";
+import { recordWorkerTime } from "./telemetry";
 import { readWorkerEvent } from "./webhook";
 import { DispatchError, dispatchJob } from "./worker";
 
@@ -123,7 +126,7 @@ const accepted = () =>
 const MAX_DEADLINE_SECONDS = 3_600;
 const MIB = 1_048_576;
 /** The setting is for files up to 100 MiB. Larger ones get more time. */
-const ingestSeconds = ({ INGEST_DEADLINE_SECONDS: base }: AuthContext["env"], bytes: number) =>
+export const ingestSeconds = ({ INGEST_DEADLINE_SECONDS: base }: AuthContext["env"], bytes: number) =>
   Math.min(MAX_DEADLINE_SECONDS, base + Math.ceil(4 * Math.max(0, bytes / MIB - 100)));
 
 /** Starts processing an upload, or a new attempt after a failure. */
@@ -167,6 +170,7 @@ export async function startIngest(
     sttMode,
   });
   if (!attempt) return accepted();
+  log("ingest", `${short(id)}: upload of ${(expectedBytes / 1_000_000).toFixed(1)} MB received, speech to text by ${sttProvider}`);
 
   const expiresInSeconds = seconds + URL_MARGIN_SECONDS;
   const { playbackKey, audioKey } = mediaKeys(id, jobId);
@@ -234,6 +238,8 @@ const EventSchema = z.discriminatedUnion("type", [
     type: z.literal("succeeded"),
     jobId: z.uuid(),
     latencyMs,
+    /** The part of it for the transcription. A worker from before 2026-12-26 does not say. */
+    transcribeMs: latencyMs.optional(),
     durationMs: z.int(),
     picture: z.object({ width: z.int().positive().max(8_192), height: z.int().positive().max(8_192) }),
     shots: SeenShotsSchema,
@@ -285,7 +291,7 @@ export async function receiveIngestEvent(
   }
   // Without a run there was no choice, for example after an upload by script.
   const { pace, format, style } = (await findRunCut(db, project.id)) ?? { pace: "gentle", format: "auto", style: DEFAULT_STYLE };
-  const chosen = findStyle(style) ?? findStyle(DEFAULT_STYLE);
+  const chosen = findStyle(style) ?? (await findReadyStyle(db, project.userId, style))?.styleJson ?? findStyle(DEFAULT_STYLE);
   const rules = await listRules(db, project.userId);
   let edl;
   try {
@@ -301,6 +307,15 @@ export async function receiveIngestEvent(
     transcriptRaw: event.transcriptRaw,
     edl,
   });
-  if (outcome === "recorded") goOn?.(project.id);
+  if (outcome === "recorded") {
+    log("ingest", `${short(project.id)}: ready after ${inSeconds(event.latencyMs)}, ${count(transcript.words.length, "word")} from ${transcript.provider}, ${count(shots.length, "shot")}`);
+    goOn?.(project.id);
+    if (event.transcribeMs !== undefined) {
+      await recordWorkerTime(db, {
+        stage: "transcription", projectId: project.id, userId: project.userId, attemptId: jobId,
+        provider: transcript.provider, model: transcript.model, latencyMs: event.transcribeMs,
+      });
+    }
+  }
   return done(outcome);
 }

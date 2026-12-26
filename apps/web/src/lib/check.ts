@@ -3,16 +3,15 @@
 // or the speaker alone. After that the new scenes are looked at once more.
 import { applyGroups, chooseStills, type Fault, firstChoice, type Group, groupAt, keepClips, MILD_FAULTS, type Plan, type PlanContext, sceneOf, type Still } from "@reelchemy/editorial";
 import { applyPatch, type EdlPatchResponse, type EdlV1 } from "@reelchemy/edl";
+import type { ClipSearch } from "./footage";
 import type { LlmProvider } from "./llm";
 import type { LlmImage } from "./llm/types";
 import { requestAnotherIdea } from "./llm/director";
+import { CHECK_TIME_MS, MIN_REPAIR_MS, SECOND_LOOK_MS } from "./llm/limits";
 import { findFaults } from "./llm/look";
 import { addCalls, type ModelRun } from "./llm/run";
+import { count, log } from "./log";
 
-/** For everything here. Whatever is not done by then is left out. */
-export const CHECK_TIME_MS = 660_000;
-/** The second look needs at least this. */
-const SECOND_LOOK_MS = 120_000;
 /** Other ideas cost a call each. Beyond this the speaker is shown. */
 const MAX_FIXES = 6;
 const FIXES_AT_ONCE = 3;
@@ -27,6 +26,8 @@ export interface EditChecks {
   /** Faults that were found, and those that are gone. */
   found: number;
   fixed: number;
+  /** What the library had for each clip, and what the model chose. Older runs and those without clips have none. */
+  clips?: ClipSearch[];
 }
 
 export interface Settled {
@@ -42,7 +43,7 @@ export function settle(context: PlanContext, plan: Plan): Settled | null {
   for (;;) {
     const accepted = firstChoice(groups);
     if (accepted.size === 0) return null;
-    const { patch, result } = applyGroups(context, { summary: plan.summary, groups }, accepted);
+    const { patch, result } = applyGroups(context, { summary: plan.summary, groups, ...(plan.graphics ? { graphics: plan.graphics } : {}) }, accepted);
     if (result.ok) return { patch, edl: result.edl, accepted: [...accepted] };
     const faulty = groupAt(groups, result.error.operationIndex);
     if (!faulty) return null;
@@ -56,6 +57,8 @@ const replace = (plan: Plan, id: string, group: Group): Plan => ({ ...plan, grou
 const leaveOut = (plan: Plan, group: Group): Plan => replace(plan, group.id, { ...group, uncertain: true });
 
 export interface Look {
+  /** Stills of the reference of the style. None if it has none. */
+  references?: readonly LlmImage[];
   draw: (edl: EdlV1, frames: readonly number[], endsAt: number) => Promise<LlmImage[] | null>;
 }
 
@@ -65,7 +68,7 @@ export async function checkEdit(
   run: ModelRun,
   context: PlanContext,
   { plan, settled }: { plan: Plan; settled: Settled },
-  { draw }: Look,
+  { draw, references = [] }: Look,
 ): Promise<{ plan: Plan; settled: Settled | null; checks: EditChecks }> {
   const endsAt = Date.now() + CHECK_TIME_MS;
   const unseen = (skipped: EditChecks["skipped"], stills = 0) => ({ plan, settled, checks: { skipped, stills, found: 0, fixed: 0 } });
@@ -74,13 +77,14 @@ export async function checkEdit(
   const look = async (edl: EdlV1, stills: readonly Still[]): Promise<Fault[] | "no_stills" | "no_answer"> => {
     const pictures = await draw(edl, stills.map(({ frame }) => frame), endsAt);
     if (!pictures) return "no_stills";
-    return (await findFaults(llm, run, { stills, pictures, edl, images: context.images, guide: context.guide })) ?? "no_answer";
+    return (await findFaults(llm, run, { stills, pictures, references, edl, images: context.images, graphics: plan.graphics, guide: context.guide })) ?? "no_answer";
   };
 
   const stills = chooseStills(settled.edl);
   if (stills.length === 0) return unseen(null);
   const faults = await look(settled.edl, stills);
   if (typeof faults === "string") return unseen(faults);
+  log("edit", faults.length === 0 ? "the look found nothing wrong" : `the look found ${count(faults.length, "fault")}: ${faults.map(({ kind }) => kind).join(", ")}`);
   if (faults.length === 0) return unseen(null, stills.length);
 
   const groupOf = (from: Plan, { still }: Fault) => from.groups.find((group) => sceneOf(group)?.firstWordId === still.firstWordId && settled.accepted.includes(group.id));
@@ -104,7 +108,7 @@ export async function checkEdit(
       const { fault, group } = one;
       const until = endsAt - SECOND_LOOK_MS;
       const wish = `Somebody looked at the finished video, and this is wrong with the scene: ${fault.what} Show the same thought in another way, so that this cannot happen again.`;
-      const result = until - Date.now() < 20_000 ? null : await requestAnotherIdea(llm, context, next, group, wish, until);
+      const result = until - Date.now() < MIN_REPAIR_MS ? null : await requestAnotherIdea(llm, context, next, group, wish, { step: "fix", endsAt: until });
       if (result) addCalls(run, result.run);
       const better = result?.ok ? { ...result.value, uncertain: false } : null;
       const tried = better && settle(context, replace(next, group.id, better));
@@ -159,5 +163,6 @@ export async function checkEdit(
       if (typeof end !== "string") checks.fixed += inTheWay.length - captionsOf(end).length;
     }
   }
+  log("edit", `${checks.fixed} of them solved, by another idea or by leaving the scene out`);
   return { plan: next, settled: last, checks };
 }

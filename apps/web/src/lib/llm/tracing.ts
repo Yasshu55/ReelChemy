@@ -2,6 +2,7 @@
 // never the prompt, the answer, a key or a URL, so none can end up in a trace.
 import type { WebEnv } from "../env";
 import type { ModelRun } from "./run";
+import { allInput } from "./types";
 
 const TIMEOUT_MS = 5_000;
 
@@ -10,7 +11,7 @@ export interface ModelReport {
   /** The attempt ID in pipeline_runs. The trace has the same one, without dashes. */
   attemptId: string;
   projectId: string;
-  llm: { name: string; model: string };
+  llm: { name: string; model: string; effort: string };
   /** Of the instructions, where they have one. */
   promptVersion?: string;
   run: ModelRun;
@@ -70,10 +71,13 @@ export function buildTrace(
   });
 
   const calls = run.calls.map((call, i) => {
-    const { inputTokens, outputTokens, thinkingTokens, costUsd } = call.usage;
+    const { uncachedInputTokens, cacheWriteTokens, cacheWriteHourTokens, cacheReadTokens, outputTokens, thinkingTokens, reportedCostUsd } = call.usage;
     // Langfuse adds these up, so the thinking tokens must not be in both.
     const usage = {
-      ...(inputTokens === null ? {} : { input: inputTokens }),
+      ...(uncachedInputTokens === null ? {} : { input: uncachedInputTokens }),
+      ...(cacheWriteTokens === null ? {} : { input_cache_creation_5m: cacheWriteTokens }),
+      ...(cacheWriteHourTokens === null ? {} : { input_cache_creation_1h: cacheWriteHourTokens }),
+      ...(cacheReadTokens === null ? {} : { cache_read_input_tokens: cacheReadTokens }),
       ...(outputTokens === null
         ? {}
         : { output: Math.max(0, outputTokens - (thinkingTokens ?? 0)) }),
@@ -87,11 +91,13 @@ export function buildTrace(
         call.errorCode,
         {
           "langfuse.observation.type": "generation",
+          "langfuse.observation.metadata.step": call.step,
+          "langfuse.observation.metadata.effort": llm.effort,
           "langfuse.observation.model.name": llm.model,
           "langfuse.observation.metadata.provider": llm.name,
           "langfuse.observation.usage_details": JSON.stringify(usage),
           "langfuse.observation.cost_details":
-            costUsd === null ? null : JSON.stringify({ total: costUsd }),
+            reportedCostUsd === null ? null : JSON.stringify({ total: reportedCostUsd }),
         },
       ),
       spanId: spanId(),
@@ -114,10 +120,10 @@ export function buildTrace(
       "langfuse.observation.metadata.repairs": run.repairs,
       "langfuse.observation.metadata.schema_valid_first_pass": run.schemaValidFirstPass,
       "langfuse.observation.metadata.latency_ms": run.latencyMs,
-      "langfuse.observation.metadata.input_tokens": run.usage.inputTokens,
+      "langfuse.observation.metadata.input_tokens": allInput(run.usage),
       "langfuse.observation.metadata.output_tokens": run.usage.outputTokens,
       "langfuse.observation.metadata.thinking_tokens": run.usage.thinkingTokens,
-      "langfuse.observation.metadata.cost_usd": run.usage.costUsd,
+      "langfuse.observation.metadata.cost_usd": run.usage.reportedCostUsd,
     },
   );
   return {

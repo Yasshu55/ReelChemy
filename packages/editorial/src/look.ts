@@ -51,7 +51,7 @@ export interface ClipChoice {
   options: readonly string[];
 }
 
-export const PICK_SYSTEM = `You choose footage for a video of a person talking. For each clip you get the words that are spoken while it is on screen, what was searched for, and stills of what a library has. Answer with one JSON object and nothing else: {"picks": [2, null, 1]}, with one entry for each clip, in order. An entry is the number of the best still of that clip, counted from 1, or null.
+export const PICK_SYSTEM = `You choose footage for a video of a person talking. For each clip you get the words that are spoken while it is on screen, what was searched for, and stills of what a library has. Answer with one JSON object and nothing else: {"picks": [2, null, 1], "why": ["...", "...", "..."]}, each with one entry for each clip, in order. An entry of "picks" is the number of the best still of that clip, counted from 1, or null. An entry of "why" is one short sentence for the creator: why this still fits, or what is wrong with the stills if none does.
 
 - The clip must show what the words are about, so that a viewer sees the connection at once. A shared word is not enough.
 - Prefer a clear subject in the middle that still works when the sides are cut off, natural light and real people. Avoid text, logos, green screens, and scenes that look staged.
@@ -71,6 +71,13 @@ export function askToPick(clips: readonly ClipChoice[]): string {
 }
 
 const PickSchema = z.object({ picks: z.array(z.int().nullable()) });
+
+const WhySchema = z.object({ why: z.array(z.string().trim().catch("")) });
+/** Why it chose so, for each clip. Empty where it did not say. */
+export function readReasons(text: string, clips: readonly ClipChoice[]): string[] {
+  const why = WhySchema.safeParse(parseJson(text)).data?.why ?? [];
+  return clips.map((_, index) => (why[index] ?? "").slice(0, 200));
+}
 
 /** The position of the chosen option for each clip, or null. */
 export function readPicks(text: string, clips: readonly ClipChoice[]): (number | null)[] | null {

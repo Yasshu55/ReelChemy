@@ -80,7 +80,7 @@
   },
   "uses": {
     "layouts": ["speaker", "split", "corner", "graphic", "cover"],
-    "graphics": ["asset", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "giant", "chapter"],
+    "graphics": ["asset", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "giant", "chapter", "generated"],
     "handwriting": false,
     "scenesPerMinute": 13
   }

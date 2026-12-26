@@ -12,6 +12,7 @@ import {
   rateLimits,
   renderJobs,
   users,
+  userStyles,
 } from "../src/db/schema.ts";
 import { signAccessToken } from "../src/lib/auth.ts";
 import type { WebEnv } from "../src/lib/env.ts";
@@ -172,6 +173,7 @@ export function ingestTools(env: WebEnv, db: Db) {
     await db.delete(pipelineRuns).where(inArray(pipelineRuns.userId, userIds));
     await db.delete(renderJobs).where(inArray(renderJobs.userId, userIds));
     await db.delete(editRuns).where(inArray(editRuns.userId, userIds));
+    await db.delete(userStyles).where(inArray(userStyles.userId, userIds));
     await db.delete(editProposals).where(inArray(editProposals.userId, userIds));
     await db
       .update(projects)
@@ -183,7 +185,7 @@ export function ingestTools(env: WebEnv, db: Db) {
     await db.delete(rateLimits).where(
       inArray(
         rateLimits.bucket,
-        userIds.flatMap((id) => [`ingest:${id}`, `render:${id}`, `asset:${id}`, `asset-upload:${id}`, `plan:${id}`, `run:${id}`]),
+        userIds.flatMap((id) => [`ingest:${id}`, `render:${id}`, `asset:${id}`, `asset-upload:${id}`, `plan:${id}`, `run:${id}`, `reference:${id}`, `reference-upload:${id}`]),
       ),
     );
     await db.delete(users).where(inArray(users.id, userIds));
@@ -215,6 +217,7 @@ export function success(
   const event: Succeeded = {
     type: "succeeded",
     latencyMs: 5_000,
+    transcribeMs: 2_000,
     durationMs: 3_000,
     frames: 90,
     picture: { width: 1080, height: 1920 },
@@ -360,8 +363,17 @@ export function describeIngest(env: WebEnv, db: Db) {
           errorCode: null,
           estimatedCostUsd: null,
         },
+        { stage: "transcription", attemptId: job.jobId, provider: "deepgram", model: "nova-3", latencyMs: 2_000, status: "success", step: null },
       ]);
       expect(await start(project)).toEqual({ status: 409, error: "already_ready" });
+    });
+
+    it("takes the report of a worker that does not say how long the transcription took", async () => {
+      const project = await newProject();
+      const { transcribeMs: _, ...old } = success(await startJob(project));
+      expect(await report(old)).toEqual({ status: 200, outcome: "recorded" });
+      expect(await row(project.id)).toMatchObject({ status: "ready" });
+      expect((await runsOf(project.id)).map(({ stage }) => stage)).toEqual(["ingest"]);
     });
 
     it("ignores an earlier attempt after a new one has started", async () => {
@@ -388,7 +400,7 @@ export function describeIngest(env: WebEnv, db: Db) {
       });
       expect(await report(success(second))).toMatchObject({ outcome: "recorded" });
       expect(await versionsOf(project.id)).toHaveLength(1);
-      const runs = await runsOf(project.id);
+      const runs = (await runsOf(project.id)).filter(({ stage }) => stage === "ingest");
       expect(runs.map((run) => [run.attemptId, run.status, run.retryCount]).sort()).toEqual(
         [
           [first.jobId, "error", 0],

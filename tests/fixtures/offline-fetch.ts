@@ -7,6 +7,7 @@ const OUTSIDE = [
   /(^|\.)offline\.example$/, // the database, Sarvam's storage and Langfuse
   /^api\.deepgram\.com$/,
   /^api\.sarvam\.ai$/,
+  /^api\.openai\.com$/,
 ];
 const direct = globalThis.fetch;
 

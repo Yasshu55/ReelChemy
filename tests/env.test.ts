@@ -27,7 +27,7 @@ const dev = {
   ...required,
 };
 
-const defaults = { INGEST_DEADLINE_SECONDS: 900, RENDER_DEADLINE_SECONDS: 1800, LLM_REASONING: "none", LOCAL_CLI_PORT: 4101 };
+const defaults = { INGEST_DEADLINE_SECONDS: 900, RENDER_DEADLINE_SECONDS: 1800, LLM_REASONING: "high", LOCAL_CLI_PORT: 4101 };
 
 describe("web settings", () => {
   it("requires a loopback worker, separate keys and a sane deadline", () => {
@@ -47,6 +47,20 @@ describe("web settings", () => {
     expect(changed({ INGEST_DEADLINE_SECONDS: "120" })()).toMatchObject({
       INGEST_DEADLINE_SECONDS: 120,
     });
+  });
+
+  it("takes a list of speech providers that holds the default", () => {
+    expect(parseWebEnv({ ...dev, STT_PROVIDERS: "whisper, deepgram" }).STT_PROVIDERS).toEqual(["deepgram", "whisper"]);
+    expect(() => parseWebEnv({ ...dev, STT_PROVIDERS: "deepgram,other" })).toThrow("STT_PROVIDERS: must be a list such as deepgram,whisper");
+    expect(() => parseWebEnv({ ...dev, STT_PROVIDERS: "whisper" })).toThrow("STT_PROVIDERS: must include the default");
+    expect(parseWebEnv({ ...dev, STT_PROVIDER: "whisper", STT_PROVIDERS: "whisper" }).STT_PROVIDER).toBe("whisper");
+  });
+
+  it("takes a contact for Wikimedia that fits in a header", () => {
+    const contact = (value: string) => () => parseWebEnv({ ...dev, WIKIMEDIA_CONTACT: value }).WIKIMEDIA_CONTACT;
+    for (const good of ["someone+app@example.org", "https://example.org/contact?a=1"]) expect(contact(good)()).toBe(good);
+    expect(contact("")()).toBeUndefined();
+    for (const bad of ["someone", "http://example.org", "a@example.org\r\nx: y", "a@example.org)", "https://example.org/(x)"]) expect(contact(bad)).toThrow("WIKIMEDIA_CONTACT: must be an email address or an https address");
   });
 
   it("takes a callback address only with https", () => {

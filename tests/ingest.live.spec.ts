@@ -142,19 +142,21 @@ for (const choice of [
     const measured = words.filter((word) => word.timing === "measured");
     expect(measured.length / words.length).toBeGreaterThan(0.8);
 
-    // Stored evidence, and one run for one job
+    // Stored evidence, and one run for the job with one for its transcription
     const [stored] = await db.select().from(projects).where(eq(projects.id, id));
     expect(stored).toMatchObject({ status: "ready", ...choice });
     expect(stored?.silencesJson?.length).toBeGreaterThan(3);
     expect(stored?.transcriptRawJson).toBeTruthy();
     expect(stored?.normalizedTranscriptJson?.words).toHaveLength(words.length);
     const runs = await db.select().from(pipelineRuns).where(eq(pipelineRuns.projectId, id));
-    expect(runs).toHaveLength(1);
-    expect(runs[0]).toMatchObject({
-      status: "success",
-      provider: choice.sttProvider,
-      attemptId: stored?.ingestJobId,
-    });
+    expect(runs.map(({ stage }) => stage).sort()).toEqual(["ingest", "transcription"]);
+    for (const run of runs) {
+      expect(run).toMatchObject({
+        status: "success",
+        provider: choice.sttProvider,
+        attemptId: stored?.ingestJobId,
+      });
+    }
 
     // The browser can play the stored files.
     const played = await page.evaluate(async (media) => {

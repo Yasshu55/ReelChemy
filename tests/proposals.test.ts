@@ -5,7 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { editProposals, edlVersions, pipelineRuns, projectAssets, projects } from "../apps/web/src/db/schema.ts";
 import type { EditState } from "../apps/web/src/db/versions.ts";
 import { respond } from "../apps/web/src/lib/http.ts";
-import { LlmError, type LlmProvider } from "../apps/web/src/lib/llm/types.ts";
+import { LlmError, NO_USAGE, type LlmProvider } from "../apps/web/src/lib/llm/types.ts";
 import {
   acceptProposal,
   changeProposal,
@@ -122,7 +122,8 @@ describe("a suggestion", () => {
     });
     expect(await runsOf(project)).toMatchObject([{
       userId: project.user.id, provider: "stand-in", model: "m-1", promptVersion: EDITORIAL_VERSION, status: "success",
-      errorCode: null, inputTokens: 9_000, outputTokens: 1_500, estimatedCostUsd: "0.002000", schemaValidFirstPass: true, retryCount: 0,
+      errorCode: null, step: "plan", effort: "high", runId: null, inputTokens: 9_000, uncachedInputTokens: 1_000, cacheWriteTokens: 0, cacheReadTokens: 8_000,
+      outputTokens: 1_500, estimatedCostUsd: null, reportedCostUsd: "0.002000", schemaValidFirstPass: true, retryCount: 0,
     }]);
     expect(await rowOf(id)).toMatchObject({ modelUsed: "m-1", promptVersion: EDITORIAL_VERSION });
   });
@@ -167,13 +168,14 @@ describe("a suggestion", () => {
 
   it("records a failure and its cost, and lets the user try again", async () => {
     const project = await invoiceProject();
-    const usage = { inputTokens: 70, outputTokens: 6_000, thinkingTokens: null, costUsd: null };
+    const usage = { ...NO_USAGE, uncachedInputTokens: 70, outputTokens: 6_000 };
     const cutOff = new LlmError("llm_truncated", 50, { usage });
     // The shorter answer is cut off as well. Both are billed.
     const failed = await ask(project, standInModel(cutOff, cutOff).llm);
     expect(failed).toMatchObject({ code: 200, status: "failed", errorCode: "llm_truncated", plan: null });
     expect((await show(project)).body.proposal).toBeNull();
-    expect(await runsOf(project)).toMatchObject([{ status: "error", errorCode: "llm_truncated", inputTokens: 140, estimatedCostUsd: null }]);
+    const billed = { status: "error", errorCode: "llm_truncated", inputTokens: 70, outputTokens: 6_000, estimatedCostUsd: null };
+    expect(await runsOf(project)).toMatchObject([{ ...billed, retryCount: 0 }, { ...billed, retryCount: 1 }]);
     expect(await ask(project, standInModel(goodAnswer()).llm)).toMatchObject({ status: "ready" });
     await expectUntouched(project);
   });

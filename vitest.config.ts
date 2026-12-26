@@ -12,6 +12,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // The log of a test that passed only hides the others.
+    silent: "passed-only",
     include: [
       "tests/**/*.test.{ts,tsx}",
       "{apps,packages,workers}/*/tests/**/*.test.{ts,tsx}",

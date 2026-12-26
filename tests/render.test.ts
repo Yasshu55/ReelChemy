@@ -14,13 +14,18 @@ import {
   type EdlV1,
   mapOutputFrameToSourceFrame,
 } from "../packages/edl/src/index.ts";
+import { BAR, filmFor, withDrawing } from "./fixtures/graphic-film.ts";
+import { planMusic } from "../packages/remotion/src/music-plan.ts";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
+import { framesKey as webFramesKey } from "../apps/web/src/lib/keyframes.ts";
 import { stillsKey as webStillsKey } from "../apps/web/src/lib/stills.ts";
 import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
 import { parseWorkerEnv } from "../workers/media-worker/src/env.ts";
 import { createWorkerServer } from "../workers/media-worker/src/local-server.ts";
 import { runProcess } from "../workers/media-worker/src/process.ts";
 import { checkExport } from "../workers/media-worker/src/export-checks.ts";
+import { normalizeMusic } from "../workers/media-worker/src/music.ts";
+import { createFramesHandler, framesKey } from "../workers/media-worker/src/frames.ts";
 import { createRenderHandler, exportKey } from "../workers/media-worker/src/render.ts";
 import { createStillsHandler, stillsKey } from "../workers/media-worker/src/stills.ts";
 import { verifySignature } from "../workers/media-worker/src/transport.ts";
@@ -57,6 +62,8 @@ let short: EdlV1;
 let pictured: EdlV1;
 let picture: Buffer;
 let person: Buffer;
+let song: Buffer;
+let film: Buffer;
 const assetId = randomUUID();
 beforeAll(async () => {
   home = await mkdtemp(path.join(os.tmpdir(), "reelchemy-render-test-"));
@@ -78,14 +85,14 @@ beforeAll(async () => {
       summary: "x",
       operations: [
         { op: "add_overlay", overlay: { text: "Title", anchorWordId: "w_0001", durationMs: 800, position: "top", scale: 1 } },
-        { op: "add_sfx", sfx: { type: "pop", anchorWordId: "w_0002", volume: 1 } },
       ],
     },
     analysis,
     "request",
   );
   if (!patched.ok) throw new Error(patched.error.message);
-  long = patched.edl;
+  // As in old projects. The sound no longer exists, and nothing may ask for it.
+  long = { ...patched.edl, sfx: [{ id: "sfx_1", type: "pop", anchorWordId: "w_0002", volume: 1 }] };
   short = { ...long, keepSegments: [{ id: "seg_a", startMs: 0, endMs: 500 }] };
 
   const file = path.join(home, "picture.png");
@@ -150,7 +157,7 @@ beforeEach(async () => {
       return new Response(null, { status });
     }
     const status = onRead();
-    return new Response(status === 200 ? new Uint8Array(url.includes("person/master.mp4") ? person : url.includes("master.mp4") ? media.master : url.includes("picture.png") ? picture : media.audio) : null, { status });
+    return new Response(status === 200 ? new Uint8Array(url.includes("person/master.mp4") ? person : url.includes("master.mp4") ? media.master : url.includes("picture.png") ? picture : url.includes("music.m4a") ? song : url.includes("graphic.webm") ? film : media.audio) : null, { status });
   });
 });
 afterEach(() => {
@@ -179,7 +186,7 @@ function makeJob(edl: EdlV1, changes: Record<string, unknown> = {}) {
 /** Sends the job as the web app would, and waits until the worker is done. */
 async function run(...jobs: ReturnType<typeof makeJob>[]) {
   const logs: string[] = [];
-  const server = createWorkerServer({ env, handlers: { render: createRenderHandler(env), stills: createStillsHandler(env) }, log: (line) => logs.push(line) });
+  const server = createWorkerServer({ env, handlers: { render: createRenderHandler(env), stills: createStillsHandler(env), frames: createFramesHandler(env) }, log: (line) => logs.push(line) });
   cleanups.push(() => server.close());
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -277,6 +284,119 @@ it("draws the pictures of the edit, and never leaves one out", async () => {
   expect(stored.size).toBe(0);
 });
 
+it("lays a film that a model drew over the page, see-through, and only while it fits", { timeout: 300_000 }, async () => {
+  // Short, because every frame of it is drawn three times.
+  const start: EdlV1 = { ...long, overlays: [], keepSegments: [{ id: "seg_a", startMs: 0, endMs: 1_900 }] };
+  const edl = withDrawing(start, { assetId, firstWordId: "w_0001", lastWordId: "w_0001" }, { sourceDurationMs: media.durationMs, silences: [] });
+  const made = await filmFor(env, edl, path.join(home, "graphic-job"));
+  film = made.bytes;
+  // The same edit after somebody changed the colors: the film was drawn for others.
+  const recolored: EdlV1 = { ...edl, captionStyle: { ...edl.captionStyle, highlightColor: "#00FFFF" } };
+  const [job, other] = [makeJob(edl), makeJob(recolored)];
+  const asset = { assetId, contentType: "video/webm", width: made.width, height: made.height, durationMs: made.durationMs, bytes: film.length, url: job.media.masterUrl.replace("master.mp4", "graphic.webm") };
+  await run({ ...job, assets: [asset] } as typeof job);
+  await run(other);
+  // One without its film is refused, and the other does not ask for it.
+  await run(makeJob(edl));
+  expect(endings()).toMatchObject([{ type: "succeeded" }, { type: "succeeded" }, { errorCode: "render_asset_missing" }]);
+
+  const framesOf = async ({ projectId, jobId }: typeof job, name: string) => {
+    const [file, raw] = [path.join(home, `${name}.mp4`), path.join(home, `${name}.rgb`)];
+    await writeFile(file, stored.get(exportKey(projectId, jobId))!);
+    await ffmpeg(["-i", file, "-f", "rawvideo", "-pix_fmt", "rgb24", raw]);
+    return readFile(raw);
+  };
+  const [withFilm, without] = [await framesOf(job, "drawn"), await framesOf(other, "stand-in")];
+  const { x, y, width, height, startFrame, endFrame } = made.place;
+  const pixel = (frames: Buffer, frame: number, left: number, top: number) => {
+    const at = (frame * 1080 * 1920 + Math.round(y + top * height) * 1080 + Math.round(x + left * width)) * 3;
+    return [...frames.subarray(at, at + 3)] as [number, number, number];
+  };
+  const near = (a: readonly number[], b: readonly number[], far = 14) => a.every((value, i) => Math.abs(value - b[i]!) <= far);
+  const paper = pixel(withFilm, startFrame + 30, 0.02, 0.97);
+  expect(near(paper, [250, 247, 241], 20), `${paper}`).toBe(true);
+  for (let frame = startFrame + 12; frame < endFrame - 1; frame += 1) {
+    // Solid blue on the left, half red over the paper in the middle, and nothing at the bottom.
+    const [solid, half, empty] = [pixel(withFilm, frame, 0.02, 0.1), pixel(withFilm, frame, 0.5, 0.5), pixel(withFilm, frame, 0.02, 0.97)];
+    expect(near(solid, [0, 0, 255], 24), `frame ${frame}: solid ${solid}`).toBe(true);
+    expect(near(half, [(255 + paper[0]) / 2, paper[1] / 2, paper[2] / 2], 24), `frame ${frame}: half ${half}`).toBe(true);
+    expect(near(empty, paper), `frame ${frame}: empty ${empty}`).toBe(true);
+    // The bar grows with the scene, so this also says which frame of the film it is.
+    let end = 0;
+    for (let column = 0; column < 1; column += 0.0025) if (near(pixel(withFilm, frame, column, 0.1), [0, 0, 255], 60)) end = column;
+    expect(Math.abs(end - BAR(frame - startFrame, endFrame - startFrame)), `frame ${frame}: bar ${end}`).toBeLessThan(0.007);
+  }
+  // Nothing of the film is in the other one.
+  expect(near(pixel(without, startFrame + 30, 0.02, 0.1), [0, 0, 255], 60)).toBe(false);
+});
+
+it("plays the music of the user under the speech, quieter while somebody speaks", { timeout: 240_000 }, async () => {
+  // Far above everything in the test sound, so that both can be told apart.
+  const TONE = 8_000;
+  const source = path.join(home, "tone.wav");
+  await ffmpeg(["-f", "lavfi", "-i", `sine=${TONE}:d=3:r=48000`, source]);
+  const made = await normalizeMusic(env, "audio/wav", source, home, new AbortController().signal);
+  song = await readFile(made.file);
+  // The whole clip, with a pause of almost two seconds between two words.
+  const whole: EdlV1 = { ...long, keepSegments: [{ id: "seg_a", startMs: 0, endMs: 4_000 }] };
+  const edl: EdlV1 = { ...whole, music: { assetId, volume: 0.8, duck: 0.75 } };
+  const [plain, job] = [makeJob(whole), makeJob(edl)];
+  const asset = { assetId, contentType: "audio/mp4", bytes: song.length, url: job.media.masterUrl.replace("master.mp4", "music.m4a") };
+  await run(plain);
+  await run({ ...job, assets: [asset] } as typeof job);
+  expect(endings()).toMatchObject([{ type: "succeeded" }, { type: "succeeded" }]);
+
+  const samplesOf = async ({ projectId, jobId }: typeof job, name: string, filter: string) => {
+    const [file, raw] = [path.join(home, `${name}.mp4`), path.join(home, `${name}.f32`)];
+    await writeFile(file, stored.get(exportKey(projectId, jobId))!);
+    await ffmpeg(["-i", file, "-af", filter, "-ac", "1", "-ar", "48000", "-f", "f32le", raw]);
+    const bytes = await readFile(raw);
+    return Float32Array.from({ length: bytes.length / 4 }, (_, i) => bytes.readFloatLE(i * 4));
+  };
+  /** How loud the tone is in one frame of the video. */
+  const toneAt = (samples: Float32Array, frame: number) => {
+    let [real, imaginary] = [0, 0];
+    for (let i = frame * 1_600; i < (frame + 1) * 1_600; i += 1) {
+      real += samples[i]! * Math.cos((2 * Math.PI * TONE * i) / 48_000);
+      imaginary += samples[i]! * Math.sin((2 * Math.PI * TONE * i) / 48_000);
+    }
+    return Math.hypot(real, imaginary) / 800;
+  };
+  const levels = planMusic(edl);
+  const heard = await samplesOf(job, "music", "anull");
+  const loud = toneAt(heard, 45) / levels[45]!;
+  expect(levels[45]).toBeCloseTo(0.8, 5);
+  expect(loud).toBeGreaterThan(0.02);
+  // Frame by frame what the plan says: down under words, up in the pause, gone at the end.
+  // Not the first one, in which the piece itself only begins.
+  levels.forEach((level, frame) => frame > 0 && expect(Math.abs(toneAt(heard, frame) / loud - level), `frame ${frame}`).toBeLessThan(0.06));
+  expect(toneAt(heard, 72) / toneAt(heard, 45)).toBeLessThan(0.3);
+  expect(toneAt(await samplesOf(plain, "plain", "anull"), 45)).toBeLessThan(loud * 0.02);
+
+  // The speech below it is the same, at the same moment.
+  const [before, after] = [await samplesOf(plain, "plain", "lowpass=2000,lowpass=2000,lowpass=2000"), await samplesOf(job, "music", "lowpass=2000,lowpass=2000,lowpass=2000")];
+  expect(after.length).toBe(before.length);
+  const energy = (samples: Float32Array) => Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+  expect(energy(after.map((value, i) => value - before[i]!))).toBeLessThan(energy(before) * 0.1);
+});
+
+it("never leaves the music out without saying so", async () => {
+  song = Buffer.from("not read");
+  const edl: EdlV1 = { ...short, music: { assetId, volume: 0.6, duck: 0.7 } };
+  const job = makeJob(edl);
+  const url = job.media.masterUrl.replace("master.mp4", "music.m4a");
+  const asset = { assetId, contentType: "audio/mp4", bytes: song.length, url };
+  await run(
+    makeJob(edl),
+    makeJob(edl, { assets: [{ ...asset, assetId: randomUUID() }] }),
+    // A picture under the name of the music, and another size than was stored.
+    makeJob(edl, { assets: [{ ...asset, contentType: "image/png", width: 3, height: 2 }] }),
+    { ...job, assets: [{ ...asset, bytes: song.length + 1 }] } as typeof job,
+  );
+  expect(endings().map((event) => event.errorCode)).toEqual(["render_asset_missing", "render_asset_missing", "render_asset_missing", "download_size_mismatch"]);
+  expect(stored.size).toBe(0);
+});
+
 it("measures how loud a file is, and how long it is black", async () => {
   const file = path.join(home, "black.mp4");
   const color = (name: string, seconds: number) => ["-f", "lavfi", "-i", `color=${name}:s=160x90:r=30:d=${seconds}`];
@@ -316,6 +436,29 @@ it("draws stills of an edit that is not saved yet, and tells nobody", async () =
   stored.clear();
   const bad: ReturnType<typeof makeJob>[] = [{ ...job, jobId: randomUUID(), frames: [] } as typeof job, { ...job, jobId: randomUUID(), masterUrl: `${STORE}derived/${randomUUID()}/x/master.mp4` }];
   await run(...bad);
+  expect([events, stored.size]).toEqual([[], 0]);
+});
+
+it("takes single frames out of the raw footage, and tells nobody", async () => {
+  const { edl: _, ...base } = makeJob(long);
+  const job = { ...base, kind: "frames", callbackUrl: `${env.APP_ORIGIN}/api/webhooks/worker/frames`, masterUrl: base.media.masterUrl, frames: [40, 5, 0, 119], size: 512, outputUrl: `${STORE}${framesKey(base.projectId, base.jobId)}?${SECRET}` };
+  const send = (changes: object = {}) => run({ ...job, ...changes } as unknown as ReturnType<typeof makeJob>);
+  await send();
+  expect(webFramesKey(base.projectId, base.jobId)).toBe(framesKey(base.projectId, base.jobId));
+  const { stills } = JSON.parse(stored.get(framesKey(base.projectId, base.jobId))!.toString()) as { stills: string[] };
+  const files = await Promise.all(stills.map(async (still, index) => {
+    const file = path.join(home, `raw-${index}.jpg`);
+    await writeFile(file, Buffer.from(still, "base64"));
+    return file;
+  }));
+  // Exactly those frames, in that order, and small.
+  expect(files.flatMap((file) => readFrameNumbers(file))).toEqual([40, 5, 0, 119]);
+  const seen = JSON.parse(await runProcess(env.FFPROBE_PATH, ["-v", "error", "-show_streams", "-of", "json", files[0]!], { timeoutMs: 30_000 })) as { streams: object[] };
+  expect(seen.streams).toMatchObject([{ codec_name: "mjpeg", width: 288, height: 512 }]);
+
+  stored.clear();
+  const foreign = `${STORE}derived/${randomUUID()}/x/master.mp4`;
+  for (const changes of [{ frames: [] }, { frames: [4_000] }, { size: 9_999 }, { masterUrl: foreign }]) await send({ ...changes, jobId: randomUUID() });
   expect([events, stored.size]).toEqual([[], 0]);
 });
 

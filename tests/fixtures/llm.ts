@@ -1,6 +1,5 @@
 // Hand-written answers in each vendor's documented format, not recorded ones.
-// Read on 2026-12-23,
-// those of OpenAI, a local server and Anthropic on 2026-12-25. The first real call is in ticket 3.5.
+// Read on 2026-12-23, those of OpenAI and Anthropic on 2026-12-25.
 export const ANSWER = '{"summary":"Bigger captions","operations":[]}';
 
 const chat = (usage: object, extra: object = {}) => ({
@@ -16,34 +15,47 @@ const tokens = { prompt_tokens: 900, completion_tokens: 40, total_tokens: 940 };
 
 export const ANSWERS = {
   google: chat(tokens),
-  openrouter: chat(
-    { ...tokens, cost: 0.00042, completion_tokens_details: { reasoning_tokens: 0 } },
-    { provider: "SomeHost" },
-  ),
-  cerebras: chat(
-    { ...tokens, completion_tokens_details: { reasoning_tokens: 0 } },
-    { time_info: { total_time: 0.1 } },
-  ),
-  groq: chat({ ...tokens, queue_time: 0.01, total_time: 0.1 }, { x_groq: { id: "req_1" } }),
-  sarvam: chat({ ...tokens, completion_tokens_details: null }),
   openai: chat(
     { ...tokens, completion_tokens_details: { reasoning_tokens: 0 } },
     { service_tier: "default" },
   ),
-  server: chat(tokens, { system_fingerprint: "fp_ollama" }),
 };
 
-/** Claude's own format. Thoughts come as blocks without text. */
-export const ANTHROPIC_ANSWER = {
-  id: "msg_1",
-  type: "message",
-  role: "assistant",
-  model: "m",
-  content: [
-    { type: "thinking", thinking: "", signature: "s" },
-    { type: "text", text: ANSWER },
-  ],
-  stop_reason: "end_turn",
-  stop_sequence: null,
-  usage: { input_tokens: 600, cache_creation_input_tokens: 100, cache_read_input_tokens: 200, output_tokens: 40 },
-};
+type ClaudeEvent = { type: string } & Record<string, unknown>;
+interface ClaudeAnswer {
+  /** Each is one block. Thoughts come as a block without text. */
+  text?: string[];
+  stop?: string | null;
+  start?: object | null;
+  end?: object | null;
+}
+export const CLAUDE_INPUT = { input_tokens: 600, cache_creation_input_tokens: 100, cache_read_input_tokens: 200 };
+
+/** Claude's own format: an answer as a list of events. */
+export const claudeEvents = ({ text = [ANSWER], stop = "end_turn", start = CLAUDE_INPUT, end = { output_tokens: 40 } }: ClaudeAnswer = {}): ClaudeEvent[] => [
+  // The output at the start is only the first token.
+  { type: "message_start", message: { id: "msg_1", type: "message", role: "assistant", model: "m", content: [], stop_reason: null, ...(start && { usage: { ...start, output_tokens: 1 } }) } },
+  { type: "content_block_start", index: 0, content_block: { type: "thinking", thinking: "", signature: "" } },
+  { type: "ping" },
+  { type: "content_block_delta", index: 0, delta: { type: "signature_delta", signature: "s" } },
+  { type: "content_block_stop", index: 0 },
+  ...text.flatMap((block, i): ClaudeEvent[] => [
+    { type: "content_block_start", index: i + 1, content_block: { type: "text", text: "" } },
+    ...(block.match(/[\s\S]{1,9}/g) ?? []).map((piece) => ({ type: "content_block_delta", index: i + 1, delta: { type: "text_delta", text: piece } })),
+    { type: "content_block_stop", index: i + 1 },
+  ]),
+  { type: "message_delta", delta: { stop_reason: stop, stop_sequence: null }, ...(end && { usage: end }) },
+  { type: "message_stop" },
+];
+
+/** The events as they come over the wire, in pieces that respect nothing. */
+export function claudeStream(events: readonly ClaudeEvent[], { size = 37, newline = "\n" } = {}): Response {
+  const bytes = Buffer.from(events.map((event) => [`event: ${event.type}`, `data: ${JSON.stringify(event)}`, "", ""].join(newline)).join(""));
+  const body = new ReadableStream({
+    start(controller) {
+      for (let at = 0; at < bytes.length; at += size) controller.enqueue(new Uint8Array(bytes.subarray(at, at + size)));
+      controller.close();
+    },
+  });
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}

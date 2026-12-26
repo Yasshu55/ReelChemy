@@ -5,6 +5,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import type { z } from "zod";
 import type { WebEnv } from "./env";
 import { HttpError } from "./http";
+import { log, short } from "./log";
 
 const MAX_CLOCK_SKEW_SECONDS = 300;
 /** A minute of word timings plus raw vendor JSON stays far below this. */
@@ -104,5 +105,9 @@ export async function readWorkerEvent<T extends { jobId: string }>(
   }
   const event = schema.safeParse(value).data;
   if (event?.jobId !== jobId) throw new HttpError(400, "invalid_event");
+  if ("type" in event && (event.type === "succeeded" || event.type === "failed")) {
+    const reason = "errorCode" in event ? `, ${String(event.errorCode)}` : "";
+    log("worker", `${new URL(request.url).pathname.split("/").at(-1)} ${short(jobId)}: ${event.type}${reason}`);
+  }
   return event;
 }

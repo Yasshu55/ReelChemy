@@ -308,10 +308,8 @@ describe("a refused patch changes nothing", () => {
     expect(refusal(base, [add(opening), cut([opening.lastWordId])])).toEqual(["invalid_scene", 0, "scene_r1_0"]);
   });
 
-  it("when there would be more than twelve sounds", () => {
-    const cue = { op: "add_sfx", sfx: { type: "pop", anchorWordId: ten } };
-    expect(run(base, [add(chart), ...Array(9).fill(cue)]).ok).toBe(true);
-    expect(refusal(base, [add(chart), ...Array(10).fill(cue)])[0]).toBe("invalid_scene");
+  it("a sound effect, which no longer exists", () => {
+    expect(refusal(base, [{ op: "add_sfx", sfx: { type: "pop", anchorWordId: ten } }])).toEqual(["invalid_patch", 0, null]);
   });
 });
 

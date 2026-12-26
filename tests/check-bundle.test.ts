@@ -17,6 +17,8 @@ it.each([
   ["apps/web/tests/pglite.ts", "", "must not be on the server: apps/web/tests"],
   ["node_modules/.pnpm/@remotion+renderer@4/node_modules/@remotion/renderer/dist/x.js", "", "@remotion/renderer"],
   ["node_modules/.pnpm/execa@5/node_modules/execa/index.js", "", "execa"],
+  ["node_modules/.pnpm/esbuild@0.28.2/node_modules/esbuild/lib/main.js", "", "server: esbuild"],
+  ["node_modules/.pnpm/acorn@8.19.2/node_modules/acorn/dist/acorn.js", "", "server: acorn"],
   ["node_modules/pg/lib/index.js", "", "server: pg"],
   ["apps/web/src/lib/x.ts", 'import { spawn } from "node:child_process";', "starts programs: apps/web/src/lib/x.ts"],
 ])("refuses %s", (file, content, problem) => {
@@ -24,10 +26,10 @@ it.each([
 });
 
 it("refuses a secret without repeating it, tool commands and too much code", () => {
-  const secrets = secretsOf({ API_KEY: "very-secret-value", LLM_MODEL: "sarvam-105b", EMPTY: "" });
+  const secrets = secretsOf({ API_KEY: "very-secret-value", LLM_MODEL: "claude-sonnet-5-6", EMPTY: "" });
   const problems = findProblems({
     ...good,
-    files: [{ name: "worker.js", text: 'x="very-secret-value";y="sarvam-105b";z="ffprobe"' }],
+    files: [{ name: "worker.js", text: 'x="very-secret-value";y="claude-sonnet-5-6";z="ffprobe"' }],
     secrets,
     gzipBytes: MAX_GZIP_BYTES + 1,
   });

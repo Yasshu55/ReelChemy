@@ -25,14 +25,16 @@ import {
 } from "../db/proposals";
 import { findVersion, findVersionId, readEditState } from "../db/versions";
 import { listRules } from "../db/style-rules";
-import { ownGuide } from "./style-rules";
+import { guideFor } from "./style-rules";
 import { requireAuth } from "./auth";
 import { HttpError, readJson } from "./http";
 import { type IngestContext, parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH } from "./limits";
 import type { LlmProvider } from "./llm";
+import { CALLS } from "./llm/limits";
 import type { ModelRun } from "./llm/run";
-import { planTime, requestAnotherIdea, requestPlan } from "./llm/director";
+import { DEADLINE_SECONDS, drawKeyframes } from "./keyframes";
+import { planTime, requestAnotherIdea, requestPlan, type ShotPicture } from "./llm/director";
 import type { Tracer } from "./llm/tracing";
 import { requireOrigin } from "./origin";
 import { lookAtPictures, planImagesOf } from "./pictures";
@@ -43,8 +45,8 @@ import { recordModelRun } from "./telemetry";
 
 /** Plans and other ideas per user in ten minutes. */
 const MAX_PLANS = 10;
-/** Added to the time of the plan, for a look at new pictures and all around it. */
-const DEADLINE_MARGIN_MS = 110_000;
+/** Added to the time of the plan, for a look at new pictures and at the footage, both at once, and all around it. */
+const DEADLINE_MARGIN_MS = Math.max(CALLS.picture.timeoutMs, DEADLINE_SECONDS * 1_000) + 60_000;
 
 const WishSchema = z.string().trim().max(MAX_PROMPT_LENGTH).optional();
 const StartSchema = z.strictObject({ requestId: z.uuid(), expectedVersionId: z.uuid(), instruction: WishSchema });
@@ -100,6 +102,8 @@ async function authorize(request: Request, { env }: AuthContext, projectId: stri
 }
 type Owner = Awaited<ReturnType<typeof authorize>>;
 type ProjectOwner = Pick<Owner, "userId" | "projectId">;
+/** `runId` is given for an automatic edit, so that its cost can be told apart. */
+type Payer = ProjectOwner & { runId?: string };
 
 /** Fails a plan whose deadline has passed, for example after a crash. */
 async function readProposal({ db }: AuthContext, { userId, projectId, id }: Owner): Promise<Found> {
@@ -124,13 +128,13 @@ export async function readBase(
   if (!base) throw new HttpError(404, "not_found");
   if ((base.mediaExpiresAt?.getTime() ?? 0) <= Date.now()) throw new HttpError(410, "media_expired");
   const images = planImagesOf(await listAssets(db, userId, projectId));
-  return { edl: base.edl, analysis: base.analysis, images, proposalId, guide: ownGuide(base.edl.style, await listRules(db, userId)) };
+  return { edl: base.edl, analysis: base.analysis, images, proposalId, guide: await guideFor(db, userId, base.edl.style, await listRules(db, userId)) };
 }
 
 /** Stores what the calls cost, also when they failed. Not in the user's way. */
 export async function recordRun(
   { db, trace }: PlanningContext,
-  { userId, projectId }: ProjectOwner,
+  { userId, projectId, runId }: Payer,
   llm: LlmProvider,
   run: ModelRun,
   errorCode: string | null,
@@ -139,7 +143,7 @@ export async function recordRun(
   // A plan that was too long never reached the model.
   if (run.calls.length === 0) return;
   trace?.({ ...about, llm, run, errorCode });
-  await recordModelRun(db, { ...about, userId }, llm, run, errorCode);
+  await recordModelRun(db, { ...about, userId, runId: runId ?? null }, llm, run, errorCode);
 }
 
 /**
@@ -148,15 +152,19 @@ export async function recordRun(
  */
 export async function makePlan(
   context: PlanningContext & { llm: LlmProvider },
-  { userId, projectId }: ProjectOwner,
-  { requestId, versionId, wish, findsClips, thinks = false, story }: {
+  { userId, projectId, runId }: Payer,
+  { requestId, versionId, wish, findsClips, drawsGraphics = false, thinks = false, story, shots }: {
     requestId: string;
     versionId: string;
     wish: string | null;
     findsClips: boolean;
+    /** The same for graphics that a model still has to write. */
+    drawsGraphics?: boolean;
     /** Whether a critic reads the plan. Nobody waits in front of an automatic edit, so it has the time. */
     thinks?: boolean;
     story?: Storyboard;
+    /** Stills of the raw footage. Without them they are asked for here. */
+    shots?: readonly ShotPicture[];
   },
 ): Promise<string> {
   const { db, llm } = context;
@@ -164,6 +172,7 @@ export async function makePlan(
   const base = await readBase(context, { userId, projectId }, versionId, proposalId);
   await takeToken(db, `plan:${userId}`, MAX_PLANS);
   const owned = { userId, projectId, id: proposalId };
+  const payer = { userId, projectId, ...(runId === undefined ? {} : { runId }) };
   const outcome = await openProposal(
     db,
     { ...owned, requestId, expectedVersionId: versionId },
@@ -174,14 +183,17 @@ export async function makePlan(
   if (outcome === "open") throw new HttpError(409, "proposal_open");
   if (outcome === "recorded") {
     try {
-      const looked = await lookAtPictures(context, await listAssets(db, userId, projectId), llm);
-      await recordRun(context, owned, llm, looked.run, null);
+      const [looked, seen] = await Promise.all([
+        lookAtPictures(context, await listAssets(db, userId, projectId), llm),
+        shots ?? drawKeyframes(context, payer, base, llm),
+      ]);
+      await recordRun(context, payer, llm, looked.run, null);
       const sees = { ...base, images: planImagesOf(looked.assets), ...(story ? { story } : {}) };
-      const result = await requestPlan(llm, findsClips ? { ...sees, newClipId: () => crypto.randomUUID() } : sees, wish, { thinks });
+      const result = await requestPlan(llm, { ...sees, ...(findsClips ? { newClipId: () => crypto.randomUUID() } : {}), ...(drawsGraphics ? { newGraphicId: () => crypto.randomUUID() } : {}) }, wish, { thinks, shots: seen });
       const errorCode = result.ok ? null : result.code;
       if (errorCode) console.warn(`AI plan failed: ${errorCode}`);
       await finishPlan(db, owned, result.ok ? { plan: result.value } : { errorCode: result.code });
-      await recordRun(context, owned, llm, result.run, errorCode);
+      await recordRun(context, payer, llm, result.run, errorCode);
     } catch (error) {
       await finishPlan(db, owned, { errorCode: "plan_failed" });
       throw error;

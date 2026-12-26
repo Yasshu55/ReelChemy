@@ -20,10 +20,12 @@ out/
 next-env.d.ts
 
 # Copied from packages/remotion by scripts/sync-assets.ts
-apps/web/public/sfx/
 apps/web/public/fonts/
 # Copied from styles/ by scripts/styles.ts
 apps/web/public/styles/
+
+# Written by pnpm runs:report
+/*.csv
 
 # Test output
 coverage/
@@ -36,3 +38,7 @@ Thumbs.db
 
 # Test clips can hold a real person's voice
 tests/fixtures/local/
+
+# Videos of others and of the owner. Only measured numbers and our own words go into styles/.
+References/
+Raw-Clips/

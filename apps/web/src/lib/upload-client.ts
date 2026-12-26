@@ -56,6 +56,8 @@ export async function checkFile(
 export function createUpload(
   file: File,
   { apiFetch, put, readDuration }: Dependencies,
+  /** Who writes down the speech. Left out, the settings of the server decide. */
+  sttProvider?: string,
 ) {
   let projectId: string | undefined;
 
@@ -67,6 +69,7 @@ export function createUpload(
         filename: file.name,
         contentLength: file.size,
         projectId,
+        sttProvider,
       }),
       signal,
     });

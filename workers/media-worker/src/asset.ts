@@ -1,13 +1,15 @@
 // Turns an uploaded picture into the one file that the editor and the export
 // draw, SPEC.md §7.7: upright, of bounded size and without what a camera wrote
-// into it, such as the place.
+// into it, such as the place. Clips and music have a file of their own.
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
 import { downloadStock, normalizeClip } from "./clip.ts";
 import { downloadSource, rawStoragePrefix } from "./download.ts";
 import { errorCode, JobError } from "./job.ts";
+import { MAX_MUSIC_BYTES, MUSIC_TYPES, type MusicType, normalizeMusic } from "./music.ts";
 import { type PictureInfo, PictureError, type PictureType, readPicture } from "./picture.ts";
+import { log, megabytes, seconds } from "./log.ts";
 import { ProcessError, runProcess, withJobDirectory } from "./process.ts";
 import { uploadOnce } from "./upload.ts";
 import type { WorkerEnv } from "./env.ts";
@@ -32,21 +34,31 @@ const InputSchema = z.union([
     contentType: z.enum(["image/png", "image/jpeg"]),
     source: z.object({ url: z.url(), etag: z.string(), bytes: z.int().max(MAX_BYTES) }),
   }),
+  z.object({
+    ...shared,
+    contentType: z.enum(MUSIC_TYPES),
+    source: z.object({ url: z.url(), etag: z.string(), bytes: z.int().max(MAX_MUSIC_BYTES) }),
+  }),
   /** From a public library. */
   z.object({
     ...shared,
     contentType: z.enum(["image/png", "image/jpeg", "video/mp4"]),
     stockUrl: z.url(),
+    /** Names the app and a contact, as the search did. Wikimedia asks for it. */
+    userAgent: z.string().max(300).regex(/^ReelChemy\/[\d.]+ \([\x21-\x7e]+\)$/),
   }),
 ]);
 
 /** What the web app hears. The first event is final. */
 export type AssetEvent =
-  | { type: "succeeded"; latencyMs: number; normalizedKey: string; width: number; height: number; durationMs: number | null; bytes: number }
+  | { type: "succeeded"; latencyMs: number; normalizedKey: string; width: number | null; height: number | null; durationMs: number | null; bytes: number }
   | { type: "failed"; latencyMs: number; errorCode: string };
 
+const isMusic = (type: string): type is MusicType => (MUSIC_TYPES as readonly string[]).includes(type);
+
 /** Each attempt has its own key, so a retry never touches an earlier file. */
-export function pictureKey(projectId: string, jobId: string, type: PictureType | "video/mp4") {
+export function pictureKey(projectId: string, jobId: string, type: PictureType | "video/mp4" | MusicType) {
+  if (isMusic(type)) return `derived/${projectId}/${jobId}/music.m4a`;
   if (type === "video/mp4") return `derived/${projectId}/${jobId}/clip.mp4`;
   return `derived/${projectId}/${jobId}/picture.${type === "image/png" ? "png" : "jpg"}`;
 }
@@ -116,7 +128,17 @@ async function process(env: WorkerEnv, job: Job, signal: AbortSignal) {
     const file = path.join(directory, "source");
     const output = path.join(directory, "picture");
     if ("source" in input) await downloadSource(input.source, file, { allowedPrefix: rawStoragePrefix(env), signal });
-    else await downloadStock(input.stockUrl, file, contentType === "video/mp4" ? null : MAX_BYTES, signal);
+    else {
+      const startedAt = Date.now();
+      log("clip", `downloading a ${contentType === "video/mp4" ? "video" : "photo"} from Wikimedia`);
+      await downloadStock(input.stockUrl, file, input.userAgent, contentType === "video/mp4" ? null : MAX_BYTES, signal);
+      log("clip", `got ${megabytes((await stat(file)).size)} in ${seconds(Date.now() - startedAt)}, now fitting it to the video`);
+    }
+    if (isMusic(contentType)) {
+      const { file: made, durationMs } = await normalizeMusic(env, contentType, file, directory, signal);
+      await uploadOnce(env, made, { key: normalizedKey, url: outputUrl, contentType: "audio/mp4" }, { signal });
+      return { normalizedKey, width: null, height: null, durationMs, bytes: (await stat(made)).size };
+    }
     if (contentType === "video/mp4") {
       const { file: made, ...clip } = await normalizeClip(env, file, directory, signal);
       await uploadOnce(env, made, { key: normalizedKey, url: outputUrl, contentType }, { signal });

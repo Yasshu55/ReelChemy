@@ -1,6 +1,6 @@
 # Preview and export compared
 
-`pnpm exec playwright test tests/parity.spec.ts` measures this and prints new numbers. It exports a 12 second clip whose picture is its own frame number and whose sound never repeats, with three cuts and three sound effects.
+`pnpm exec playwright test tests/parity.spec.ts` measures this and prints new numbers. It exports a 12 second clip whose picture is its own frame number and whose sound never repeats, with three cuts. The numbers below are from before the sound effects were removed on 2026-12-26.
 
 ## On this computer, 2026-12-23
 

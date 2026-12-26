@@ -118,6 +118,14 @@ describe("operations", () => {
     expect(applyPatch(initial, patch, analysis, "r", { requestedBy: "director" })).toMatchObject({ ok: false, error: { code: "not_allowed" } });
   });
 
+  it("set_credits is off without the field, and the user's choice alone", () => {
+    const shown = apply(initial, { op: "set_credits", show: true });
+    expect(shown).toEqual({ ...initial, showCredits: true });
+    expect(apply(shown, { op: "set_credits", show: false })).toEqual(initial);
+    const patch = { summary: "x", operations: [{ op: "set_credits" as const, show: true }] };
+    expect(applyPatch(initial, patch, analysis, "r", { requestedBy: "director" })).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+  });
+
   it("set_word_emphasis changes only the listed words", () => {
     const edl = apply(initial, {
       op: "set_word_emphasis",
@@ -226,15 +234,10 @@ describe("operations", () => {
     ).toEqual(initial);
   });
 
-  it("adds and removes a sound", () => {
-    const added = apply(initial, {
-      op: "add_sfx",
-      sfx: { type: "ding", anchorWordId: "um" },
-    });
-    expect(added.sfx).toEqual([
-      { id: "sfx_req_0", type: "ding", anchorWordId: "um", volume: 0.6 },
-    ]);
-    expect(apply(added, { op: "remove_sfx", id: "sfx_req_0" })).toEqual(initial);
+  it("leaves the sounds of an old document as they are, and adds none", () => {
+    const old: EdlV1 = { ...initial, sfx: [{ id: "sfx_1", type: "ding", anchorWordId: "um", volume: 0.6 }] };
+    expect(apply(old, { op: "update_word_text", wordId: "hello", text: "x" }).sfx).toEqual(old.sfx);
+    expect(failure(old, { op: "add_sfx", sfx: { type: "ding", anchorWordId: "um" } })).toEqual(["invalid_patch", 0, null]);
   });
 
   it("set_silence_threshold recomputes from the stored silences", () => {
@@ -318,12 +321,6 @@ describe("unknown references reject the whole patch", () => {
       "unknown_overlay",
     ],
     ["overlay to remove", { op: "remove_overlay", id: "no" }, "unknown_overlay"],
-    [
-      "anchor in a new sound",
-      { op: "add_sfx", sfx: { type: "pop", anchorWordId: "no" } },
-      "unknown_word",
-    ],
-    ["sound to remove", { op: "remove_sfx", id: "no" }, "unknown_sfx"],
   ])("%s", (_name, bad, code) => {
     const before = JSON.stringify(withOverlay);
     expect(failure(withOverlay, good, bad, good)).toEqual([code, 1, "no"]);
@@ -333,8 +330,8 @@ describe("unknown references reject the whole patch", () => {
 
 describe("other rejections", () => {
   it("rejects a malformed patch and names the operation", () => {
-    const good = { op: "remove_sfx", id: "x" };
-    const timed = { op: "remove_sfx", id: "x", startMs: 5 };
+    const good = { op: "remove_overlay", id: "x" };
+    const timed = { op: "remove_overlay", id: "x", startMs: 5 };
     expect(failure(initial, good, timed)).toEqual(["invalid_patch", 1, null]);
     expect(failure(initial)).toEqual(["invalid_patch", null, null]);
     for (const patch of [null, "cut the intro", initial]) {

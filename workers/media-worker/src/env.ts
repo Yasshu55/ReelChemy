@@ -40,6 +40,11 @@ export const WorkerEnvSchema = z.object({
   WHISPER_LANGUAGE: z.string().regex(/^(auto|[a-z]{2,3})$/, "must be auto or a language code such as hi").optional(),
   // Unset means false.
   WHISPER_GPU: z.enum(["true", "false"], "must be true or false").optional(),
+  // An FFmpeg only for Whisper. The container has one. Unset means FFMPEG_PATH.
+  WHISPER_FFMPEG_PATH: z.string().optional(),
+  // Unset, FFmpeg starts one thread for each processor it sees, which in a
+  // container are those of the whole machine.
+  WHISPER_THREADS: z.coerce.number("must be a number").int().min(1).max(64).optional(),
   // Uploads may be downloaded only from this bucket. These are not secrets.
   R2_ACCOUNT_ID: z.string().regex(/^[0-9a-f]{32}$/, "must be 32 lowercase hex characters"),
   R2_BUCKET: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/, "must be a bucket name"),
@@ -68,9 +73,7 @@ const CloudEnvSchema = WorkerEnvSchema.superRefine((env, context) => {
   if (env.NODE_ENV !== "production") refuse("NODE_ENV", "must be production");
   if (!env.APP_ORIGIN.startsWith("https://")) refuse("APP_ORIGIN", "must use https");
   if (env.ALLOW_LOCAL_CLI_LLM === "true") refuse("ALLOW_LOCAL_CLI_LLM", "is for development only");
-  const noFilter = "Whisper cannot run in the cloud, because the container's FFmpeg has no whisper filter";
-  if (env.STT_PROVIDER === "whisper") refuse("STT_PROVIDER", noFilter);
-  if (env.WHISPER_MODEL !== undefined) refuse("WHISPER_MODEL", noFilter);
+  if (env.WHISPER_GPU === "true") refuse("WHISPER_GPU", "must not be true, because the container has no GPU");
 });
 
 export type WorkerEnv = z.infer<typeof WorkerEnvSchema>;

@@ -50,7 +50,17 @@ def run_node(script, body=b"", **options):
     return subprocess.run(["node", f"workers/media-worker/{script}"], cwd="/app", input=body, **options)
 
 
-@app.function(image=worker_image, secrets=[secret], cpu=2, memory=4096, timeout=JOB_TIMEOUT_SECONDS, max_containers=4)
+# Two physical cores are four threads. Whisper would otherwise start one for each
+# processor of the whole machine.
+@app.function(
+    image=worker_image,
+    secrets=[secret],
+    cpu=2,
+    memory=4096,
+    timeout=JOB_TIMEOUT_SECONDS,
+    max_containers=4,
+    env={"WHISPER_THREADS": "4"},
+)
 def ingest(body: bytes):
     run_node("src/run-job.ts", body, check=True)
 
@@ -95,7 +105,7 @@ def web():
                 return JSONResponse({"result": "already_accepted"}, 202)
             try:
                 # A picture takes a second, so it shares the containers of ingest.
-                await {"ingest": ingest, "asset": ingest, "cutout": ingest, "render": render, "stills": render}[kind].spawn.aio(body)
+                await {"ingest": ingest, "asset": ingest, "cutout": ingest, "frames": ingest, "reference": ingest, "render": render, "stills": render, "graphic": render}[kind].spawn.aio(body)
             except Exception:
                 await accepted.pop.aio(job_id, None)
                 return JSONResponse({"result": "not_started"}, 503)
@@ -106,7 +116,7 @@ def web():
 
 # Checks the image itself, without secrets and without any network:
 #   modal run workers/media-worker/modal_app.py
-@app.function(image=worker_image, cpu=4, memory=8192, timeout=600, block_network=True, env={"RENDER_CONCURRENCY": "6"})
+@app.function(image=worker_image, cpu=4, memory=8192, timeout=600, block_network=True, env={"RENDER_CONCURRENCY": "6", "WHISPER_THREADS": "4"})
 def check_container() -> str:
     done = run_node("scripts/check-container.ts", stdout=subprocess.PIPE)
     return done.stdout.decode()

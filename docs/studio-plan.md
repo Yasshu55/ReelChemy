@@ -140,7 +140,7 @@ A model without vision skips steps 2 and 5, and the app says so. The time limit 
 
 ## 8. Models, speech and changes
 
-- **Models:** the list comes from settings, not code: Claude, OpenAI, Gemini, OpenRouter, Groq, Cerebras, or a local server. Claude Code stays for development only.
+- **Models:** the list comes from settings, not code: Claude, OpenAI or Gemini. Claude Code stays for development only.
 - **Whisper:** free and open source, but it needs our own computing time and does not tell speakers apart. It becomes a third choice, is compared with Deepgram and Sarvam on real clips, and becomes the default if it holds up.
 - **Changes by chat:** the chat may change scenes, style, format and who is shown. Each change is a version that can be undone. "Always do this" can be saved to the user's own copy of a style.
 

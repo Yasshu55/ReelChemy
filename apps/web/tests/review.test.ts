@@ -1,7 +1,7 @@
 // What the review of a suggested edit shows, on the invoice clip.
 import { describe, expect, it } from "vitest";
 import { firstChoice, type Plan, type PlanContext, readPlan, sceneOf } from "@reelchemy/editorial";
-import { buildSchedule, compileInitialEdl, mapOutputFrameToSourceFrame } from "@reelchemy/edl";
+import { buildSchedule, type BuiltInElement, compileInitialEdl, mapOutputFrameToSourceFrame } from "@reelchemy/edl";
 import { DURATION_MS, decisions, idsOf, words } from "../../../tests/fixtures/invoices.ts";
 import { goodAnswer } from "../../../tests/fixtures/plan.ts";
 import {
@@ -63,6 +63,15 @@ describe("choosing ideas", () => {
   });
 });
 
+it("says that a graphic was drawn by AI, and what takes its place", () => {
+  const scene = sceneOf(chart!)!;
+  const drawn = { ...scene, elements: [{ kind: "generated" as const, version: 1 as const, assetId: context.proposalId, wordIds: idsOf(1), timing: "v1", instead: scene.elements[0] as BuiltInElement }] };
+  const [first, ...rest] = describeScene(drawn, edited, nameOf);
+  expect(first).toMatchObject({ label: "Drawn by AI" });
+  const usual = describeScene({ ...scene, elements: [scene.elements[0]!] }, edited, nameOf);
+  expect(rest).toEqual(usual);
+});
+
 describe("listening to a cut", () => {
   it("starts before the change and ends after it, in both videos", () => {
     const { edl } = tryIdeas(context, plan, new Set([cut!.id]));
@@ -98,7 +107,7 @@ describe("in words", () => {
       You: "Only the graphic, with your voice.",
     });
     expect(linesOf(chart!)["Figures from"]).toMatch(/^“forty minutes.*” and “ten minutes/);
-    expect(linesOf(chart!)["Appears with"]).toMatch(/“ten” \(pop sound\)/);
+    expect(linesOf(chart!)["Appears with"]).toMatch(/“ten”/);
   });
 
   it("names the words on clips and of a chapter", () => {
@@ -109,6 +118,12 @@ describe("in words", () => {
     expect(clips.filter(({ label }) => label === "Clip").map(({ text }) => text)).toEqual([expect.stringMatching(/^“a desk”, with “.+” on it$/), "“a desk”"]);
     const chapter = describeScene({ ...scene, layout: "graphic", elements: [{ kind: "chapter", version: 1, wordIds: [first, second], unit: "step" }] }, edited, () => "");
     expect(chapter[0]).toEqual({ label: "New part", text: expect.stringMatching(/^“.+”, counted as a step$/) });
+  });
+
+  it("says how a scene begins, if somebody chose it", () => {
+    const scene = sceneOf(chart!)!;
+    expect(describeScene(scene, edited, () => "").some(({ label }) => label === "Begins")).toBe(false);
+    expect(describeScene({ ...scene, transition: "slide" }, edited, () => "")).toContainEqual({ label: "Begins", text: "Slides in from the right." });
   });
 
   it("says that the drawn paper is not the user's, and how the picture moves", () => {

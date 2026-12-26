@@ -1,5 +1,6 @@
 // Stands in for Claude Code. The model name picks what it does. The event
-// format was copied from version 2.1.331 while signed out.
+// format was copied from version 2.1.331 while signed out, and the events of the
+// stream from 2.1.358.
 import { readdirSync, readFileSync } from "node:fs";
 
 const args = process.argv.slice(2);
@@ -23,6 +24,13 @@ const result = {
     output_tokens_details: { thinking_tokens: 5 },
   },
 };
+const { output_tokens: _, output_tokens_details: __, ...input } = result.usage;
+/** The first and the last event of one answer in the stream. */
+const begin = { type: "stream_event", event: { type: "message_start", message: { usage: { ...input, output_tokens: 1 } } } };
+const end = (stop_reason: string) => ({
+  type: "stream_event",
+  event: { type: "message_delta", delta: { stop_reason }, usage: { output_tokens: 32_000, output_tokens_details: { thinking_tokens: 7 } } },
+});
 const saw = () =>
   JSON.stringify({
     args,
@@ -48,6 +56,23 @@ const modes: Record<string, () => void> = {
   silent: () => void print({ ...result, result: "{}" }),
   empty: () => [init, { ...result, result: " " }].forEach(print),
   cut: () => [init, { ...result, result: "{", stop_reason: "max_tokens" }].forEach(print),
+  // The real one may ask a small model too, for its own purposes.
+  hour: () => [init, {
+    ...result, result: '{"a":1}',
+    usage: { ...result.usage, input_tokens: 2, cache_creation_input_tokens: 2_934, cache_read_input_tokens: 0, cache_creation: { ephemeral_1h_input_tokens: 2_934, ephemeral_5m_input_tokens: 0 } },
+    modelUsage: { hour: { inputTokens: 2 }, "claude-haiku-5-5": { inputTokens: 900, outputTokens: 70 } },
+  }].forEach(print),
+  // What the real one does after a limit: it asks again, and gives the rest.
+  "goes-on": () => {
+    [init, begin, end("max_tokens")].forEach(print);
+    setTimeout(() => [begin, end("end_turn"), { ...result, result: '{"rest":1}' }].forEach(print), 12_000);
+  },
+  twice: () => [init, begin, end("refusal"), begin, end("end_turn"), { ...result, result: '{"a":1}' }].forEach(print),
+  begins: () => {
+    [init, begin].forEach(print);
+    setInterval(() => {}, 1_000);
+  },
+  endless: () => [init, { ...result, result: '{"a":1}', stop_reason: null }].forEach(print),
   refusal: () => [init, { ...result, result: "", stop_reason: "refusal" }].forEach(print),
   crash: () => {
     process.stderr.write("Private words");

@@ -8,7 +8,7 @@ import { INITIAL_PLACE, type VideoFormat } from "./format.ts";
  */
 
 export const STYLE_LAYOUTS = ["speaker", "split", "corner", "graphic", "band", "cover"] as const;
-export const STYLE_GRAPHICS = ["asset", "paper_stack", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "icons", "chat", "giant", "chapter"] as const;
+export const STYLE_GRAPHICS = ["asset", "paper_stack", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "icons", "chat", "giant", "chapter", "generated"] as const;
 const PANEL_LAYOUTS = ["split", "corner", "graphic", "band"] as const;
 
 const Color = z.string().regex(/^#[0-9A-Fa-f]{6}$/);
@@ -208,8 +208,16 @@ const BeatSchema = z
   })
   .refine(({ from, to }) => to > from, { error: "a beat ends after it starts" });
 export const StyleBeatsSchema = z.array(BeatSchema).max(40);
+export type StyleBeat = z.infer<typeof BeatSchema>;
 
 export const ORIGINAL_STYLE: Style = StyleSchema.parse({ id: "paper", name: "Paper" });
+
+/** A private style of a user, made from a reference video. No folder may have such a name. */
+export const OWN_STYLE_ID = /^own-[0-9a-f]{32}$/;
+export const ownStyleId = (rowId: string) => `own-${rowId.replaceAll("-", "")}`;
+/** The ID of the row behind it, or null for a folder. */
+export const rowOfStyle = (styleId: string | undefined): string | null =>
+  styleId !== undefined && OWN_STYLE_ID.test(styleId) ? styleId.slice(4).replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5") : null;
 
 /** The look and place of captions before anybody changed them. */
 export function initialCaptions({ captions }: Style, format: VideoFormat) {

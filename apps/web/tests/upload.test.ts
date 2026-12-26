@@ -6,6 +6,7 @@ import { projects, rateLimits, users } from "../src/db/schema.ts";
 import { signAccessToken } from "../src/lib/auth.ts";
 import { respond } from "../src/lib/http.ts";
 import { MAX_UPLOAD_BYTES } from "../src/lib/r2.ts";
+import { listSpeech } from "../src/lib/speech.ts";
 import { createUpload, type PutOptions } from "../src/lib/upload-client.ts";
 import {
   MAX_FILE_BYTES,
@@ -62,6 +63,25 @@ describe("presign", () => {
     await presign(file).finally(() => delete env.STT_PROVIDER);
     const found = await db.select({ provider: projects.sttProvider }).from(projects);
     expect(found.map(({ provider }) => provider).sort()).toEqual(["deepgram", "whisper"]);
+  });
+
+  it("lets the user choose who writes the speech down, among those that are set up", async () => {
+    expect(listSpeech(env).map(({ id }) => id)).toEqual(["deepgram"]);
+    expect(await presign({ ...file, sttProvider: "whisper" })).toMatchObject({ status: 400, body: { error: "speech_not_configured" } });
+    expect((await presign({ ...file, sttProvider: "other" })).status).toBe(400);
+    expect(await db.select().from(projects)).toEqual([]);
+
+    env.STT_PROVIDERS = ["deepgram", "whisper"];
+    try {
+      expect(listSpeech(env)).toEqual([
+        { id: "deepgram", name: "Deepgram" }, { id: "whisper", name: "Whisper" },
+      ]);
+      const { body } = await presign({ ...file, sttProvider: "whisper" });
+      expect((await db.select().from(projects))[0]).toMatchObject({ id: body.projectId, sttProvider: "whisper" });
+      expect((await presign({ ...file, sttProvider: "sarvam" })).status).toBe(400);
+    } finally {
+      delete env.STT_PROVIDERS;
+    }
   });
 
   it("creates an owned project with a UUID key and an exact signature", async () => {

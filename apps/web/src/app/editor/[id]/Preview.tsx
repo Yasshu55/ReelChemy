@@ -1,6 +1,6 @@
 "use client";
 
-import { type EdlV1, formatOf, usedAssets, type VideoFormat } from "@reelchemy/edl";
+import { drawnEdit, type EdlV1, formatOf, usedAssets, type VideoFormat } from "@reelchemy/edl";
 import {
   buildAudioTrack,
   getVideoMetadata,
@@ -10,13 +10,14 @@ import {
 import { Player, type PlayerRef } from "@remotion/player";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CutoutsView } from "@/lib/cutouts";
+import { countFilms, playsFilms } from "@/lib/films";
 import { formatFrame, movePlayhead } from "@/lib/playhead";
 import { button } from "./styles";
 import type { Assets } from "./useAssets";
 import { usePlayerFrame, usePlayerState } from "./usePlayer";
 
-/** The soundtrack, plus at most 12 sound effects. */
-const AUDIO_TAGS = 13;
+/** The soundtrack is one file, and the music another. */
+const AUDIO_TAGS = 2;
 
 /** A passage of a video that is not saved, to hear how a cut would sound. */
 export interface Trial {
@@ -109,14 +110,16 @@ export function Preview(props: PreviewProps) {
   const shown = playable?.edl;
   const soundUrl = playable?.soundUrl;
 
-  const { assets, pictures, failed } = images;
-  const wanted = useMemo(() => (shown ? usedAssets(shown).map(({ assetId }) => assetId) : []), [shown]);
+  const { assets, pictures, sounds, failed } = images;
+  const showsFilms = playsFilms();
+  const wanted = useMemo(() => (shown ? usedAssets(drawnEdit(shown, showsFilms)).map(({ assetId }) => assetId) : []), [shown, showsFilms]);
   const missing = wanted.filter(
     (id) => failed.has(id) || !assets.some((asset) => asset.id === id && asset.status === "ready"),
   );
   // Later pictures are in memory before a scene can use them, so only the
   // first ones are worth waiting for.
-  const isComplete = wanted.every((id) => pictures[id] ?? missing.includes(id));
+  const isComplete = wanted.every((id) => pictures[id] ?? sounds[id] ?? missing.includes(id));
+  const musicUrl = shown?.music && sounds[shown.music.assetId];
   const hasStarted = useRef(false);
   if (shown && isComplete) hasStarted.current = true;
   const canStart = hasStarted.current;
@@ -124,9 +127,9 @@ export function Preview(props: PreviewProps) {
   const inputProps = useMemo(
     () =>
       shown && soundUrl && canStart
-        ? { edl: shown, videoUrl: masterUrl, audioUrl: soundUrl, onVideoError: onMediaError, assets: pictures, cutouts: outlines.cutouts }
+        ? { edl: shown, videoUrl: masterUrl, audioUrl: soundUrl, musicUrl, onVideoError: onMediaError, assets: pictures, cutouts: outlines.cutouts, showsFilms }
         : null,
-    [shown, soundUrl, canStart, masterUrl, onMediaError, pictures, outlines.cutouts],
+    [shown, soundUrl, musicUrl, canStart, masterUrl, onMediaError, pictures, outlines.cutouts, showsFilms],
   );
 
   // Stay on the same picture when a cut before it changes.
@@ -172,6 +175,7 @@ export function Preview(props: PreviewProps) {
     );
   }
   const metadata = getVideoMetadata(shown);
+  const films = countFilms(shown);
   return (
     <div className="flex flex-col gap-3">
       <Frame format={formatOf(metadata)}>
@@ -202,6 +206,12 @@ export function Preview(props: PreviewProps) {
           Cutting out the speaker, so that the giant words can stand behind them. Until then they are in front.
         </p>
       )}
+      {films > 0 && (
+        <p className="text-sm text-muted">
+          {films === 1 ? "One motion graphic in this video was drawn by AI." : `${films} motion graphics in this video were drawn by AI.`}
+          {!showsFilms && " This browser cannot play them, so you see a simpler graphic here. The exported video has the drawn one."}
+        </p>
+      )}
       {fonts.failed && (
         <p role="alert" className="flex items-center gap-3 text-sm text-warn">
           The caption fonts could not be loaded, so the text here looks different from the export.
@@ -213,7 +223,7 @@ export function Preview(props: PreviewProps) {
       {missing.length > 0 && (
         <p role="alert" className="flex items-center gap-3 text-sm text-warn">
           <span>
-            {`Missing in this video: ${missing.map((id) => assets.find((asset) => asset.id === id)?.description ?? "a removed picture").join(", ")}.`}
+            {`Missing in this video: ${missing.map((id) => assets.find((asset) => asset.id === id)?.description ?? "a removed file").join(", ")}.`}
           </span>
           <button type="button" className={button} onClick={() => void images.retry()}>
             Try again

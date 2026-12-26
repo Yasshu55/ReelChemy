@@ -10,6 +10,7 @@ import {
   moveVersion,
   readEditState,
 } from "../db/versions";
+import { isMusicType } from "./asset-rules";
 import { requireAuth } from "./auth";
 import { HttpError, readJson } from "./http";
 import { parseProjectId } from "./ingest";
@@ -17,12 +18,13 @@ import { MAX_PROMPT_LENGTH } from "./limits";
 import type { LlmProvider } from "./llm";
 import { type PatchFailureCode, requestPatch } from "./llm/patch";
 import type { Tracer } from "./llm/tracing";
+import { count, log, short } from "./log";
 import { requireOrigin } from "./origin";
 import { planImagesOf } from "./pictures";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
 import { DEFAULT_STYLE } from "../styles";
-import { ownCaptions, ownGuide, ownStyles } from "./style-rules";
+import { guideFor, ownCaptions, stylesOf } from "./style-rules";
 import { recordModelRun } from "./telemetry";
 
 /**
@@ -79,11 +81,12 @@ export async function saveManualEdit(
     throw new HttpError(410, "media_expired");
   }
   // Uses the version the user saw. Saving then checks that it is still current.
-  const assets = await listAssets(db, userId, projectId);
+  const ready = (await listAssets(db, userId, projectId)).filter(({ status }) => status === "ready");
   const result = applyPatch(base.edl, patch, base.analysis, requestId, {
     requestedBy: "user",
-    styles: ownStyles(await listRules(db, userId)),
-    assetIds: assets.filter(({ status }) => status === "ready").map((asset) => asset.id),
+    styles: await stylesOf(db, userId, await listRules(db, userId)),
+    assetIds: ready.filter(({ contentType }) => !isMusicType(contentType)).map((asset) => asset.id),
+    musicIds: ready.filter(({ contentType }) => isMusicType(contentType)).map((asset) => asset.id),
   });
   if (!result.ok) {
     const { code, operationIndex, reference } = result.error;
@@ -146,8 +149,8 @@ export async function savePromptEdit(
   const images = planImagesOf(await listAssets(db, userId, projectId));
   const result = await requestPatch({
     llm,
-    context: { edl: base.edl, analysis: base.analysis, images, guide: ownGuide(base.edl.style, rules) },
-    styles: ownStyles(rules),
+    context: { edl: base.edl, analysis: base.analysis, images, guide: await guideFor(db, userId, base.edl.style, rules) },
+    styles: await stylesOf(db, userId, rules),
     prompt,
     requestId,
     signal: request.signal,
@@ -198,6 +201,7 @@ export async function savePromptEdit(
   // The user may have changed the video while the model was thinking.
   const saved = outcome === "recorded" || outcome === "duplicate";
   await record(saved ? null : outcome === "stale" ? "stale_version" : "not_saved");
+  log("edit", `${short(projectId)}: chat edit ${saved ? `saved, ${count(patch.operations.length, "change")}` : `not saved, ${outcome}`}`);
   return answer(context, userId, projectId, outcome, { summary: saved ? await remember() : result.summary });
 }
 

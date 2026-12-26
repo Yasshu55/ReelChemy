@@ -16,7 +16,7 @@ const EDITS = [
   { title: "Your pictures as evidence", text: "A screenshot appears when you talk about it, with the right spot circled." },
   { title: "Motion graphics", text: "Bars, counters, lists and cards, built only from the numbers and words you said." },
   { title: "Stock clips", text: "Footage that matches your sentence, with the credits ready to copy." },
-  { title: "Sound effects", text: "A quiet hit where a figure or a picture lands." },
+  { title: "Your own music", text: "Add a track in the editor. It gets quieter by itself while you speak." },
 ];
 
 const QUESTIONS = [
@@ -49,7 +49,7 @@ export default async function HomePage() {
               Just <span aria-hidden className="struck font-medium text-muted">um,</span> talk. We’ll make the reel.
             </h1>
             <p className="max-w-lg text-lg leading-relaxed text-muted">
-              Upload a raw video of yourself talking. ReelChemy cuts the pauses and stumbles, adds captions, graphics and sound, and hands back a finished video, vertical or horizontal.
+              Upload a raw video of yourself talking. ReelChemy cuts the pauses and stumbles, adds captions and graphics, and hands back a finished video, vertical or horizontal.
             </p>
             <Link href="/dashboard" className={`${cta} px-7 py-3.5 text-lg`}>
               Make a video

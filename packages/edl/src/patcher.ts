@@ -35,7 +35,6 @@ export type PatchErrorCode =
   | "unknown_word"
   | "unknown_segment"
   | "unknown_overlay"
-  | "unknown_sfx"
   | "unknown_scene"
   | "unknown_gap"
   /** No such shot, or nobody there to show. */
@@ -74,6 +73,8 @@ export interface PatchContext {
   requestedBy?: "user" | "director";
   /** The images of the project that are ready. Without a list there are none. */
   assetIds?: readonly string[];
+  /** The music of the project that is ready. Without a list there is none. */
+  musicIds?: readonly string[];
   /** The styles that can be chosen. Without a list there are none. */
   styles?: readonly Style[];
   /**
@@ -107,7 +108,7 @@ class PatchRejection extends Error {
 }
 
 function unknownId(
-  kind: "word" | "segment" | "overlay" | "sfx" | "scene" | "gap" | "fact" | "asset" | "view" | "style",
+  kind: "word" | "segment" | "overlay" | "scene" | "gap" | "fact" | "asset" | "view" | "style",
   id: string,
   operationIndex: number | null = null,
 ): PatchRejection {
@@ -176,11 +177,15 @@ function putScene(edl: EdlV1, scene: Scene): EdlV1 {
   return withList(edl, "scenes", [...others, scene].sort((a, b) => startOf(a) - startOf(b)));
 }
 
+/** Proposals from before the sounds were removed still name some. No new scene gets one. */
+const silent = (reveal: Scene["reveals"][number]) => ({ ...reveal, sound: null });
+
 interface OperationContext {
   analysis: Analysis;
   requestedBy: PatchContext["requestedBy"];
   styles: readonly Style[];
-  newId: (kind: "overlay" | "sfx" | "scene") => string;
+  musicIds: readonly string[];
+  newId: (kind: "overlay" | "scene") => string;
   /** The scene that an earlier operation added, or null if it was skipped. */
   addedScene: (reference: string) => string | null;
 }
@@ -189,7 +194,7 @@ interface OperationContext {
 function applyOperation(
   edl: EdlV1,
   operation: EdlOperation,
-  { analysis, requestedBy, styles, newId, addedScene }: OperationContext,
+  { analysis, requestedBy, styles, musicIds, newId, addedScene }: OperationContext,
 ): EdlV1 {
   switch (operation.op) {
     case "update_caption_style":
@@ -266,16 +271,6 @@ function applyOperation(
         overlays: edl.overlays.filter((overlay) => overlay.id !== operation.id),
       };
 
-    case "add_sfx":
-      requireWords(edl, [operation.sfx.anchorWordId]);
-      return { ...edl, sfx: [...edl.sfx, { ...operation.sfx, id: newId("sfx") }] };
-
-    case "remove_sfx":
-      if (!edl.sfx.some((cue) => cue.id === operation.id)) {
-        throw unknownId("sfx", operation.id);
-      }
-      return { ...edl, sfx: edl.sfx.filter((cue) => cue.id !== operation.id) };
-
     case "set_silence_threshold":
       return { ...edl, silenceThresholdMs: operation.thresholdMs };
 
@@ -294,6 +289,34 @@ function applyOperation(
       }
       const { speakerFocus: _, ...rest } = edl;
       return operation.focus ? { ...rest, speakerFocus: operation.focus } : rest;
+    }
+
+    case "set_music": {
+      if (requestedBy === "director") {
+        throw new PatchRejection("not_allowed", null, "only the user can choose the music");
+      }
+      const { music: _, ...rest } = edl;
+      if (!operation.music) return rest;
+      const { assetId } = operation.music;
+      // The piece that plays already may stay, so its volume can always be changed.
+      if (!musicIds.includes(assetId) && edl.music?.assetId !== assetId) throw unknownId("asset", assetId);
+      return { ...rest, music: operation.music };
+    }
+
+    case "update_music": {
+      if (requestedBy === "director") {
+        throw new PatchRejection("not_allowed", null, "only the user can choose the music");
+      }
+      if (!edl.music) throw new PatchRejection("unknown_asset", null, "the video has no music");
+      return { ...edl, music: { ...edl.music, ...definedFields(operation.patch) } };
+    }
+
+    case "set_credits": {
+      if (requestedBy === "director") {
+        throw new PatchRejection("not_allowed", null, "only the user can show the credits");
+      }
+      const { showCredits: _, ...rest } = edl;
+      return operation.show ? { ...rest, showCredits: true } : rest;
     }
 
     case "set_format": {
@@ -336,9 +359,10 @@ function applyOperation(
     }
 
     case "add_scene": {
-      const { returnsTo } = operation.scene;
+      const { returnsTo, reveals } = operation.scene;
       return putScene(edl, {
         ...operation.scene,
+        reveals: reveals.map(silent),
         id: newId("scene"),
         returnsTo: returnsTo?.startsWith("op:") ? addedScene(returnsTo) : returnsTo,
       });
@@ -347,7 +371,11 @@ function applyOperation(
     case "update_scene": {
       const before = edl.scenes?.find((scene) => scene.id === operation.id);
       if (!before) throw unknownId("scene", operation.id);
-      const after = SceneSchema.safeParse({ ...before, ...definedFields(operation.patch) });
+      const { reveals, transition, ...patch } = definedFields(operation.patch);
+      const { transition: usual, ...rest } = before;
+      // Null leaves the field out, as in a scene that never had one.
+      const begins = transition === undefined ? usual : transition;
+      const after = SceneSchema.safeParse({ ...rest, ...patch, ...(reveals ? { reveals: reveals.map(silent) } : {}), ...(begins ? { transition: begins } : {}) });
       if (!after.success) {
         const issue = after.error.issues[0];
         throw new PatchRejection("invalid_scene", before.id, `${issue?.path.join(".")}: ${issue?.message}`);
@@ -452,7 +480,7 @@ export function applyPatch(
   patch: unknown,
   analysis: Analysis,
   requestId: string,
-  { requestedBy, assetIds = [], styles = [], operationIndexes }: PatchContext = {},
+  { requestedBy, assetIds = [], musicIds = [], styles = [], operationIndexes }: PatchContext = {},
 ): ApplyPatchResult {
   if (requestId.trim() === "") {
     return reject("invalid_request", "request id is blank");
@@ -501,6 +529,7 @@ export function applyPatch(
         analysis,
         requestedBy,
         styles,
+        musicIds,
         newId: (kind) => newId(kind, index),
         addedScene,
       });

@@ -11,6 +11,8 @@ export interface AssetFile {
   height: number;
   /** Only for moving pictures. */
   durationMs?: number;
+  /** Whom to name for a file of a library. */
+  credit?: string;
 }
 /** By asset ID. */
 export type AssetFiles = Readonly<Record<string, AssetFile>>;

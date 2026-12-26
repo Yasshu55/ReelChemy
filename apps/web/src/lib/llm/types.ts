@@ -1,4 +1,6 @@
 // The one contract for every model. Callers never see a vendor's format.
+import type { ReasoningLevel } from "./effort";
+import type { CallStep } from "./limits";
 
 export interface LlmMessage {
   role: "user" | "assistant";
@@ -13,24 +15,49 @@ export interface LlmImage {
 }
 
 export interface LlmRequest {
-  /** Must ask for JSON in words, or some vendors refuse JSON mode. */
+  /** What the call is for. */
+  step: CallStep;
+  /**
+   * The same for every call of this kind, so it is cached. No dates, IDs or
+   * random order. Must ask for JSON in words, or some vendors refuse JSON mode.
+   */
   system: string;
+  /** The style of the video, if the call needs it. Cached too, and the same for all calls of one run. */
+  style?: string;
   messages: LlmMessage[];
-  /** For a longer answer than an edit by chat. A vendor may allow less. */
-  maxOutputTokens?: number;
-  timeoutMs?: number;
+  /** With the thoughts. See limits.ts, also for the time. */
+  maxOutputTokens: number;
+  timeoutMs: number;
   /** Ends the call early, for example when the browser has gone. */
   signal?: AbortSignal;
 }
 
-/** Null means the vendor did not say. It never means zero. */
+/**
+ * Null means the vendor did not say. It never means zero. No token is counted
+ * in two of the input fields.
+ */
 export interface LlmUsage {
-  inputTokens: number | null;
+  uncachedInputTokens: number | null;
+  /** Written to a cache that lasts 5 minutes, or as long as the vendor's shortest. */
+  cacheWriteTokens: number | null;
+  /** Written to a cache that lasts an hour, which costs more. */
+  cacheWriteHourTokens: number | null;
+  cacheReadTokens: number | null;
   /** Includes the thinking tokens, as vendors bill them. */
   outputTokens: number | null;
   thinkingTokens: number | null;
-  costUsd: number | null;
+  /** What the provider itself says. Only Claude Code does. */
+  reportedCostUsd: number | null;
 }
+
+/** All input together, cached or not. */
+export function allInput({ uncachedInputTokens, cacheWriteTokens, cacheWriteHourTokens, cacheReadTokens }: LlmUsage): number | null {
+  const known = [uncachedInputTokens, cacheWriteTokens, cacheWriteHourTokens, cacheReadTokens].filter((count) => count !== null);
+  return known.length === 0 ? null : known.reduce((sum, count) => sum + count, 0);
+}
+
+/** For a vendor that takes one text. The style comes last, so the start is always the same. */
+export const wholeSystem = ({ system, style }: Pick<LlmRequest, "system" | "style">) => (style ? `${system}\n\n${style}` : system);
 
 export interface LlmAnswer {
   /** A complete answer that should be JSON. The caller must validate it. */
@@ -42,6 +69,8 @@ export interface LlmAnswer {
 export interface LlmProvider {
   readonly name: string;
   readonly model: string;
+  /** How hard it thinks. */
+  readonly effort: ReasoningLevel;
   /** Whether messages may hold images. */
   readonly canSee?: boolean;
   /** Throws only LlmError. */
@@ -63,10 +92,13 @@ export type LlmErrorCode =
   | "llm_bad_answer";
 
 export const NO_USAGE: LlmUsage = {
-  inputTokens: null,
+  uncachedInputTokens: null,
+  cacheWriteTokens: null,
+  cacheWriteHourTokens: null,
+  cacheReadTokens: null,
   outputTokens: null,
   thinkingTokens: null,
-  costUsd: null,
+  reportedCostUsd: null,
 };
 
 /**

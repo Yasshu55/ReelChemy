@@ -1,67 +1,185 @@
-// Searches in public libraries, and what a model says about pictures.
-import { describe, expect, it, vi } from "vitest";
-import { readStill, searchCoverr, searchWikimedia } from "../apps/web/src/lib/stock.ts";
-import { readLook, readPicks } from "../packages/editorial/src/index.ts";
+// Searches in Wikimedia Commons, and what a model says about pictures.
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { openCommons, userAgent } from "../apps/web/src/lib/commons.ts";
+import { creditFor, plain } from "../apps/web/src/lib/licence.ts";
+import { readStill, searchCommons, searchWords } from "../apps/web/src/lib/stock.ts";
+import { readLook, readPicks, readReasons } from "../packages/editorial/src/index.ts";
+import { commonsFile, commonsVideo } from "./fixtures/commons.ts";
 
-const answers = (...bodies: (object | number)[]) => {
+const CONTACT = "https://app.example/contact";
+type Answer = object | number | Response | Error;
+
+/** Wikimedia with these answers, one after another. The waits take no time but are noted. */
+function wiki(answers: Answer[], { seconds = 100 } = {}) {
+  const waits: number[] = [];
+  let open = 0;
+  let clock = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => clock);
   const send = vi.fn<typeof fetch>(async () => {
-    const body = bodies.shift() ?? 500;
-    return typeof body === "number" ? new Response(null, { status: body }) : Response.json(body);
+    expect(open, "one request at a time").toBe(0);
+    open += 1;
+    await Promise.resolve();
+    open -= 1;
+    const answer = answers.shift() ?? { batchcomplete: true };
+    if (answer instanceof Error) throw answer;
+    if (answer instanceof Response) return answer;
+    return typeof answer === "number" ? new Response("Too many requests", { status: answer }) : Response.json(answer);
   });
-  return send;
-};
-const urlOf = (send: ReturnType<typeof answers>, call: number) => new URL(String(send.mock.calls[call]![0]));
-
-describe("libraries", () => {
-  it("sends the words of the model only as one value", async () => {
-    const send = answers({ hits: [] });
-    expect(await searchCoverr(send, "secret-key", "cat&filter=is_premium:true")).toEqual([]);
-    const url = urlOf(send, 0);
-    expect(url.searchParams.get("query")).toBe("cat&filter=is_premium:true");
-    expect(url.searchParams.getAll("filter")).toEqual(["is_premium:false,is_ai_generated:false"]);
-    expect(url.href).not.toContain("secret-key");
+  const commons = openCommons({
+    contact: CONTACT, until: clock + seconds * 1_000, send,
+    pause: async (ms) => {
+      waits.push(ms);
+      clock += ms;
+    },
   });
+  return { commons, send, waits, params: (call: number) => new URL(String(send.mock.calls[call]![0])).searchParams };
+}
+const found = (...pages: object[]) => ({ batchcomplete: true, query: { pages: pages.map((page, index) => ({ index: index + 1, ...page })) } });
+afterEach(() => vi.restoreAllMocks());
 
-  it("goes without a clip if a library is down or answers with something else", async () => {
-    for (const answer of [429, 500, 302, { hits: "none" }, {}]) {
-      expect(await searchCoverr(answers(answer), "key", "cat")).toEqual([]);
-      expect(await searchWikimedia(answers(answer), "cat")).toEqual([]);
+describe("asking Wikimedia", () => {
+  it("names the app and a contact, and sends the words only as one value", async () => {
+    const { commons, send, params } = wiki([]);
+    expect(await searchCommons(commons, "Cat&maxlag=99 OR -dog filetype:audio", true)).toEqual([]);
+    expect(params(0).get("gsrsearch")).toBe("cat maxlag 99 or dog filetype audio filetype:bitmap");
+    expect(params(1).get("gsrsearch")).toBe("cat maxlag 99 or dog filetype audio filetype:video");
+    for (const [name, value] of [["maxlag", "5"], ["gsrnamespace", "6"], ["generator", "search"]] as const) expect(params(0).getAll(name)).toEqual([value]);
+    for (const [address, init] of send.mock.calls) {
+      expect(String(address)).toMatch(/^https:\/\/commons\.wikimedia\.org\/w\/api\.php\?/);
+      expect(new Headers(init?.headers).get("user-agent")).toBe(`ReelChemy/1.0 (${CONTACT})`);
+      expect(init?.redirect).toBe("manual");
     }
+    expect(searchWords("  Zoë’s Café, घर! ")).toBe("zoë’s café घर");
+    expect(await searchCommons(commons, "?!", false)).toEqual([]);
+    expect(send).toHaveBeenCalledTimes(2);
   });
 
-  it("takes only photos whose license asks nothing of the finished video", async () => {
-    const file = (name: string, license: string, host = "thumb.wikimedia.org", mime = "image/jpeg") => ({
-      title: `File:${name}`,
-      imageinfo: [{
-        mime, thumburl: `https://${host}/1280px-${name}`, descriptionurl: `https://commons.wikimedia.org/wiki/File:${name}`,
-        extmetadata: { LicenseShortName: { value: license }, Artist: { value: "<a href='x'>Ann  Lee</a>" } },
-      }],
-    });
-    const names = ["A b.jpg", "C.jpg", "D.jpg", "E.jpg", "F.jpg", "G.svg"];
-    const send = answers(
-      { query: { pages: names.map((name, i) => ({ index: i, pageimage: name.replace(" ", "_") })).reverse() } },
-      {
-        query: {
-          pages: [
-            file("F.jpg", "CC BY 4.0", "evil.example"), file("E.jpg", "CC BY-NC 2.0"), file("D.jpg", "CC0"), file("C.jpg", "CC BY-SA 4.0"),
-            file("A b.jpg", "CC BY 2.0"), file("G.svg", "Public domain", undefined, "image/svg+xml"),
-          ],
-        },
-      },
-    );
-    const found = await searchWikimedia(send, "Ann");
-    // In the order of the articles.
-    expect(found.map(({ title }) => title)).toEqual(["A b.jpg", "D.jpg"]);
-    expect(found[0]).toMatchObject({ credit: "Ann Lee, CC BY 2.0, via Wikimedia Commons", stillUrl: "https://thumb.wikimedia.org/500px-A b.jpg" });
+  it("waits as long as it is told, and longer each time", async () => {
+    const lag = Response.json({ error: { code: "maxlag", info: "Waiting", lag: 7 } }, { headers: { "retry-after": "5" } });
+    const busy = new Response("You are making too many requests", { status: 429, headers: { "retry-after": "31" } });
+    const { commons, send, waits } = wiki([lag, busy, { error: { code: "cirrussearch-too-busy-error" } }, found(commonsFile())]);
+    expect(await searchCommons(commons, "lake", true)).toHaveLength(1);
+    expect(waits).toEqual([5_000, 31_000, 8_000]);
+    // The fifth request is for videos.
+    expect(send).toHaveBeenCalledTimes(5);
+  });
+
+  it("gives up after a few attempts, and then asks for nothing else", async () => {
+    const { commons, send, waits } = wiki([429, 500, new Error("offline"), 503]);
+    expect(await searchCommons(commons, "lake", false)).toBeNull();
+    expect(waits).toEqual([2_000, 4_000, 8_000]);
+    expect(await searchCommons(commons, "tree", false)).toBeNull();
+    expect(await readStill(commons, "https://upload.wikimedia.org/a.jpg")).toBeNull();
+    expect(send).toHaveBeenCalledTimes(4);
+  });
+
+  it("never waits past its time", async () => {
+    const { commons, send, waits } = wiki([new Response(null, { status: 429, headers: { "retry-after": "3600" } })], { seconds: 60 });
+    expect(await searchCommons(commons, "lake", false)).toBeNull();
+    expect([waits, send.mock.calls.length]).toEqual([[], 1]);
+  });
+
+  it("does not take an error or another page for an empty answer", async () => {
+    for (const answer of [302, 404, { error: { code: "badvalue" } }, {}, { query: { pages: "none" } }, new Response("<html>")]) {
+      expect(await searchCommons(wiki(Array.from({ length: 4 }, () => (answer instanceof Response ? new Response("<html>") : answer))).commons, "cat", false)).toBeNull();
+    }
+    expect(await searchCommons(wiki([]).commons, "cat", false)).toEqual([]);
+  });
+
+  it("goes without one still, but goes on with the others", async () => {
+    const image = () => new Response(new Uint8Array(3), { headers: { "content-type": "image/jpeg" } });
+    const { commons } = wiki([500, 404, image()]);
+    const stills = [];
+    for (const n of [1, 2, 3]) stills.push(await readStill(commons, `https://upload.wikimedia.org/${n}.jpg`));
+    expect(stills).toEqual([null, null, { type: "image/jpeg", base64: "AAAA" }]);
   });
 
   it("shows the model only small pictures", async () => {
     const still = (type: string, size: number, status = 200) =>
-      readStill(async () => new Response(new Uint8Array(size), { status, headers: { "content-type": type } }), "https://cdn.coverr.co/a");
+      readStill(wiki([new Response(new Uint8Array(size), { status, headers: { "content-type": type } })]).commons, "https://upload.wikimedia.org/a");
     expect(await still("image/jpeg; charset=x", 3)).toEqual({ type: "image/jpeg", base64: "AAAA" });
     expect(await still("text/html", 3)).toBeNull();
     expect(await still("image/png", 350_001)).toBeNull();
     expect(await still("image/png", 3, 206)).toBeNull();
+  });
+});
+
+describe("what is found", () => {
+  it("takes videos first, then photos, and shorter words only if there is nothing", async () => {
+    const some = wiki([found(commonsVideo({ name: "V.webm" })), found(commonsFile({ name: "P.jpg" }))]);
+    expect((await searchCommons(some.commons, "calm lake morning", false))!.map(({ title, contentType }) => [title, contentType])).toEqual([["V.webm", "video/mp4"], ["P.jpg", "image/jpeg"]]);
+    const none = wiki([]);
+    expect(await searchCommons(none.commons, "calm lake morning", false)).toEqual([]);
+    expect([0, 1, 2, 3].map((n) => none.params(n).get("gsrsearch"))).toEqual([
+      "calm lake morning filetype:video", "calm lake morning filetype:bitmap", "calm lake filetype:video", "calm lake filetype:bitmap",
+    ]);
+    const full = wiki([found(...[1, 2, 3, 4, 5].map((n) => commonsVideo({ name: `${n}.webm` })))]);
+    expect(await searchCommons(full.commons, "lake", false)).toHaveLength(4);
+    expect(full.send).toHaveBeenCalledTimes(1);
+    // Half a name is another person.
+    const named = wiki([]);
+    await searchCommons(named.commons, "Ann Maria Lee", true);
+    expect(named.send).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the order of the search, and what is needed to name the author", async () => {
+    const { commons } = wiki([{ query: { pages: [{ index: 2, ...commonsFile({ name: "B.jpg" }) }, { index: 1, ...commonsFile({ name: "A.jpg", licence: "CC BY 2.0" }) }] } }]);
+    const files = await searchCommons(commons, "Ann", true);
+    expect(files!.map(({ title }) => title)).toEqual(["A.jpg", "B.jpg"]);
+    expect(files![0]).toEqual({
+      title: "A.jpg", contentType: "image/jpeg", credit: "Ann Lee, CC BY 2.0, via Wikimedia Commons", pageUrl: "https://commons.wikimedia.org/wiki/File:A.jpg",
+      fileUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/A.jpg/1280px-A.jpg", stillUrl: "https://upload.wikimedia.org/wikipedia/commons/thumb/A.jpg/500px-A.jpg",
+    });
+  });
+
+  it("takes the smallest video that is still sharp, and none that is too large, short or strange", async () => {
+    const pick = async (change: Parameters<typeof commonsVideo>[0]) => (await searchCommons(wiki([found(commonsVideo(change))]).commons, "x", false))?.find(({ contentType }) => contentType === "video/mp4")?.fileUrl.split("/").at(-1);
+    const made = (side: number, more = {}) => ({ src: `https://upload.wikimedia.org/${side}p.webm`, type: 'video/webm; codecs="vp9, opus"', width: (side * 16) / 9, height: side, bandwidth: 2_000_000, ...more });
+    expect(await pick({ derivatives: [made(1_080), made(720), made(480), made(240)] })).toBe("720p.webm");
+    expect(await pick({ size: 400_000_000, derivatives: [made(480), made(240)] })).toBe("480p.webm");
+    expect(await pick({ derivatives: [made(720, { type: "application/vnd.apple.mpegurl" }), made(720, { src: "https://evil.example/720p.webm" }), { odd: true }] })).toBe("V.webm");
+    expect(await pick({ name: "V.ogv", mime: "application/ogg" })).toBe("V.ogv");
+    expect(await pick({ name: "V.mpg", mime: "video/mpeg" })).toBeUndefined();
+    expect(await pick({ size: 150_000_001 })).toBeUndefined();
+    expect(await pick({ duration: 600, size: 400_000_000, derivatives: [made(720)] })).toBe("720p.webm");
+    expect(await pick({ duration: 601, size: 400_000_000, derivatives: [made(720)] })).toBeUndefined();
+    expect(await pick({ duration: 1.4 })).toBeUndefined();
+    expect(await pick({ width: 426, height: 240 })).toBeUndefined();
+  });
+
+  it("asks for a small copy of a photo that comes in its own size", async () => {
+    const still = async (width: number) => (await searchCommons(wiki([found(commonsFile({ width, height: 900, thumb: "https://upload.wikimedia.org/wikipedia/commons/a/ab/A.jpg" }))]).commons, "x", true))![0]!.stillUrl;
+    expect(await still(1_200)).toBe("https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/A.jpg/500px-A.jpg");
+    // It cannot be made larger than it is.
+    expect(await still(500)).toBe("https://upload.wikimedia.org/wikipedia/commons/a/ab/A.jpg");
+  });
+
+  it("refuses files from elsewhere, drawings and small photos", async () => {
+    for (const change of [{ thumb: "https://evil.example/a.jpg" }, { thumb: "http://upload.wikimedia.org/a.jpg" }, { page: "https://evil.example/wiki" }, { mime: "image/svg+xml" }, { width: 500, height: 400 }]) {
+      expect(await searchCommons(wiki([found(commonsFile(change))]).commons, "x", true), JSON.stringify(change)).toEqual([]);
+    }
+  });
+});
+
+describe("the credit", () => {
+  const read = (fields: Record<string, string>) => creditFor(Object.fromEntries(Object.entries({ Artist: "Ann", ...fields }).map(([name, value]) => [name, { value }])));
+
+  it("notes any licence, and never keeps a file out because of it", async () => {
+    for (const name of ["Public domain", "CC0", "CC BY 4.0", "CC BY-SA 4.0", "CC BY-NC-SA 4.0", "GFDL 1.2", "FAL", "Copyrighted free use"]) {
+      expect(read({ LicenseShortName: name }), name).toBe(`Ann, ${name}, via Wikimedia Commons`);
+      expect(await searchCommons(wiki([found(commonsFile({ licence: name }))]).commons, "lake", true), name).toHaveLength(1);
+    }
+    const { extmetadata: _, ...bare } = commonsFile().imageinfo[0]!;
+    const [file] = (await searchCommons(wiki([found({ ...commonsFile(), imageinfo: [bare] })]).commons, "lake", true))!;
+    expect(file!.credit).toBe("Unknown author, via Wikimedia Commons");
+  });
+
+  it("names the author as they want it, and cleans the name", () => {
+    expect(read({ LicenseShortName: "CC BY 4.0", Artist: "<span></span>" })).toBe("Unknown author, CC BY 4.0, via Wikimedia Commons");
+    expect(read({ LicenseShortName: "CC BY 4.0", Attribution: "Photo by <b>Ann</b> / example.org" })).toBe("Photo by Ann / example.org, CC BY 4.0, via Wikimedia Commons");
+    expect(plain("<a href='x'>Ann &amp;&#32;Lee</a>\n\u202e&#x1F600;", 80)).toBe("Ann & Lee 😀");
+    expect(plain("&#1114112;x", 80)).toBe("x");
+    expect(userAgent("a@example.org")).toBe("ReelChemy/1.0 (a@example.org)");
   });
 });
 
@@ -90,5 +208,7 @@ describe("what a model saw", () => {
     expect(readPicks('{"picks":[2,null]}', clips)).toEqual([1, null]);
     expect(readPicks('{"picks":[0,2]}', clips)).toEqual([null, null]);
     expect(readPicks('{"picks":[1]}', clips)).toBeNull();
+    expect(readReasons('{"picks":[2,null],"why":["Shows it.",7]}', clips)).toEqual(["Shows it.", ""]);
+    expect(readReasons('{"picks":[2,null]}', clips)).toEqual(["", ""]);
   });
 });

@@ -2,6 +2,7 @@
 // upload, start, poll and fetch. A job is billed once it starts, so a retry
 // continues the job it already has.
 import { z } from "zod";
+import { log } from "../log.ts";
 import { requestJson, requestText, SttError } from "./provider.ts";
 
 const JOBS_URL = "https://api.sarvam.ai/speech-to-text/job/v1";
@@ -189,6 +190,9 @@ export async function runBatch(options: {
     batchId = check(CreatedSchema, created).job_id;
     await onBatchId?.(batchId);
     await uploadAndStart(batchId);
+    log("speech", "sarvam took the file as a batch job, waiting for it");
+  } else {
+    log("speech", "sarvam still has the batch job of the last attempt, waiting for it");
   }
 
   const status = await waitForEnd(batchId);

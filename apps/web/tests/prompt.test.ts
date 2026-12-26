@@ -2,13 +2,14 @@
 // this machine.
 import { randomUUID } from "node:crypto";
 import type { EdlOperation } from "@reelchemy/edl";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pipelineRuns, projects, rateLimits } from "../src/db/schema.ts";
 import type { EditState } from "../src/db/versions.ts";
 import { savePromptEdit } from "../src/lib/edits.ts";
 import { respond } from "../src/lib/http.ts";
 import { LlmError, type LlmProvider, type LlmRequest, type LlmUsage } from "../src/lib/llm/index.ts";
+import { NO_USAGE } from "../src/lib/llm/types.ts";
 import { fakeEnv } from "./fixtures.ts";
 import { historyTools, patchOf, setText } from "./history.ts";
 import { createTestDb } from "./pglite.ts";
@@ -19,7 +20,7 @@ afterAll(() => client.close());
 const { readyProject, newUser, head, edit, move, row, versionsOf } = historyTools(env, db);
 type Project = Awaited<ReturnType<typeof readyProject>>;
 
-const usage: LlmUsage = { inputTokens: 900, outputTokens: 40, thinkingTokens: null, costUsd: 0.0004 };
+const usage: LlmUsage = { ...NO_USAGE, uncachedInputTokens: 200, cacheReadTokens: 700, outputTokens: 40, reportedCostUsd: 0.0004 };
 type Reply = string | object | LlmError | (() => Promise<string>);
 /** Answers each call in turn, and keeps what it was asked. */
 function model(...replies: Reply[]) {
@@ -27,6 +28,7 @@ function model(...replies: Reply[]) {
   const llm: LlmProvider = {
     name: "stand-in",
     model: "m-1",
+    effort: "high",
     async generate(request) {
       // The list grows later, so keep it as it was.
       calls.push({ ...request, messages: [...request.messages] });
@@ -66,6 +68,7 @@ const runsOf = (project: Pick<Project, "id">) =>
     .select()
     .from(pipelineRuns)
     .where(eq(pipelineRuns.projectId, project.id))
+    .orderBy(asc(pipelineRuns.retryCount))
     .then((runs) => runs.filter((run) => run.stage === "ai_patch"));
 
 const warn = vi.spyOn(console, "warn");
@@ -113,10 +116,19 @@ describe("a request that works", () => {
         status: "success",
         errorCode: null,
         latencyMs: 100,
+        step: "chat",
+        effort: "high",
+        runId: null,
+        images: 0,
         inputTokens: 900,
+        uncachedInputTokens: 200,
+        cacheReadTokens: 700,
+        cacheWriteTokens: null,
         outputTokens: 40,
         thinkingTokens: null,
-        estimatedCostUsd: "0.000400",
+        // The table does not know this model, so only the tool's own figure stands.
+        estimatedCostUsd: null,
+        reportedCostUsd: "0.000400",
         schemaValidFirstPass: true,
         retryCount: 0,
       },
@@ -132,9 +144,10 @@ describe("a request that works", () => {
     await ask(project, llm, { prompt: "Make it blue" });
     const { system, messages } = calls[0]!;
     expect(system).toContain("JSON Schema");
-    for (const op of ["update_caption_style", "set_segment_deleted", "add_sfx"]) {
+    for (const op of ["update_caption_style", "set_segment_deleted", "add_overlay"]) {
       expect(system).toContain(op);
     }
+    expect(system).not.toContain("sfx");
     // It may decline, so the schema it sees must allow an empty list.
     expect(system).not.toContain('"minItems":1,"maxItems":25');
     expect(system).toContain('"maxItems":25');
@@ -238,7 +251,7 @@ describe("before any model call", () => {
 });
 
 describe("answers that cannot be used", () => {
-  it("repairs a broken answer once, and adds up both calls", async () => {
+  it("repairs a broken answer once, and records both calls", async () => {
     const project = await readyProject();
     const broken = { summary: "x", operations: [{ ...setText("x"), startMs: 5 }] };
     const { llm, calls } = model(broken, patchOf(setText("fixed")));
@@ -254,13 +267,12 @@ describe("answers that cannot be used", () => {
     ]);
     expect(await runsOf(project)).toMatchObject([
       {
-        status: "success",
-        schemaValidFirstPass: false,
-        retryCount: 1,
-        latencyMs: 200,
-        inputTokens: 1_800,
-        outputTokens: 80,
-        estimatedCostUsd: "0.000800",
+        status: "error", errorCode: "llm_bad_answer", schemaValidFirstPass: false, retryCount: 0,
+        latencyMs: 100, inputTokens: 900, outputTokens: 40, reportedCostUsd: "0.000400",
+      },
+      {
+        status: "success", errorCode: null, schemaValidFirstPass: true, retryCount: 1,
+        latencyMs: 100, inputTokens: 900, outputTokens: 40, reportedCostUsd: "0.000400",
       },
     ]);
   });
@@ -278,7 +290,8 @@ describe("answers that cannot be used", () => {
     expect(calls).toHaveLength(2);
     await expectUntouched(project);
     expect(await runsOf(project)).toMatchObject([
-      { status: "error", errorCode: "llm_bad_answer", schemaValidFirstPass: false, retryCount: 1, inputTokens: 1_800 },
+      { status: "error", errorCode: "llm_bad_answer", schemaValidFirstPass: false, retryCount: 0, inputTokens: 900 },
+      { status: "error", errorCode: "llm_bad_answer", schemaValidFirstPass: false, retryCount: 1, inputTokens: 900 },
     ]);
   });
 
@@ -286,7 +299,6 @@ describe("answers that cannot be used", () => {
     ["unknown_word", { op: "toggle_words_deleted", wordIds: ["w_9999"], deleted: true }],
     ["unknown_segment", { op: "set_segment_deleted", segmentId: "seg_9", deleted: true }],
     ["unknown_overlay", { op: "remove_overlay", id: "overlay_1" }],
-    ["unknown_sfx", { op: "remove_sfx", id: "sfx_1" }],
   ])("refuses the whole edit for an invented ID (%s), without a repair", async (code, operation) => {
     const project = await readyProject();
     const { llm, calls } = model(patchOf(setText("good"), operation));
@@ -340,12 +352,13 @@ describe("answers that cannot be used", () => {
     ["llm_truncated", 502],
   ] as const)("records a failed call (%s) with what it used", async (code, status) => {
     const project = await readyProject();
-    const { llm, calls } = model("broken", new LlmError(code, 50, { usage: { ...usage, inputTokens: null } }));
+    const { llm, calls } = model("broken", new LlmError(code, 50, { usage: { ...NO_USAGE, outputTokens: 40, reportedCostUsd: 0.0004 } }));
     expect(await ask(project, llm)).toMatchObject({ status, error: code });
     expect(calls).toHaveLength(2);
     await expectUntouched(project);
     expect(await runsOf(project)).toMatchObject([
-      { status: "error", errorCode: code, latencyMs: 150, inputTokens: 900, outputTokens: 80, retryCount: 1 },
+      { status: "error", errorCode: "llm_bad_answer", latencyMs: 100, inputTokens: 900, outputTokens: 40, retryCount: 0 },
+      { status: "error", errorCode: code, schemaValidFirstPass: null, latencyMs: 50, inputTokens: null, outputTokens: 40, retryCount: 1 },
     ]);
   });
 

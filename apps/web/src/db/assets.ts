@@ -15,14 +15,16 @@ export interface NewAsset {
   projectId: string;
   requestId: string;
   description: string;
-  contentType: "image/png" | "image/jpeg";
+  contentType: "image/png" | "image/jpeg" | "audio/mpeg" | "audio/mp4" | "audio/wav";
   rawKey: string;
   bytes: number;
+  /** The user said yes to having the right to use it. Music needs it. */
+  rightsConfirmed: boolean;
 }
 
 const CreateSchema = z.object({ outcome: z.enum(["recorded", "duplicate", "full", "missing"]) });
 
-/** See migrations/0005_assets.sql for the outcomes here and below. */
+/** See migrations/0005_assets.sql for the outcomes here and below. The limit is for files of this kind. */
 export async function createAsset(db: Db, asset: NewAsset, limit: number) {
   const { rows } = await db.execute(sql`
     select create_asset(
@@ -34,7 +36,8 @@ export async function createAsset(db: Db, asset: NewAsset, limit: number) {
       ${asset.contentType},
       ${asset.rawKey},
       ${asset.bytes}::integer,
-      ${limit}::integer
+      ${limit}::integer,
+      ${asset.rightsConfirmed}
     ) as outcome`);
   return CreateSchema.parse(rows[0]).outcome;
 }
@@ -75,7 +78,7 @@ export function listAssets(db: Db, userId: string, projectId: string): Promise<A
     .orderBy(asc(projectAssets.createdAt), asc(projectAssets.id));
 }
 
-/** The finished pictures among these IDs. Removed ones count too. */
+/** The finished files among these IDs. Removed ones count too. */
 export function findReadyAssets(db: Db, userId: string, projectId: string, ids: string[]) {
   if (ids.length === 0) return Promise.resolve([]);
   return db
@@ -122,6 +125,11 @@ export async function claimAsset(
   return claimed.length === 1;
 }
 
+export async function isProcessing(db: Db, id: string): Promise<boolean> {
+  const [found] = await db.select({ status: projectAssets.status }).from(projectAssets).where(eq(projectAssets.id, id));
+  return found?.status === "processing";
+}
+
 /** The picture whose current attempt this is. The caller checked a signature. */
 export async function findAssetAttempt(db: Db, jobId: string) {
   const [found] = await db
@@ -159,6 +167,33 @@ export async function createStock(db: Db, { fileUrl, ...stock }: NewStock): Prom
   return created.length === 1;
 }
 
+export interface NewFilm {
+  /** The scene of the plan names it already. */
+  id: string;
+  userId: string;
+  projectId: string;
+  /** Of the job that drew it. */
+  jobId: string;
+  description: string;
+  key: string;
+  bytes: number;
+  width: number;
+  height: number;
+  durationMs: number;
+  /** What it fits, see generated.ts of the document. */
+  timing: string;
+}
+
+/** Notes a film that the worker has stored. The foreign key refuses the project of another user. */
+export async function createFilm(db: Db, { key, bytes, timing, ...film }: NewFilm): Promise<boolean> {
+  const created = await db
+    .insert(projectAssets)
+    .values({ ...film, requestId: film.id, origin: "generated", contentType: "video/webm", status: "ready", rawKey: key, normalizedKey: key, expectedBytes: bytes, normalizedBytes: bytes, rawEtag: timing, attempts: 1 })
+    .onConflictDoNothing()
+    .returning({ id: projectAssets.id });
+  return created.length === 1;
+}
+
 export async function saveSeen(db: Db, { userId, id }: { userId: string; id: string }, seen: Seen): Promise<void> {
   await db
     .update(projectAssets)
@@ -170,7 +205,7 @@ const FinishSchema = z.object({ outcome: z.enum(["recorded", "duplicate", "stale
 
 export type AssetEnding =
   | { errorCode: string }
-  | { normalizedKey: string; bytes: number; width: number; height: number; durationMs: number | null };
+  | { normalizedKey: string; bytes: number; width: number | null; height: number | null; durationMs: number | null };
 
 /** Ends an attempt and logs its one pipeline run. */
 export async function finishAsset(db: Db, jobId: string, latencyMs: number, ending: AssetEnding) {

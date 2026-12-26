@@ -1,10 +1,10 @@
-import { assetIdsOf, type Scene, type SceneElement } from "@reelchemy/edl";
+import { assetIdsOf, builtIn, type Scene, type SceneElement } from "@reelchemy/edl";
 import { type Box, divide, linePath, placeIcons, placeSides, placeStack, planSteps, speakerSurface, type Stage } from "@reelchemy/remotion";
 
 /** Lengths of the bars. They stand for no figure. */
 const BARS = [1, 0.62, 0.38, 0.24];
 
-function Part({ element, stage, layout, box, picture, isOnPaper }: {
+function Part({ element: given, stage, layout, box, picture, isOnPaper }: {
   element: SceneElement;
   stage: Stage;
   layout: Scene["layout"];
@@ -12,6 +12,7 @@ function Part({ element, stage, layout, box, picture, isOnPaper }: {
   picture: string | undefined;
   isOnPaper: boolean;
 }) {
+  const element = builtIn(given);
   const { x, y, width, height } = box;
   const { accent: ACCENT, bar: BAR, ink: INK, sheet: SHEET } = stage.layouts[layout].theme.colors;
   if (element.kind === "comparison") {

@@ -167,11 +167,9 @@ describe("EDL", () => {
     expect(edl({ overlays: titles(9) }).success).toBe(false);
     const cues = (count: number) =>
       Array.from({ length: count }, (_, i) => ({ ...cue, id: `s${i}` }));
-    expect(edl({ sfx: cues(12) }).success).toBe(true);
-    expect(edl({ sfx: cues(13) }).success).toBe(false);
-    // Twelve for every minute that has begun.
-    expect(edl({ ...meta(60_001), sfx: cues(24) }).success).toBe(true);
-    expect(edl({ ...meta(60_001), sfx: cues(25) }).success).toBe(false);
+    // Only old documents have them, and the longest video could have sixty.
+    expect(edl({ sfx: cues(60) }).success).toBe(true);
+    expect(edl({ sfx: cues(61) }).success).toBe(false);
   });
 
   it("requires timing provenance and an explicit unknown confidence", () => {
@@ -274,8 +272,6 @@ describe("patch operations", () => {
     { op: "add_overlay", overlay },
     { op: "update_overlay", id: "o", patch: { scale: 1.2 } },
     { op: "remove_overlay", id: "o" },
-    { op: "add_sfx", sfx: cue },
-    { op: "remove_sfx", id: "s" },
     { op: "set_silence_threshold", thresholdMs: 300 },
   ];
 
@@ -306,9 +302,6 @@ describe("patch operations", () => {
       problems(patch({ op: "add_overlay", overlay: { ...overlay, ...times } })),
     ).toEqual(["operations.0.overlay"]);
     expect(
-      problems(patch({ op: "add_sfx", sfx: { ...cue, startMs: 100 } })),
-    ).toEqual(["operations.0.sfx"]);
-    expect(
       problems(
         patch({ op: "update_overlay", id: "o", patch: { scale: 1, ...times } }),
       ),
@@ -319,9 +312,6 @@ describe("patch operations", () => {
     expect(
       patch({ op: "add_overlay", overlay: { ...overlay, id: "mine" } }).success,
     ).toBe(false);
-    expect(patch({ op: "add_sfx", sfx: { ...cue, id: "mine" } }).success).toBe(
-      false,
-    );
   });
 
   it("rejects empty patches, blank or repeated ids and bad bounds", () => {
@@ -338,6 +328,9 @@ describe("patch operations", () => {
       { op: "set_silence_threshold", thresholdMs: 149 },
       { op: "set_silence_threshold", thresholdMs: 1_501 },
       { op: "render", flags: "-y" },
+      // Sound effects were removed.
+      { op: "add_sfx", sfx: cue },
+      { op: "remove_sfx", id: "s" },
     ];
     for (const operation of bad) {
       expect(patch(operation).success, JSON.stringify(operation)).toBe(false);
@@ -348,7 +341,7 @@ describe("patch operations", () => {
     const response = (summary: string, count: number) =>
       EdlPatchResponseSchema.safeParse({
         summary,
-        operations: Array.from({ length: count }, () => valid[10]),
+        operations: Array.from({ length: count }, () => valid[8]),
       }).success;
     expect(response("x".repeat(200), 200)).toBe(true);
     expect(response("x".repeat(201), 1)).toBe(false);

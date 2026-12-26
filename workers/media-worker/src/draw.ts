@@ -14,7 +14,8 @@ export interface DrawJob {
     edl: EdlV1;
     videoUrl: string;
     audioUrl: string;
-    assets: Record<string, { url: string; width: number; height: number; durationMs?: number }>;
+    musicUrl?: string;
+    assets: Record<string, { url: string; width: number; height: number; durationMs?: number; credit?: string }>;
     cutouts: { url: string; parts: CutoutPart[] }[];
   };
   output: string;

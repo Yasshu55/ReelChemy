@@ -8,6 +8,7 @@ export type ExportState = Pick<RenderView, "status" | "progressPct" | "errorCode
   downloadUrl: string | null;
 };
 
+const MISSING = "A picture or the music of this video is no longer available. Remove its scene or the music, or add the file again.";
 const MESSAGES: Record<string, string> = {
   render_deadline: "The export took too long. Please try again.",
   render_no_bundle: "The export service is still getting ready. Please try again in a minute.",
@@ -16,8 +17,8 @@ const MESSAGES: Record<string, string> = {
   download_source_missing: "This video was deleted after 7 days. Please upload it again.",
   media_expired: "This video was deleted after 7 days. Please upload it again.",
   export_expired: "This export was deleted after 7 days. Please export it again.",
-  asset_missing: "A picture in this video is no longer available. Remove its scene or add the picture again.",
-  render_asset_missing: "A picture in this video is no longer available. Remove its scene or add the picture again.",
+  asset_missing: MISSING,
+  render_asset_missing: MISSING,
   rate_limited: "Too many exports. Please wait ten minutes.",
   signed_out: "Your session ended. Please sign in again.",
 };

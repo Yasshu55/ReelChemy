@@ -1,6 +1,7 @@
 export * from "./audio-track.ts";
 export * from "./captions/pages.ts";
 export * from "./splice.ts";
+export { planMusic } from "./music-plan.ts";
 export { findStyleProblems } from "./style-check.ts";
 export * from "./TalkingHeadComp.tsx";
 export { loadDesignFonts, usesDesignFonts } from "./fonts.ts";

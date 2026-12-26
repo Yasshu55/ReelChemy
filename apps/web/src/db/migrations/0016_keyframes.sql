@@ -1,0 +1,2 @@
+ALTER TABLE "pipeline_runs" DROP CONSTRAINT "pipeline_runs_stage_check";--> statement-breakpoint
+ALTER TABLE "pipeline_runs" ADD CONSTRAINT "pipeline_runs_stage_check" CHECK ("pipeline_runs"."stage" in ('ingest', 'transcription', 'ai_patch', 'render', 'ai_plan', 'asset', 'stills', 'keyframes'));

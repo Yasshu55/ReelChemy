@@ -1,5 +1,6 @@
 import { type Analysis, type EdlV1, endsSentence, extractFacts, formatOf, gapId, placeWords, RegionSchema } from "@reelchemy/edl";
 import { z } from "zod";
+import type { Graphic } from "./plan.ts";
 
 /*
  * What a model is told about a video (SPEC.md §7.8). Everything in it is data
@@ -103,12 +104,20 @@ export function describeVideo(edl: EdlV1, analysis: Analysis, images: readonly P
   };
 }
 
-/** Replaces the IDs of the images by their short names. */
-export function withNames<T>(value: T, images: readonly PlanImage[]): T {
+/** What a model is told about a graphic whose request is gone. */
+const DRAWN = "a drawing that was made for this scene";
+
+/** Replaces the IDs of the images by their short names, and leaves out the sounds of old scenes. */
+export function withNames<T>(value: T, images: readonly PlanImage[], graphics: readonly Graphic[] = []): T {
   const names = new Map(images.map(({ id }, index) => [id, imageName(index)]));
-  return JSON.parse(JSON.stringify(value), (key, item: unknown) =>
-    key === "assetId" && typeof item === "string" ? (names.get(item) ?? "removed image") : item,
-  ) as T;
+  return JSON.parse(JSON.stringify(value), function (this: { kind?: unknown }, key, item: unknown) {
+    if (key === "sound" || key === "timing") return undefined;
+    if (key !== "assetId" || typeof item !== "string") return item;
+    if (this.kind !== "generated") return names.get(item) ?? "removed image";
+    // A model asks for a graphic by what it shows, and never by its ID.
+    Object.assign(this, { shows: graphics.find(({ assetId }) => assetId === item)?.shows ?? DRAWN });
+    return undefined;
+  }) as T;
 }
 
 /** A careful guess. Most scripts other than Latin need about a token a letter. */

@@ -52,7 +52,7 @@ export function createWorkerServer({ env, handlers, log = console.log }: {
   async function handle(request: IncomingMessage): Promise<[number, string]> {
     const { method = "", url = "" } = request;
     if (method === "GET" && url === "/health") return [200, "ok"];
-    if (!/^\/jobs\/(ingest|render|asset|cutout|stills)$/.test(url)) return [404, "not_found"];
+    if (!/^\/jobs\/(ingest|render|asset|cutout|stills|frames|reference|graphic)$/.test(url)) return [404, "not_found"];
     if (method !== "POST") return [405, "method_not_allowed"];
     const body = await readBody(request);
     if (!body) return [413, "body_too_large"];
@@ -115,7 +115,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.a
     await checkWhisper(env).catch((error: unknown) => {
       const reasons: Partial<Record<SttError["code"], string>> = {
         no_model: "WHISPER_MODEL names no model file",
-        no_whisper_filter: "this FFmpeg has no whisper filter. Use FFmpeg 8 or later built with whisper.cpp",
+        no_whisper_filter: "this FFmpeg has no whisper filter. Use FFmpeg 9 or later built with whisper.cpp",
       };
       const reason = error instanceof SttError ? (reasons[error.code] ?? `FFmpeg could not be run (${error.code})`) : "unknown problem";
       console.error(`Worker could not start: ${reason}`);

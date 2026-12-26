@@ -22,6 +22,10 @@ export const CaptionPresetSchema = z.enum([
   "minimal-clean",
   "signature",
 ]);
+/**
+ * Sound effects were removed on 2026-12-26. Old documents still hold them, so
+ * they parse exactly as they were. Nothing plays them, and nothing adds one.
+ */
 export const SfxTypeSchema = z.enum(["whoosh", "pop", "ding", "thud", "pen", "paper", "tick", "count", "rise"]);
 export const EmphasisSchema = z.enum(["none", "accent", "hook"]);
 export const LetteringSchema = z.enum(["sans", "script"]);
@@ -211,10 +215,14 @@ export const LINE_SHAPES = ["rising", "falling", "flat", "peak", "dip", "late"] 
 const LineShapeSchema = z.enum(LINE_SHAPES);
 /** What a speaker counts. The app counts the chapters itself. */
 export const CHAPTER_UNITS = ["step", "part", "tip", "reason", "rule", "skill", "mistake", "question", "lesson", "myth"] as const;
+/** How a scene can begin. Without one of these the layouts glide into each other. */
+export const TRANSITIONS = ["cut", "fade", "slide", "zoom"] as const;
+const TransitionSchema = z.enum(TRANSITIONS);
 /** Clips that share the picture in the layout cover. */
 export const MAX_FULL_CLIPS = 3;
 
-export const SceneElementSchema = z.discriminatedUnion("kind", [
+/** What the app itself can draw. */
+export const BuiltInElementSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("asset"),
     version: elementVersion,
@@ -341,25 +349,54 @@ export const SceneElementSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** Where a drawing by the model may stand. */
+const GENERATED_LAYOUTS = ["split", "corner", "graphic"] as const;
+/** For one whole video. */
+export const MAX_GENERATED = 4;
+
+/** Motion graphics that a model wrote, drawn before as a transparent film (SPEC.md §7.10). */
+const GeneratedElementSchema = z.strictObject({
+  kind: z.literal("generated"),
+  version: elementVersion,
+  /** The film. */
+  assetId: z.uuid(),
+  /** The words that it was drawn to. */
+  wordIds: WordIdsSchema.max(16),
+  /** What the film was made for, see generated.ts. Only the server can work it out. */
+  timing: z.string().max(40),
+  /** Drawn whenever the film does not fit the video, or cannot be shown. */
+  instead: BuiltInElementSchema,
+});
+export const SceneElementSchema = z.discriminatedUnion("kind", [...BuiltInElementSchema.options, GeneratedElementSchema]);
+
+/** What the app draws itself of an element: the element, or what stands in for a film. */
+export const builtIn = (element: SceneElement): BuiltInElement => (element.kind === "generated" ? element.instead : element);
+
 /** The phrases of an element whose parts are phrases, in order. Each comes when it is said. */
-export const rowsOf = (element: SceneElement): string[][] | null => ("rows" in element ? element.rows.map(({ wordIds }) => wordIds) : null);
+export const rowsOf = (given: SceneElement): string[][] | null => {
+  const element = builtIn(given);
+  return "rows" in element ? element.rows.map(({ wordIds }) => wordIds) : null;
+};
 
 /** How many parts of an element can have a reveal of their own. */
-export function partsOf(element: SceneElement): number {
+export function partsOf(given: SceneElement): number {
+  const element = builtIn(given);
   if (element.kind === "comparison") return element.factIds.length + (element.result ? 1 : 0);
   // The pictures in order, then the mark of each.
   if (element.kind === "evidence") return element.pictures.length * 2;
   return rowsOf(element)?.length ?? 1;
 }
 
-/** The files that an element draws. */
+/** The files that an element may draw. */
 export function assetIdsOf(element: SceneElement): string[] {
+  if (element.kind === "generated") return [element.assetId, ...assetIdsOf(element.instead)];
   if (element.kind === "evidence") return element.pictures.map(({ assetId }) => assetId);
   return element.kind === "asset" || element.kind === "clip" ? [element.assetId] : [];
 }
 
 /** The phrases of spoken words that an element writes. */
 export function phrasesOfElement(element: SceneElement): string[][] {
+  if (element.kind === "generated") return [element.wordIds, ...phrasesOfElement(element.instead)];
   if (element.kind === "takeaway" || element.kind === "phrase" || element.kind === "giant" || element.kind === "chapter") return [element.wordIds];
   if (element.kind === "figure" || element.kind === "clip") return element.labelWordIds ? [element.labelWordIds] : [];
   if (element.kind === "card") return [element.wordIds, ...(element.detailWordIds ? [element.detailWordIds] : [])];
@@ -396,12 +433,15 @@ const sceneFields = {
         element: z.number().int().min(0).max(3),
         part: z.number().int().min(0).max(7),
         wordId: IdSchema,
+        /** Old documents only. Null in new ones, and never played. */
         sound: SfxTypeSchema.nullable(),
       }),
     )
     .max(8),
   /** An earlier scene whose object comes back. */
   returnsTo: IdSchema.nullable(),
+  /** Missing in older documents, and where the usual move is right. */
+  transition: TransitionSchema.optional(),
 };
 
 /** The rules that need nothing but the scene. */
@@ -415,6 +455,14 @@ function checkScene(
 ): void {
   const refuse = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: "custom", path, message });
+  const drawing = scene.elements.findIndex(({ kind }) => kind === "generated");
+  if (drawing >= 0) {
+    if (scene.elements.length > 1 || !(GENERATED_LAYOUTS as readonly string[]).includes(scene.layout)) {
+      refuse(["elements", drawing], `a generated graphic stands alone in one of the layouts ${GENERATED_LAYOUTS.join(", ")}`);
+    }
+    // What stands in for it has to work in the same scene.
+    return checkScene({ ...scene, elements: scene.elements.map(builtIn) }, ctx);
+  }
   if (scene.layout === "speaker") {
     scene.elements.forEach(({ kind }, index) => {
       if (kind !== "takeaway" && kind !== "card" && kind !== "giant") {
@@ -470,13 +518,20 @@ export const SceneSchema = z.strictObject({ id: IdSchema, ...sceneFields }).supe
 
 /* ------------------------------ The document ------------------------------ */
 
+/** One piece of music of the user, under the speech (SPEC.md §7.9). */
+export const MusicSchema = z.strictObject({
+  assetId: z.uuid(),
+  /** 1 is as loud as the worker made the file, which is quieter than a voice. */
+  volume: z.number().min(0.05).max(1),
+  /** The share of the volume that goes away while words are spoken. */
+  duck: z.number().min(0).max(1),
+});
+export const DEFAULT_MUSIC = { volume: 0.6, duck: 0.7 } as const;
+
 const FocusPointSchema = z.strictObject({
   x: z.number().int().min(0).max(100),
   y: z.number().int().min(0).max(100),
 });
-// Enough for five minutes.
-const MAX_SOUNDS = 60;
-const SOUNDS_PER_MINUTE = 12;
 export const MAX_SCENES = 80;
 export const MAX_OPERATIONS = 200;
 
@@ -492,7 +547,7 @@ export function sceneWordIds(scene: Omit<Scene, "id">): string[] {
 }
 
 export function sceneFactIds(scene: Omit<Scene, "id">): string[] {
-  return scene.elements.flatMap((element) => {
+  return scene.elements.map(builtIn).flatMap((element) => {
     if (element.kind === "figure") return [element.factId];
     if (element.kind !== "comparison") return [];
     return [...element.factIds, ...(element.result?.factId ? [element.result.factId] : [])];
@@ -501,7 +556,7 @@ export function sceneFactIds(scene: Omit<Scene, "id">): string[] {
 
 /** The rules that need the words, facts and other scenes. */
 function checkScenes(
-  edl: { meta: { sourceDurationMs: number }; words: WordToken[]; sfx: unknown[]; facts?: Fact[] | undefined; scenes?: Scene[] | undefined },
+  edl: { words: WordToken[]; facts?: Fact[] | undefined; scenes?: Scene[] | undefined },
   ctx: z.RefinementCtx,
 ): void {
   const { words, facts = [], scenes = [] } = edl;
@@ -537,22 +592,17 @@ function checkScenes(
           refuse([...path, "elements", position, "wordIds"], "words are out of order");
         }
       }
-      if (element.kind !== "comparison" || !element.result) return;
+      const drawn = builtIn(element);
+      if (drawn.kind !== "comparison" || !drawn.result) return;
       // A part without a reveal is there from the start.
       const reveals = scene.reveals.filter((reveal) => reveal.element === position);
-      const result = reveals.find(({ part }) => part === element.factIds.length);
+      const result = reveals.find(({ part }) => part === drawn.factIds.length);
       const shown = result ? at(result.wordId) : -1;
       if (reveals.some((reveal) => reveal !== result && at(reveal.wordId) > shown)) {
         refuse([...path, "reveals"], "the result comes before a bar");
       }
     });
   });
-
-  const sounds = scenes.flatMap(({ reveals }) => reveals.filter(({ sound }) => sound !== null));
-  const most = SOUNDS_PER_MINUTE * Math.ceil(edl.meta.sourceDurationMs / 60_000);
-  if (sounds.length + edl.sfx.length > most) {
-    refuse([sounds.length > 0 ? "scenes" : "sfx"], `more than ${most} sounds`);
-  }
 }
 
 export const EdlV1Schema = z
@@ -579,7 +629,8 @@ export const EdlV1Schema = z
     /** A copy of the chosen style folder. Missing in older documents. */
     style: StyleSchema.optional(),
     overlays: z.array(TitleOverlaySchema).max(8).default([]),
-    sfx: z.array(SfxCueSchema).max(MAX_SOUNDS).default([]),
+    /** Old documents only. Never played. */
+    sfx: z.array(SfxCueSchema).max(60).default([]),
     // Auto Edit. Without defaults, so an older document stays exactly itself.
     protectedGaps: z.array(KeepSegmentSchema).max(200).optional(),
     speakerFocus: FocusPointSchema.optional(),
@@ -587,6 +638,9 @@ export const EdlV1Schema = z
     views: z.array(ViewSchema).max(MAX_SHOTS).refine((views) => overlapIndexes(views).length === 0, { error: "views overlap" }).optional(),
     facts: z.array(FactSchema).max(100).optional(),
     scenes: z.array(SceneSchema).max(MAX_SCENES).optional(),
+    music: MusicSchema.optional(),
+    /** Names the makers of library files over the last seconds. Absent means no. */
+    showCredits: z.boolean().optional(),
   })
   .superRefine((edl, ctx) => {
     const lists = {
@@ -750,7 +804,8 @@ export const TitleOverlayPatchSchema = z
   .refine(hasAnyField, nonEmpty);
 
 export const ScenePatchSchema = z
-  .strictObject(sceneFields)
+  /** Null brings the usual move back. */
+  .strictObject({ ...sceneFields, transition: TransitionSchema.nullable() })
   .partial()
   .refine(hasAnyField, nonEmpty);
 
@@ -790,11 +845,6 @@ const chatOperations = [
   }),
   z.strictObject({ op: z.literal("remove_overlay"), id: IdSchema }),
   z.strictObject({
-    op: z.literal("add_sfx"),
-    sfx: SfxCueSchema.omit({ id: true }),
-  }),
-  z.strictObject({ op: z.literal("remove_sfx"), id: IdSchema }),
-  z.strictObject({
     op: z.literal("set_silence_threshold"),
     thresholdMs: SilenceThresholdSchema,
   }),
@@ -832,6 +882,17 @@ export const EdlOperationSchema = z.discriminatedUnion("op", [
     focus: FocusPointSchema.nullable(),
   }),
   z.strictObject({
+    op: z.literal("set_music"),
+    /** Null takes it out. */
+    music: MusicSchema.nullable(),
+  }),
+  z.strictObject({
+    op: z.literal("update_music"),
+    /** Only what changes, so that two quick changes never undo each other. */
+    patch: MusicSchema.omit({ assetId: true }).partial().refine(hasAnyField, nonEmpty),
+  }),
+  z.strictObject({ op: z.literal("set_credits"), show: z.boolean() }),
+  z.strictObject({
     op: z.literal("add_scene"),
     /** `returnsTo` may be "op:3" for a scene that operation 3 adds. */
     scene: z.strictObject(sceneFields).superRefine(checkScene),
@@ -858,16 +919,17 @@ export const ChatPatchResponseSchema = EdlPatchResponseSchema.extend({
 /* ---------------------------------- Types --------------------------------- */
 
 export type CaptionPreset = z.infer<typeof CaptionPresetSchema>;
-export type SfxType = z.infer<typeof SfxTypeSchema>;
 export type UserField = z.infer<typeof UserFieldSchema>;
 export type Fact = z.infer<typeof FactSchema>;
+export type BuiltInElement = z.infer<typeof BuiltInElementSchema>;
 export type SceneElement = z.infer<typeof SceneElementSchema>;
 export type Scene = z.infer<typeof SceneSchema>;
+export type Transition = (typeof TRANSITIONS)[number];
+export type Music = z.infer<typeof MusicSchema>;
 export type WordToken = z.infer<typeof WordTokenSchema>;
 export type KeepSegment = z.infer<typeof KeepSegmentSchema>;
 export type CaptionStyle = z.infer<typeof CaptionStyleSchema>;
 export type TitleOverlay = z.infer<typeof TitleOverlaySchema>;
-export type SfxCue = z.infer<typeof SfxCueSchema>;
 export type EdlV1 = z.infer<typeof EdlV1Schema>;
 export type Face = z.infer<typeof FaceSchema>;
 export type SeenShot = z.infer<typeof SeenShotSchema>;

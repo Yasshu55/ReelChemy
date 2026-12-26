@@ -11,7 +11,7 @@
 5. Pictures are **evidence to show in the video**, not examples of a look. The AI decides when each appears, from what is said.
 6. Models: Claude Sonnet (default) and Claude Opus, through Claude Code on this computer. Paid APIs before going online. Sarvam is no longer offered for planning.
 7. One very good default style that suits most videos. More styles later.
-8. B-roll that matches what is said, motion graphics, sound effects, and pauses cut gently.
+8. B-roll that matches what is said, motion graphics, sound effects (removed on 26 December), and pauses cut gently.
 
 ## What happens after sending
 
@@ -87,13 +87,14 @@ The model says what a line needs, as search words and one of two kinds. The serv
 | Order | Source | Used for | Terms, read on 24 December 2026 |
 |---|---|---|---|
 | 1 | The user's own pictures and clips | Anything they fit | The user's responsibility |
-| 2 | Coverr videos | General lines: an office, a runner, money | Free key at once, 50 requests an hour. Its license names video editors as an allowed use. The app shows one "Videos by Coverr" link, and a post made with a clip credits "Videos by Coverr (coverr.co)" in its description |
-| 3 | Wikimedia Commons | Named people, places, products | Only public domain, CC0 and CC BY. The credit is stored and offered as text for the post |
+| 2 | Wikimedia Commons, photos and videos | General lines, and named people, places and products | Any licence. The credit is stored and offered as text for the post. The user can also show it at the end of the video |
 
-- Pexels gives out no new API keys at the moment. The search sits behind one small interface, so it or another source can be added later.
-- From Coverr only free clips are used, and none marked as made by AI. Search results are kept for an hour to stay within the limit.
+- Coverr was a second source until ticket U.6. Its clips in older videos stay and play as before.
+- Wikimedia is asked with one request after another. Answers are kept in the database for 24 hours.
+- Of a long video, 4 seconds from its middle are taken. The still that the model saw is from there too.
 - **Not copied automatically:** clips from YouTube, Instagram, news sites or films. Whoever published them owns them, and using them can get the user's video taken down. PunchEdit does fetch such material, and tells its users to use other sources for ads. The user can upload such a clip and decide for themselves.
 - A line without a good match gets a graphic or the speaker, not a weak clip.
+- If none of our graphics fits what is said, the AI can draw one for that scene, at most 4 in a video (SPEC.md §7.10). If that fails, one of ours takes its place.
 - B-roll must not pass for evidence. A stock photo is never shown as the real person, event or result.
 - A chosen file is copied to the project, checked and converted by the worker like an upload, so a later render never depends on the web. Clips have no sound and last 1.5 to 4 seconds.
 - One switch turns B-roll off. Each clip can be replaced or removed afterwards.
@@ -112,7 +113,7 @@ A silence cut shorter than 100 ms is not made at all. It saves nothing and can b
 
 ## Sound effects
 
-The model picks which sound plays on which word. Our code plays it, quietly under the voice. Claude cannot record sound, but simple effects can be made by code: the four we have (whoosh, pop, ding, thud) were made that way, so nobody else owns them. CF.4 adds pen stroke, paper, tick, count-up and a soft rise. If a made one sounds cheap, it is replaced by a recorded file with a license that allows it. Music comes later.
+**Removed on 26 December 2026.** The model no longer picks sounds, and the files are gone. Older videos that had them still open and play, without them.
 
 ## Taken from simcraft
 
@@ -124,11 +125,11 @@ Each ticket ends with tests, looked-at frames and a commit.
 
 1. **CF.1 Default style and stage.** Style definition, layouts, caption block, marks. `figure`, `list`, `steps` and `card`.
 2. **CF.2 Pictures as evidence.** Several pictures, focus, dim, circle, zoom, compare. The model looks at the pictures. Sonnet and Opus to choose from.
-3. **CF.3 B-roll.** Coverr first, then Wikimedia Commons. Moving clips in scenes.
+3. **CF.3 B-roll.** From Coverr and Wikimedia Commons, and since U.6 only from Wikimedia Commons. Moving clips in scenes.
 4. **CF.4 Rhythm and sound.** Gentle pauses, the new sounds, checks for the change of layout.
 5. **CF.5 Automatic process.** Store the request, run every step by itself, start the MP4, recover from failures.
 6. **CF.6 Start box and progress** on the dashboard, with captions only.
 7. **CF.7 Result page.** The video first, the tools beside it, doubtful cuts offered, download.
 8. **CF.8 Trial** with a real clip and real screenshots, compared with the references side by side.
 
-Not now: more styles, cutout of the person, music, clips from arbitrary websites.
+Not now: more styles, cutout of the person, clips from arbitrary websites. Music is added in the editor and not in this box.

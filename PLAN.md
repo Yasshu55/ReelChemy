@@ -4,6 +4,46 @@
 - The code of AE.1 to AE.6 is written. AE.6 is not ticked, because it still needs the real clip and model named in its status. The code of Layer 4 is written. 4.4, 4.5 and 4.6 are not ticked, because each still needs a live step named in its status. Do those before release. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 - On 2026-12-24 all 42 `.mjs` files became strict TypeScript at the user's request, without a change in behavior. The names in this plan are the new ones. Node 22 runs them directly, so nothing is compiled first.
 
+## Upgrade of 2026-12-26
+
+Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for each ticket are here. One commit for each ticket, after `pnpm typecheck && pnpm test`. Migrations are written and tested on PGlite, and the owner applies them.
+
+- [x] **U.0 Decisions.** SPEC.md, AGENTS.md and this list. Documentation only.
+- [x] **U.1 Providers.** Only `anthropic`, `openai` and `google`, and `local-cli` for development. Remove cerebras, groq, sarvam, openrouter and server from the LLM code, settings, docs and tests. Sarvam speech-to-text stays. A local Codex client only if its isolation and token counts can be proven with the installed version.
+  - Env removed: LLM_SERVER_URL, LLM_SERVER_KEY, OPENROUTER_API_KEY, CEREBRAS_API_KEY and GROQ_API_KEY. LLM_MODEL is optional for `anthropic` and `local-cli`. The web app no longer reads SARVAM_API_KEY. An old LLM_PROVIDER or LLM_MODELS that names a removed provider stops the start with a clear error. Schema: none. The Codex client is decided separately.
+- [x] **U.2 Effort and limits.** Effort from the settings, default `high`, up to `max` for Claude, and for Claude Code too. Token and time limits of every call in one file. Streamed answers of Claude. `llm_truncated` recorded for each call.
+  - Env: LLM_REASONING and `reasoning` in LLM_MODELS default to `high`, also take `xhigh` and `max`, and refuse `none` and `minimal` for Claude, with a clear error at the start. Schema: none. The limits are in `apps/web/src/lib/llm/limits.ts`. OpenAI and Gemini are not streamed, so their calls end after 290 s.
+- [x] **U.3 Prompt caching.** Cached system prompts, the style as a second cached block, the first part of a long video alone, and cache tokens recorded on their own. Caching proven on for Claude Code too.
+  - Env and schema: none. Until U.4 `pipeline_runs.inputTokens` still holds all input together. Checked with Claude Code 2.1.358 and our own arguments: the second of two calls read 12,557 tokens of the instructions from the cache.
+- [x] **U.4 Cost and time.** A row for every call, the price table, the times of the worker, the run summary, the comparison tag, `pnpm runs:report` and the page `/dashboard/runs`.
+  - Schema: `0013_run_costs` adds `run_id`, `step`, `effort`, four kinds of input tokens, `images` and `reported_cost_usd` to `pipeline_runs`, the stages `transcription` and `stills`, and `edit_runs.tag`. Env: none. U.7 adds its call to `STAGE_OF` in `run-report.ts` and counts its element in `db/run-reports.ts`.
+- [x] **U.5 No sound effects.** Remove the files, the script, the component, the operations and the prompt. Old documents still load and play.
+  - Schema: `sfx` and the `sound` of a reveal stay readable. `add_sfx` and `remove_sfx` are gone, and so is the limit of 12 sounds a minute, because nothing adds one. The reducer stores `sound: null` in new and changed reveals. No migration and no env change. Instructions `director-10`.
+  - `tests/old-sounds.test.ts` opens, edits, undoes and approves old documents and proposals.
+- [x] **U.6 Wikimedia Commons only.** Remove Coverr. Photos and video files, licences, etiquette, a cache of 24 hours in the database, and credits in the video only if the user wants them.
+  - Schema: `showCredits` in the document, with `set_credits`. Migration `0015_commons`: the table `stock_searches`. Apply it before the web app that uses it. No column is dropped.
+  - Env: `COVERR_API_KEY` is gone. `WIKIMEDIA_CONTACT` (web) is new and optional, but without it nothing is searched. The worker gets it with each job, so deploy the worker first.
+  - Status: one real answer of the API (30 videos) went through the search and the licence check. Real downloads were not possible, because Wikimedia refused the address of the build machine (429, wait 600 s). WebM and OGV were converted from files made with FFmpeg. Later the real search, the licences and a still worked through our own code. In two real edits Wikimedia refused most searches (429, a shared address of the cloud), and they went on without clips. **One edit with real clips is the owner's test.**
+  - Changed by the owner on 2026-12-26: the licence no longer decides which files are used. The dashboard shows what Wikimedia found, what the model chose and why.
+- [x] **U.7 Generated graphics.** SPEC.md §7.10.
+  - Schema: element kind `generated` in a scene. Old documents are unchanged. Migration `0018_generated_graphics` only widens four checks: asset type `video/webm`, asset origin `generated`, run step `graphics`, stage `graphic`. Apply it before the web app that uses it, and deploy the worker first. No env change. New packages of the worker: `esbuild`, `acorn`. Instructions `director-15`.
+  - Still open: `scripts/check-container.ts` on Modal itself (it draws one graphic, and passed in the image on this machine) and Safari on a real device. One automatic edit of a real clip with Sonnet 5.6 made, checked and exported a graphic.
+  - `tests/ingest.live.spec.ts` expects one row in `pipeline_runs` for the ingest and one for its transcription. The owner agreed on 2026-12-26.
+- [x] **U.8 Reference video.** Private styles, SPEC.md §6.10, and the offline script for our own.
+  - Schema: `0017_user_styles` adds the table `user_styles`, `edit_runs.reference_style_id`, the step `style` and the stage `reference`. Env: none. Deploy the worker too: it has a new kind of job, `reference`. Without it a reference fails and the edit uses the chosen style. Instructions `director-13`.
+  - Still open, for the owner: run `pnpm styles:reference` with `--store` for our own styles, because their reference videos are not in the repository.
+- [x] **U.9 Keyframes.** Up to 20 for the storyboard and 6 for each part of the plan.
+  - Schema: `0016_keyframes` adds the stage `keyframes` to `pipeline_runs`. Env: none. Deploy the worker too: it has a new kind of job, `frames`. Without it an edit is planned from the words alone. Instructions `director-12`.
+- [x] **U.10 Compare with the reference.** The stills of the style in the check for faults. Limits unchanged: 36 stills, 6 fixes, two looks.
+  - No migration and no env change. Instructions `director-14`. Our own styles have no stills until the owner runs `pnpm styles:reference <style> <video> --store`. Until then the check is as before.
+- [x] **U.11 Whisper on Modal.** In the image, checked by `scripts/check-container.ts`. Selectable for each project.
+  - Status: the image was built and checked with Docker on Linux, without a network. It was not deployed to Modal. A second FFmpeg (9.1) runs Whisper, so the other jobs keep theirs. With two or more in `STT_PROVIDERS`, the start box offers the choice.
+  - Found on the way: FFmpeg 8 cuts words in pieces, so it is refused now. No database change. Env: `STT_PROVIDERS` (web), `WHISPER_FFMPEG_PATH` and `WHISPER_THREADS` (worker), all optional.
+- [x] **U.12 Music and transitions.** One uploaded piece of music, lowered under speech, and the four named transitions.
+  - Schema: `music` in the document and `transition` in a scene, both optional, with `set_music` and `update_music`. Old documents draw and sound as before. Migration `0014_music`: `project_assets.rights_confirmed_at`, the audio types, and new versions of `create_asset` and `hide_asset`. Apply it before the web app that uses it. No env change. Instructions `director-11`.
+  - Still open: the exact signed size and type of the three audio types on real R2 (SPEC.md §6.6).
+- [ ] **U.13 Measure.** By the owner: the same raw clips with Sonnet 5.6 and Opus 5.6, compared with `pnpm runs:report`.
+
 ## Auto Edit
 
 - [x] **AE.0 Reference review and plan.** Reviewed the tutorial and both vertical reels in `References/`, the local Simcraft video skills and the current caption, prompt and composition paths. Read the [creative and engineering plan](docs/auto-edit.md) and [four-frame concept](docs/auto-edit-storyboard.png). Files changed for this planning ticket only — PLAN.md, docs/auto-edit.md and docs/auto-edit-storyboard.png. No schema, environment, dependency or app changes.
@@ -88,7 +128,7 @@ Approved by the owner on 2026-12-24. The plan is [docs/create-flow.md](docs/crea
   - Status: tried with the real Claude Code on three pictures. Every mark was drawn on its picture and sat on the right spot.
 - [x] **CF.3 B-roll.** Clips from Coverr, and Wikimedia Commons for a named person, place or thing. Check with `pnpm exec vitest run tests/project-assets.test.ts tests/stock.test.ts`.
   - Schema: migration 0007. Env: optional `COVERR_API_KEY`.
-  - Many portraits on Wikimedia are CC BY-SA and are not used. Pixabay is not connected.
+  - Pixabay is not connected.
 - [x] **CF.4 Pauses and sounds.** Gentler pauses by default, and five new sounds, which came with CF.1.
 - [x] **CF.5 Automatic run.** From ingest to MP4 without a click. Check with `pnpm exec vitest run tests/run.test.ts`.
 - [x] **CF.6 Start box.** Video, pictures, wish and model in one place. There is one style, so there is no choice of it yet. Check with `pnpm exec vitest run apps/web/tests/start.test.ts`.

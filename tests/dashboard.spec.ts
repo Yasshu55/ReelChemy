@@ -6,7 +6,8 @@ import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { expect, type Page, test } from "@playwright/test";
-import { users } from "../apps/web/src/db/schema.ts";
+import { eq } from "../apps/web/tests/drizzle.ts";
+import { editRuns, users } from "../apps/web/src/db/schema.ts";
 import { probeMedia } from "../workers/media-worker/src/probe.ts";
 import { addSession, routeStorage } from "./fixtures/browser.ts";
 import { db, env, read } from "./fixtures/editor.ts";
@@ -53,7 +54,7 @@ test("turns a video, a picture and a wish into a finished MP4", async ({ page })
   await expect(create).toBeDisabled();
 
   await box(page).locator('input[type="file"]').first().setInputFiles(clipFile);
-  await box(page).locator('input[type="file"]').last().setInputFiles([imageFile]);
+  await box(page).locator('input[type="file"]').nth(1).setInputFiles([imageFile]);
   await box(page).getByRole("textbox", { name: /shows$/ }).fill("My unpaid invoices");
   await box(page).getByRole("textbox", { name: "What you want" }).fill("Keep it calm");
   await box(page).getByRole("radio", { name: "Studio Cards" }).check({ force: true });
@@ -90,6 +91,26 @@ test("turns a video, a picture and a wish into a finished MP4", async ({ page })
     await rm(folder, { recursive: true, force: true });
   }
 
+  // What Wikimedia had for a clip can be seen, with what the AI made of it.
+  await expect(card(page).getByText("What Wikimedia found")).toHaveCount(0);
+  const [run] = await db.select().from(editRuns).where(eq(editRuns.projectId, id));
+  const still = "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/A.jpg/500px-A.jpg";
+  const option = (title: string, state: "chosen" | "rejected" | "unseen") => ({ title, state, isVideo: true, stillUrl: still, pageUrl: `https://commons.wikimedia.org/wiki/File:${title}` });
+  const clips = [
+    { search: "pile of invoices", says: "Every week", outcome: "chosen" as const, why: "It shows the paper.", options: [option("A.webm", "rejected"), option("B.webm", "chosen"), option("C.webm", "unseen")] },
+    { search: "old clock", says: "", outcome: "no_answer" as const, why: "", options: [] },
+  ];
+  await db.update(editRuns).set({ checks: { ...run!.checks!, clips } }).where(eq(editRuns.projectId, id));
+  await page.route("https://upload.wikimedia.org/**", (route) => route.fulfill({ path: imageFile, contentType: "image/png" }));
+  await page.reload();
+  await card(page).getByText("What Wikimedia found").click();
+  const [invoices, clock] = [clips[0]!, clips[1]!].map(({ search }) => card(page).getByRole("listitem", { name: search, exact: true }));
+  await expect(invoices!).toContainText("The AI chose one of 2. It shows the paper.");
+  await expect(invoices!.getByRole("link")).toHaveText(["Rejected, video", "Chosen, video", "Not loaded, video"]);
+  await expect(invoices!.getByRole("link").nth(1)).toHaveAttribute("href", "https://commons.wikimedia.org/wiki/File:B.webm");
+  await expect(clock!).toContainText("Wikimedia gave no answer");
+  await page.screenshot({ path: test.info().outputPath("clips.png"), fullPage: true });
+
   // The doubtful cut waits in the editor.
   await card(page).getByRole("link", { name: "Edit this video" }).click();
   const cuts = page.getByRole("region", { name: "Cuts to decide" });
@@ -106,7 +127,7 @@ test("explains what is wrong with a file before anything is sent", async ({ page
   await files.first().setInputFiles({ name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("x") });
   await box(page).getByRole("button", { name: "Create video" }).click();
   await expect(box(page).getByRole("alert")).toHaveText("Please choose an MP4, MOV or WebM file.");
-  await files.last().setInputFiles({ name: "empty.png", mimeType: "image/png", buffer: Buffer.alloc(0) });
+  await files.nth(1).setInputFiles({ name: "empty.png", mimeType: "image/png", buffer: Buffer.alloc(0) });
   await expect(box(page).getByRole("alert")).toHaveText("empty.png: That file is empty.");
   await expect(page.getByRole("region", { name: "Your projects" })).toContainText("No projects yet.");
   // Captions need no pictures and no model.

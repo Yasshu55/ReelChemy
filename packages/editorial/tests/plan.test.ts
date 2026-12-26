@@ -5,6 +5,7 @@ import {
   normalizeWords,
   ORIGINAL_STYLE,
   StyleSchema,
+  TRANSITIONS,
   type TranscriptWord,
 } from "@reelchemy/edl";
 import { describe, expect, it } from "vitest";
@@ -12,11 +13,13 @@ import {
   applyGroups,
   askForPlan,
   changeScene,
+  describePlan,
   describeVideo,
   EVIDENCE_EXAMPLE,
   EXAMPLE,
   estimateTokens,
   firstChoice,
+  type Group,
   groupAt,
   keepClips,
   openOnContent,
@@ -101,12 +104,14 @@ describe("a style", () => {
   const style = StyleSchema.parse({ id: "calm", name: "Calm", uses: { layouts: ["speaker", "split"], graphics: ["takeaway", "comparison"], handwriting: false, scenesPerMinute: 6 } });
   const styled = { ...context, edl: { ...context.edl, style } };
 
-  it("tells the model its own rules and limits, before the wish", () => {
+  it("tells the model its own rules and limits, apart from the question", () => {
     const part = stylePart(style, "# Calm\nNever shout.");
+    expect(stylePart(StyleSchema.parse({ ...style }), "# Calm\nNever shout.")).toBe(part);
     expect(part).toContain("# Calm\nNever shout.\nUse only these layouts: speaker, split.\nUse only these kinds of elements: takeaway, comparison.\nUse no handwriting.\nAt most 6 scenes in a minute.");
     const video = describeVideo(styled.edl, styled.analysis, []);
-    expect(askForPlan(video, "Calm", false, undefined, part)).toMatch(/At most 6 scenes in a minute\.\n\nThe user's wish for this edit:\nCalm$/);
-    expect(stylePart(ORIGINAL_STYLE, undefined).trim()).toBe("The style of this video. Where it differs from the general rules, the style counts.");
+    expect(askForPlan(video, "Calm")).toMatch(/\n\nThe user's wish for this edit:\nCalm$/);
+    expect(askForPlan(video, "Calm")).not.toContain("scenes in a minute");
+    expect(stylePart(ORIGINAL_STYLE, undefined)).toBe("The style of this video. Where it differs from the general rules, the style counts.");
     expect(stylePart(undefined, undefined)).toBe("");
   });
 
@@ -121,7 +126,48 @@ describe("a style", () => {
   });
 });
 
+describe("a transition", () => {
+  const at = [[1, 7], [8, 13], [15, 19], [20, 26]] as const;
+  const plan = (...names: unknown[]) =>
+    read(names.map((transition, index) => group("scene", [scene(at[index]![0], at[index]![1], { transition, ...(index % 2 ? phrase(at[index]![0], at[index]![0] + 3) : {}) })])));
+  const namesOf = (groups: readonly Group[]) => groups.map((one) => sceneOf(one)!.transition);
+
+  it("is kept if it is on the list, and otherwise the scene begins as usual", () => {
+    const { groups, problems } = plan("cut", null, "star_wipe", "fade");
+    expect(problems).toEqual([]);
+    expect(namesOf(groups)).toEqual(["cut", undefined, undefined, "fade"]);
+    expect(groups.map((one) => "transition" in sceneOf(one)!)).toEqual([true, false, false, true]);
+  });
+
+  it("never moves the whole picture twice in a row", () => {
+    expect(namesOf(plan("slide", "zoom", "slide", "cut").groups)).toEqual(["slide", undefined, "slide", "cut"]);
+    expect(namesOf(plan("fade", "zoom", "fade", "zoom").groups)).toEqual(["fade", "zoom", "fade", "zoom"]);
+  });
+
+  it("goes with the graphic when only the speaker stays, and the critic sees it", () => {
+    const { groups, summary, footage } = plan("slide");
+    expect(sceneOf(changeScene(groups[0]!, { change: "speaker_only" })!)).not.toHaveProperty("transition");
+    const { result } = applyGroups(context, { summary: summary!, groups, footage }, new Set(["g1"]));
+    if (!result.ok) throw new Error(result.error.message);
+    expect(describePlan(result.edl, groups, []).scenes[0]).toMatchObject({ transition: "slide" });
+  });
+});
+
 describe("the instructions", () => {
+  it("say nothing of sounds, and an answer that still has one works without it", () => {
+    expect(SYSTEM).not.toMatch(/"sound"|whoosh|sfx/);
+    const reveals = ["thud", "boom", null].map((sound, index) => ({ element: 0, part: index, wordId: ["fact_w_0015", "fact_w_0022", "fact_w_0025"][index]!.slice(5), sound }));
+    const { groups, problems } = read([group("scene", [scene(12, 26, { layout: "graphic", elements: [comparison], reveals })])]);
+    expect(problems).toEqual([]);
+    expect(sceneOf(groups[0]!)!.reveals.map(({ sound }) => sound)).toEqual([null, null, null]);
+  });
+
+  it("offer the four transitions by name, and null for the usual one", () => {
+    for (const name of TRANSITIONS) expect(SYSTEM).toContain(`  - ${name}: `);
+    expect(SYSTEM).toContain('"transition":{"type":["string","null"],"enum":["cut","fade","slide","zoom",null]}');
+    expect(SYSTEM).not.toMatch(/"required":\[[^\]]*"transition"/);
+  });
+
   it("shows an example that works", () => {
     const video = videoOf(
       "Running wrecked my knees. I used to, I used to run twenty miles a week. Now I run eight miles. And I never, never felt better.",
@@ -352,7 +398,7 @@ describe("reading an answer", () => {
       expect(reading.summary, text).toBeNull();
       expect(reading.problems, text).toHaveLength(1);
     }
-    expect(read([])).toEqual({ summary: "An edit", groups: [], footage: [], problems: [], dropped: 0, refused: [], dull: [] });
+    expect(read([])).toEqual({ summary: "An edit", groups: [], footage: [], graphics: [], problems: [], dropped: 0, refused: [], dull: [] });
   });
 
   it("never holds more than the limits of one patch", () => {
