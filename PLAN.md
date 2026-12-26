@@ -27,7 +27,7 @@ Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for ea
 - [x] **U.7 Generated graphics.** SPEC.md §7.10.
   - Schema: element kind `generated` in a scene. Old documents are unchanged. Migration `0018_generated_graphics` only widens four checks: asset type `video/webm`, asset origin `generated`, run step `graphics`, stage `graphic`. Apply it before the web app that uses it, and deploy the worker first. No env change. New packages of the worker: `esbuild`, `acorn`. Instructions `director-15`.
   - Still open: `scripts/check-container.ts` on Modal itself (it draws one graphic, and passed in the image on this machine) and Safari on a real device. One automatic edit of a real clip with Sonnet 5.6 made, checked and exported a graphic.
-  - Open question for the owner: `tests/ingest.live.spec.ts` expects one row in `pipeline_runs` for an upload, and U.4 writes a second one for the transcription. The test is unchanged and fails at that line, for both providers.
+  - `tests/ingest.live.spec.ts` expects one row in `pipeline_runs` for the ingest and one for its transcription. The owner agreed on 2026-12-26.
 - [x] **U.8 Reference video.** Private styles, SPEC.md §6.10, and the offline script for our own.
   - Schema: `0017_user_styles` adds the table `user_styles`, `edit_runs.reference_style_id`, the step `style` and the stage `reference`. Env: none. Deploy the worker too: it has a new kind of job, `reference`. Without it a reference fails and the edit uses the chosen style. Instructions `director-13`.
   - Still open, for the owner: run `pnpm styles:reference` with `--store` for our own styles, because their reference videos are not in the repository.
