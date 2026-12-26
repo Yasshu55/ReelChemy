@@ -71,8 +71,8 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `WHISPER_FFMPEG_PATH`, `WHISPER_THREADS` | worker | U.11 | Optional. An FFmpeg only for Whisper, and its number of threads. The container for Modal sets both |
 | `STT_PROVIDERS` | web | U.11 | Optional, such as `deepgram,whisper`. The providers that the worker is set up for. With two or more, the user can choose one for each video in the start box. Must include the default |
 | `STT_PROVIDER` | web, worker | S8 | Optional, default `deepgram`. Who writes down the speech of new uploads, unless the user chooses another: `deepgram`, `sarvam` or `whisper`. With `whisper` the worker checks at start that it can run |
-| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and the automatic edit. Without a model a video gets captions and cuts only. `anthropic`, `openai`, `google` or, in development, `local-cli`. `anthropic` and `local-cli` work without `LLM_MODEL`, and then offer Claude Sonnet 5.6 (the default) and Claude Opus 5.6 |
-| `LLM_MODELS` | web | S8 | Optional. Several models to choose from, see below. Wins over `LLM_PROVIDER` and `LLM_MODEL` |
+| `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and the automatic edit. Without a model a video gets captions and cuts only. `anthropic`, `openai`, `google` or, in development, `local-cli`. `anthropic` and `local-cli` work without `LLM_MODEL`, and then use Claude Sonnet 5.6 |
+| `LLM_MODELS` | web | S8 | Optional. Several models in one list, see below. The first one is used. Wins over `LLM_PROVIDER` and `LLM_MODEL` |
 | `LLM_REASONING` | web | 3.1 | Optional, default `high`. How hard the model thinks. Claude, also in Claude Code, takes `low`, `medium`, `high`, `xhigh` and `max`. OpenAI also takes `none` and `minimal`, and Gemini all but `max`. One model may know fewer, and then the vendor refuses the call. `max` costs much more than `high` |
 | `LLM_VISION` | web | S8 | Optional, `true` or `false`: whether the one model can see. Default `true` for `anthropic` and `local-cli`, else `false` |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | web | 3.1, S8 | Only the keys of the chosen vendors are needed |
@@ -86,7 +86,14 @@ A setting takes effect once its ticket adds it to `apps/web/src/lib/env.ts` or `
 
 ### Choosing AI models
 
-`LLM_MODELS` is one line of JSON with 1 to 12 models. The first is the default, and the dashboard shows the choice "AI model" when there are two or more.
+The dashboard has no choice of a model. Set it in `.env.local`, and start the app again after a change:
+
+```text
+LLM_MODEL=claude-opus-5-6
+LLM_REASONING=high
+```
+
+Instead, `LLM_MODELS` can hold 1 to 12 models as one line of JSON. The first one is used. A request to the API can name another. It wins over the two lines above, so leave it out if you use them.
 
 ```text
 LLM_MODELS='[{"id":"sonnet","name":"Claude Sonnet","provider":"anthropic","model":"claude-sonnet-5-6"},{"id":"opus","name":"Claude Opus","provider":"anthropic","model":"claude-opus-5-6","reasoning":"medium"},{"id":"gpt","name":"OpenAI","provider":"openai","model":"YOUR_MODEL","vision":true}]'
@@ -96,7 +103,7 @@ Each entry has `id` (up to 40 letters, digits, `.`, `_` or `-`), `name`, `provid
 
 ### Comparing models
 
-1. On the dashboard choose a model, write a name such as `invoices` into **Tag** and start. Start the same raw clip again with the other model and the same tag.
+1. On the dashboard write a name such as `invoices` into **Tag** and start. When the video is done, set the other model in `.env.local`, start the app again, and start the same raw clip with the same tag.
 2. Open **Costs and times** on the dashboard, or run `pnpm runs:report --tag invoices`. It prints the runs side by side and writes `runs-report.csv`. `--csv other.csv` and `--limit 20` are possible too.
 
 The script reads the database of `DATABASE_URL` in `.env.local`, for all users, and changes nothing in it. Migration 0013 must be applied first.

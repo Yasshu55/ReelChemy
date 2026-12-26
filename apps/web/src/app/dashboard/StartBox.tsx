@@ -7,7 +7,6 @@ import { StylePicker } from "@/components/StylePicker";
 import { useOwnStyles } from "@/components/useOwnStyles";
 import { describeFailure } from "@/lib/ingest-client";
 import { MAX_PROMPT_LENGTH, MAX_TAG_LENGTH } from "@/lib/limits";
-import type { ModelChoice } from "@/lib/llm";
 import { sessionClient } from "@/lib/session-client";
 import type { SpeechChoice } from "@/lib/speech";
 import { checkPicture, createStart, describeReferenceFailure, type StartChoice, type StartPicture } from "@/lib/start-client";
@@ -32,18 +31,17 @@ type State =
   | { step: "failed"; error: UploadError }
   | { step: "done"; name: string; problem: string | null; lostFiles: string[] };
 
-const FIRST_CHOICE: Omit<StartChoice, "wish" | "model"> = { mode: "full", pace: "gentle", format: "auto", style: DEFAULT_STYLE, footage: true };
+const FIRST_CHOICE: Omit<StartChoice, "wish"> = { mode: "full", pace: "gentle", format: "auto", style: DEFAULT_STYLE, footage: true };
 const quiet = "rounded-lg border border-edge px-3 py-1.5 text-sm hover:bg-raised disabled:opacity-50";
 
 /** One box for everything: the video, pictures, a wish and a few choices. */
-export function StartBox({ models, speech }: { models: ModelChoice[]; speech: SpeechChoice[] }) {
+export function StartBox({ hasModel, speech }: { hasModel: boolean; speech: SpeechChoice[] }) {
   const router = useRouter();
   const [state, setState] = useState<State>({ step: "idle" });
   const [video, setVideo] = useState<File | null>(null);
   const [pictures, setPictures] = useState<(StartPicture & { url: string })[]>([]);
   const [wish, setWish] = useState("");
-  const first = models[0]?.id;
-  const [choice, setChoice] = useState<Omit<StartChoice, "wish">>({ ...FIRST_CHOICE, ...(first ? { model: first } : {}) });
+  const [choice, setChoice] = useState<Omit<StartChoice, "wish">>(FIRST_CHOICE);
   const [reference, setReference] = useState<{ file: File; isAllowed: boolean } | null>(null);
   const { styles, remove, again: readStyles } = useOwnStyles();
   const [problem, setProblem] = useState<string | null>(null);
@@ -310,9 +308,6 @@ export function StartBox({ models, speech }: { models: ModelChoice[]; speech: Sp
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-4 text-sm">
           <Choice label="Edit" value={choice.mode} onChange={(mode) => set({ mode })} options={{ full: "Full edit", captions: "Captions only" }} />
-          {isFull && models.length > 1 && (
-            <Choice label="AI model" value={choice.model ?? ""} onChange={(model) => set({ model })} options={Object.fromEntries(models.map(({ id, name }) => [id, name]))} />
-          )}
           {speech.length > 1 && (
             <Choice label="Speech to text" value={choice.speech ?? speech[0]!.id} onChange={(id) => set({ speech: id })} options={Object.fromEntries(speech.map(({ id, name }) => [id, name]))} />
           )}
@@ -343,10 +338,10 @@ export function StartBox({ models, speech }: { models: ModelChoice[]; speech: Sp
             {state.step === "failed" ? "Try again" : "Create video"}
           </button>
         </div>
-        {isFull && models.length === 0 && (
+        {isFull && !hasModel && (
           <p className="text-sm text-muted">Only captions are possible until an AI model is set up.</p>
         )}
-        {isFull && models.length > 0 && pictures.length > 0 && (
+        {isFull && hasModel && pictures.length > 0 && (
           <p className="text-sm text-muted">The AI model looks at your pictures to find what to point at.</p>
         )}
       </fieldset>

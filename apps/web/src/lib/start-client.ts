@@ -9,7 +9,7 @@ import type { ReferenceTicket } from "./user-styles";
 type ApiFetch = (input: string, init?: RequestInit) => Promise<Response>;
 
 export type StartChoice = Pick<RunView, "mode" | "pace" | "format" | "style" | "footage"> & {
-  /** Left out if no AI model is set up. */
+  /** Left out by the dashboard, so the settings of the server decide. */
   model?: string;
   /** Who writes down the speech. Left out, the settings of the server decide. */
   speech?: string;
