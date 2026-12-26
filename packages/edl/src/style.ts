@@ -154,6 +154,8 @@ export const StyleSchema = z.strictObject({
       outline: z.boolean().default(false),
       /** A thin frame and a dotted line around the picture. */
       frame: z.boolean().default(false),
+      /** Animated coordinate graphics and alternate giant type treatments. */
+      tracking: z.boolean().optional(),
     })
     .prefault({}),
   /** The picture of the speaker. 1 is as it was filmed. */

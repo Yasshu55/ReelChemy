@@ -113,9 +113,12 @@ const viewOf = async (project: Project) => (await tools.show(project)).body;
 
 const shots = [{ startMs: 0, endMs: DURATION_MS, faces: [{ x: 30, y: 25, width: 30, height: 20 }] }];
 /** An uploaded project with a request, then its finished ingest. */
-async function processed(choice: object = { mode: "full" }, { withPicture = false, picture = { width: 1_080, height: 1_920 }, storedStyle = "" } = {}) {
+async function processed(choice: object = { mode: "full" }, { withPicture = false, withoutModel = false, picture = { width: 1_080, height: 1_920 }, storedStyle = "" } = {}) {
   const project = await newProject();
-  expect(await request(project, choice)).toBe(200);
+  const status = withoutModel
+    ? (await respond(() => requestRun(post(project, choice), project.id, { env, db }))).status
+    : await request(project, choice);
+  expect(status).toBe(200);
   if (storedStyle) await db.update(editRuns).set({ style: storedStyle }).where(eq(editRuns.projectId, project.id));
   const job = await ingest.startJob(project);
   const analysis = { sourceDurationMs: DURATION_MS, silences };
@@ -273,6 +276,14 @@ describe("the run", () => {
     const { edl } = sent(project)[0]!;
     expect(edl.scenes).toHaveLength(3);
     expect(JSON.stringify(edl.scenes)).not.toContain('"clip"');
+  });
+
+  it("exports a speech-timed Kinetic Noir edit from the upload alone", async () => {
+    const project = await processed({ mode: "full", style: "kinetic-noir" }, { withoutModel: true });
+    await driveRun({ ...context, chooseLlm: () => null }, project.id);
+    expect(asked).toEqual([]);
+    expect(await runOf(project)).toMatchObject({ step: "rendering", note: "speech_timed_edit" });
+    expect(sent(project)[0]?.edl.scenes?.length).toBeGreaterThan(0);
   });
 
   it("keeps to captions if asked, without a model", async () => {

@@ -1,3 +1,4 @@
+import { canWrite, SCRIPT_FONT } from "../fonts.ts";
 import { fitWords, LINE_HEIGHT } from "./words.ts";
 import { at, type ElementProps, LETTERS, type SaidWords } from "./element.ts";
 import { paint } from "../theme.ts";
@@ -34,7 +35,7 @@ export function Phrase({ words, big, box, frame, endFrame, isReturning, accent, 
     <div dir="auto" style={{ ...at(box), ...LETTERS, display: "flex", flexDirection: "column", justifyContent: "center", textAlign: "center", lineHeight: LINE_HEIGHT }}>
       {runs.flatMap(({ big: isBig, size, lines }) =>
         lines.map((line) => (
-          <div key={line[0]} style={{ fontSize: size, color: isBig ? accent : theme.colors.ink }}>
+          <div key={line[0]} style={{ fontSize: size, ...(theme.giant.tracking && !isBig && line.every((i) => canWrite(drawn[i]!.text)) ? { fontFamily: SCRIPT_FONT, textShadow: "0 0 0.12em currentColor" } : {}), color: isBig ? accent : theme.colors.ink }}>
             {line.map((index, position) => {
               const shown = isReturning ? 1 : arrive(frame, words[index]!.startFrame, isBig ? 6 : 4, endFrame);
               return (

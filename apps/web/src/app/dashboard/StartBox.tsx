@@ -267,7 +267,7 @@ export function StartBox({ models }: { models: ModelChoice[] }) {
           </button>
         </div>
         {isFull && models.length === 0 && (
-          <p className="text-sm text-muted">Only captions are possible until an AI model is set up.</p>
+          <p className="text-sm text-muted">{choice.style === "kinetic-noir" ? "Scenes will be timed to your transcript." : "Only captions are possible until an AI model is set up."}</p>
         )}
         {isFull && models.length > 0 && pictures.length > 0 && (
           <p className="text-sm text-muted">The AI model looks at your pictures to find what to point at.</p>

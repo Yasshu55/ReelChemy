@@ -771,7 +771,8 @@ export const STYLES: readonly Style[] = [
       "color": "accent",
       "dim": 1,
       "outline": true,
-      "frame": true
+      "frame": true,
+      "tracking": true
     },
     "footage": {
       "saturation": 0.72,

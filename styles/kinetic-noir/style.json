@@ -32,7 +32,7 @@
     "card": "bar",
     "marks": "clean"
   },
-  "giant": { "letters": "narrow", "color": "accent", "dim": 1, "outline": true, "frame": true },
+  "giant": { "letters": "narrow", "color": "accent", "dim": 1, "outline": true, "frame": true, "tracking": true },
   "footage": { "saturation": 0.72, "brightness": 0.97, "contrast": 1.1 },
   "motion": { "tilt": 0, "rise": 0.5 },
   "window": { "radius": 6 },

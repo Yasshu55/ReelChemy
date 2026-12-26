@@ -146,7 +146,7 @@ async function makeEdit(
   const { userId, projectId, id: requestId } = run;
   const owner = { userId, projectId };
   const llm = context.chooseLlm(run.model);
-  if (!llm) return "ai_not_configured";
+  if (!llm) return run.model === "none" && findStyle(run.style)?.giant.tracking ? "speech_timed_edit" : "ai_not_configured";
   const planning = { ...context, llm };
 
   let proposal = await findProposal(db, userId, projectId, { requestId });

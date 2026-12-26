@@ -24,6 +24,7 @@ import { requireOrigin } from "./origin";
 import { presign } from "./r2";
 import { takeToken } from "./rate-limit";
 import type { AuthContext } from "./refresh";
+import { noirScenes } from "./noir-scenes";
 import { ownStyle } from "./style-rules";
 import { readWorkerEvent } from "./webhook";
 import { DispatchError, dispatchJob } from "./worker";
@@ -284,12 +285,14 @@ export async function receiveIngestEvent(
     throw new HttpError(400, "invalid_event");
   }
   // Without a run there was no choice, for example after an upload by script.
-  const { pace, format, style } = (await findRunCut(db, project.id)) ?? { pace: "gentle", format: "auto", style: DEFAULT_STYLE };
+  const run = await findRunCut(db, project.id);
+  const { pace, format, style } = run ?? { pace: "gentle", format: "auto", style: DEFAULT_STYLE };
   const chosen = findStyle(style) ?? findStyle(DEFAULT_STYLE);
   const rules = await listRules(db, project.userId);
   let edl;
   try {
     edl = compileInitialEdl(transcript.words, analysis, pace, { format: format === "auto" ? formatOf(picture) : format, picture, shots, style: chosen && ownStyle(chosen, rules) });
+    if (run?.mode === "full" && run.model === "none" && edl.style?.giant.tracking) edl = noirScenes(edl, analysis, jobId);
   } catch {
     throw new HttpError(400, "invalid_event");
   }

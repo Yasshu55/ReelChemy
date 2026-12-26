@@ -87,6 +87,7 @@ export async function retryRun(apiFetch: ApiFetch, projectId: string): Promise<s
 }
 
 const NOTES: Record<string, string> = {
+  speech_timed_edit: "Timed the edit to your transcript using the selected style.",
   ai_not_configured: "No AI model is set up here, so this video has captions and shorter pauses only.",
   no_ideas: "The AI had no edit that works for this video, so it has captions and shorter pauses only.",
   plan_too_long: "This video has too many words for the AI, so it has captions and shorter pauses only.",

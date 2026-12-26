@@ -1,4 +1,5 @@
 import { type CutoutPart, type EdlV1, mapOutputFrameToSourceFrame, buildSchedule, placeWords } from "@reelchemy/edl";
+import { random } from "remotion";
 import { canWriteNarrow } from "../fonts.ts";
 import { textWidth } from "../measure.ts";
 import type { Theme } from "../theme.ts";
@@ -107,7 +108,11 @@ export function planDepth(edl: EdlV1, shots: Shots, cutouts: Cutouts): DepthPlan
         if (!place) return [];
         heads.push(...found.partAt(frame).heads.map(place).filter(({ x, width }) => x + width > 0 && x < shots.stage.width));
       }
-      const place = heads.length > 0 ? placeGiant(writeGiant(words), joinHeads(heads), shots.stage) : null;
+      const { theme } = shots.stage;
+      const stage = theme.giant.tracking && random(shot.scene!.id) < 0.5
+        ? { ...shots.stage, theme: { ...theme, giant: { ...theme.giant, letters: "sans" as const } } }
+        : shots.stage;
+      const place = heads.length > 0 ? placeGiant(writeGiant(words), joinHeads(heads), stage) : null;
       return place ? [{ shot, words, place, heads: joinHeads(heads), url, reels: found.reels }] : [];
     }
     return [];

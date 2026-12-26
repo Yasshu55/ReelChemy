@@ -1,10 +1,11 @@
 import type { EdlV1 } from "@reelchemy/edl";
 import { type ReactNode, useMemo } from "react";
-import { useCurrentFrame } from "remotion";
+import { random, useCurrentFrame } from "remotion";
 import { DESIGN_FONT, NARROW_FONT } from "../fonts.ts";
 import { SANS_SPACING } from "../measure.ts";
 import { type Depth, isGiantUpper, LETTERS, writeGiant } from "./depth.ts";
 import { planFilm, type Reel, type Take } from "./film.ts";
+import { TrackingMarks } from "./TrackingMarks.tsx";
 import { Picture } from "./SpeakerLayer.tsx";
 import { arrive, shotIndexAt, type Shots } from "./stage.ts";
 
@@ -45,7 +46,7 @@ export function DepthLayer({
         const stays = Math.min(1, (shot.endFrame - frame) / LEAVE_FRAMES);
         const dark = isNow ? theme.giant.dim * Math.min(arrive(frame, shot.startFrame, DIM_FRAMES), stays) : 0;
         const level = Math.round(255 * (1 - dark));
-        const color = theme.giant.color === "accent" ? theme.colors.accent : edl.captionStyle.textColor;
+        const color = theme.giant.color === "accent" && (!theme.giant.tracking || random(shot.scene!.id) >= 0.5) ? theme.colors.accent : edl.captionStyle.textColor;
         const outline = (take: Take | undefined) => <Picture take={take}>{play(reels, url)}</Picture>;
         const take = isNow ? film.takesAt(frame).takes[0] : undefined;
         const line = { ...giant, frame, startFrame: shot.startFrame, endFrame: shot.endFrame, opacity: stays, isUpper: isGiantUpper(theme) };
@@ -63,7 +64,8 @@ export function DepthLayer({
           </div>
         );
       })}
-      {isGiant && theme.giant.frame && <ThinFrame shots={shots} frame={frame} startFrame={current.startFrame} endFrame={current.endFrame} />}
+      {theme.giant.tracking && <TrackingMarks shots={shots} index={index} frame={frame} />}
+      {isGiant && theme.giant.frame && !theme.giant.tracking && <ThinFrame shots={shots} frame={frame} startFrame={current.startFrame} endFrame={current.endFrame} />}
     </>
   );
 }

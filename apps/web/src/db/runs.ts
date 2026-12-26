@@ -36,8 +36,8 @@ export async function findRun(db: Db, userId: string, projectId: string): Promis
 }
 
 /** For the worker's report, whose signature was checked. */
-export async function findRunCut(db: Db, projectId: string): Promise<Pick<EditRun, "pace" | "format" | "style"> | null> {
-  const [found] = await db.select({ pace: editRuns.pace, format: editRuns.format, style: editRuns.style }).from(editRuns).where(eq(editRuns.projectId, projectId));
+export async function findRunCut(db: Db, projectId: string): Promise<Pick<EditRun, "pace" | "format" | "style" | "mode" | "model"> | null> {
+  const [found] = await db.select({ pace: editRuns.pace, format: editRuns.format, style: editRuns.style, mode: editRuns.mode, model: editRuns.model }).from(editRuns).where(eq(editRuns.projectId, projectId));
   return found ?? null;
 }
 
