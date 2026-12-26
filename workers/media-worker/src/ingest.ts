@@ -8,6 +8,7 @@ import { analyzeAudio } from "./analysis.ts";
 import { downloadSource, rawStoragePrefix } from "./download.ts";
 import { errorCode, JobError } from "./job.ts";
 import { findPeople } from "./faces/index.ts";
+import { log, megabytes, seconds } from "./log.ts";
 import { createMaster } from "./master.ts";
 import { probeMedia } from "./probe.ts";
 import { withJobDirectory } from "./process.ts";
@@ -88,6 +89,7 @@ async function ingest(
     });
     const info = await probeMedia(env, file, { signal });
     const { durationMs } = info;
+    log("ingest", `downloaded ${megabytes(source.bytes)}, ${seconds(durationMs)} long, now making the working copy`);
     const master = await createMaster(env, file, info, directory, { signal });
     // Takes a while, so it goes on beside the upload and the transcription.
     const stop = new AbortController();
@@ -112,6 +114,7 @@ async function ingest(
         { key: audioKey, url: outputs.audioUrl, contentType: "audio/wav" },
         { signal },
       );
+      log("ingest", `working copy stored, ${master.picture.width}x${master.picture.height}`);
 
       const transcribing = performance.now();
       const { transcript, raw } = await transcribe(env, stt.provider, {

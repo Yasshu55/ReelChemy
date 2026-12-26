@@ -3,6 +3,7 @@
 // https://www.mediawiki.org/wiki/API:Etiquette and
 // https://wikitech.wikimedia.org/wiki/Robot_policy.
 import { z } from "zod";
+import { log, seconds } from "./log";
 
 const API = "https://commons.wikimedia.org/w/api.php";
 const TIMEOUT_MS = 12_000;
@@ -66,8 +67,13 @@ export function openCommons({ contact, until, send = fetch, pause = (ms) => new 
       } catch {
         // No connection, or no answer in time.
       }
+      const problem = response ? `status ${response.status}` : "no connection";
       const wait = Math.max(waitOf(response) ?? 0, FIRST_WAIT_MS * 2 ** attempt);
-      if (attempt + 1 >= MAX_ATTEMPTS || Date.now() + wait >= until) break;
+      if (attempt + 1 >= MAX_ATTEMPTS || Date.now() + wait >= until) {
+        log("wikimedia", `refused (${problem}), giving up for this edit`);
+        break;
+      }
+      log("wikimedia", `refused (${problem}), trying again in ${seconds(wait)}`);
       await pause(wait);
     }
     // Asking for the next clip would only add to the load.

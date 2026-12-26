@@ -1,4 +1,5 @@
 import type { WebEnv } from "./env";
+import { log, short } from "./log";
 import { signedHeaders } from "./webhook";
 
 const DISPATCH_TIMEOUT_MS = 10_000;
@@ -60,7 +61,12 @@ export async function dispatchJob(
     status = response.status;
     await response.body?.cancel();
   } catch {
+    log("worker", `${kind} ${short(jobId)}: the worker cannot be reached`);
     throw new DispatchError("worker_unreachable");
   }
-  if (status !== 202) throw new DispatchError("worker_rejected", String(status));
+  if (status !== 202) {
+    log("worker", `${kind} ${short(jobId)}: refused with status ${status}`);
+    throw new DispatchError("worker_rejected", String(status));
+  }
+  log("worker", `${kind} ${short(jobId)}: sent`);
 }

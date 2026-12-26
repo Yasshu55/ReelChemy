@@ -9,6 +9,7 @@ import { downloadStored } from "./download.ts";
 import { checkDrawing, derivedPrefix, drawEdit, DrawingSchema, fetchDrawing, findOutlines } from "./drawing.ts";
 import { checkExport, type ExportChecks } from "./export-checks.ts";
 import { errorCode, JobError } from "./job.ts";
+import { log } from "./log.ts";
 import { runProcess, withJobDirectory } from "./process.ts";
 import { CallbackError } from "./transport.ts";
 import { uploadOnce } from "./upload.ts";
@@ -137,10 +138,12 @@ async function render(
       downloadStored(media.audioUrl, source, { allowedPrefix: derivedPrefix(env, projectId), maxBytes: MAX_AUDIO_BYTES, signal }),
     ]);
     await writeFile(track, buildAudioTrack(await readFile(source), edl.keepSegments));
+    const { durationInFrames: frames } = buildSchedule(edl.keepSegments);
+    log("render", `drawing ${frames} frames, ${edl.meta.width}x${edl.meta.height}`);
     const cutout = await findOutlines(env, edl, files.master, directory, signal);
     await drawEdit(env, edl, { ...files, track, cutout }, { output }, { directory, signal, onProgress: (share) => report(share * RENDER_SHARE) });
 
-    const { durationInFrames: frames } = buildSchedule(edl.keepSegments);
+    log("render", "drawn, now checking and storing the video");
     await checkOutput(env, output, { ...edl.meta, frames }, signal);
     report(RENDER_SHARE + 1);
     const checks = await checkExport(env, output, edl, signal);

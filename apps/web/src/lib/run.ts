@@ -21,6 +21,7 @@ import { HttpError, readJson } from "./http";
 import { makeGraphics } from "./graphics";
 import { type IngestContext, parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH, MAX_TAG_LENGTH } from "./limits";
+import { log, seconds, short } from "./log";
 import { listModels, type LlmProvider } from "./llm";
 import { requestStory } from "./llm/director";
 import { newRun } from "./llm/run";
@@ -127,8 +128,13 @@ export async function driveRun(context: RunContext, projectId: string): Promise<
   const { db } = context;
   const run = await claimRun(db, projectId);
   if (!run) return;
+  const startedAt = Date.now();
+  const say = (message: string) => log("edit", `${short(projectId)}: ${message}`);
+  say(`started, ${run.mode === "full" ? `full edit with ${run.model}` : "captions only"}, style ${run.style}`);
   const move = async (change: Parameters<typeof moveRun>[2]) => {
     if (!(await moveRun(db, run, change))) throw new TakenOver();
+    if (change.note) say(`goes on without everything, ${change.note}`);
+    if (change.step) say(change.step === "rendering" ? `edit ready after ${seconds(Date.now() - startedAt)}, the export has started` : `step ${change.step}`);
   };
   // Planning a long video takes far longer than the lease.
   const alive = setInterval(() => void keepRun(db, run).catch(() => undefined), LEASE_RENEWAL_MS);

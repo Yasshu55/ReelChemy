@@ -21,6 +21,7 @@ import { DEFAULT_STYLE, findStyle } from "../styles";
 import { requireAuth } from "./auth";
 import type { WebEnv } from "./env";
 import { HttpError, readJson } from "./http";
+import { count, log, seconds as inSeconds, short } from "./log";
 import { requireOrigin } from "./origin";
 import { presign } from "./r2";
 import { takeToken } from "./rate-limit";
@@ -169,6 +170,7 @@ export async function startIngest(
     sttMode,
   });
   if (!attempt) return accepted();
+  log("ingest", `${short(id)}: upload of ${(expectedBytes / 1_000_000).toFixed(1)} MB received, speech to text by ${sttProvider}`);
 
   const expiresInSeconds = seconds + URL_MARGIN_SECONDS;
   const { playbackKey, audioKey } = mediaKeys(id, jobId);
@@ -306,6 +308,7 @@ export async function receiveIngestEvent(
     edl,
   });
   if (outcome === "recorded") {
+    log("ingest", `${short(project.id)}: ready after ${inSeconds(event.latencyMs)}, ${count(transcript.words.length, "word")} from ${transcript.provider}, ${count(shots.length, "shot")}`);
     goOn?.(project.id);
     if (event.transcribeMs !== undefined) {
       await recordWorkerTime(db, {

@@ -1,6 +1,8 @@
 // Asks a model, once or with one repair, and keeps what every call used.
+import { count, log, seconds } from "../log";
 import type { CallStep } from "./limits";
 import {
+  allInput,
   LlmError,
   type LlmErrorCode,
   type LlmProvider,
@@ -100,15 +102,18 @@ export async function askModel<T extends { isValid: boolean }>(
     run.latencyMs += latencyMs;
     run.usage = add(run.usage, usage);
   };
+  log("ai", `${request.step}: asking ${llm.model}, effort ${llm.effort}${images > 0 ? `, ${count(images, "picture")}` : ""}${run.repairs > 0 ? ", again" : ""}`);
   try {
     const { text, latencyMs, usage } = await llm.generate(request);
     const reading = read(text);
+    log("ai", `${request.step}: ${reading.isValid ? "answered" : "answered in the wrong form"} in ${seconds(latencyMs)}, tokens: ${allInput(usage) ?? "?"} in, ${usage.outputTokens ?? "?"} out`);
     record(latencyMs, usage, reading.isValid ? null : "llm_bad_answer");
     run.schemaValidFirstPass ??= reading.isValid;
     return { ok: true, reading };
   } catch (error) {
     if (!(error instanceof LlmError)) throw error;
     record(error.latencyMs, error.usage, error.code);
+    log("ai", `${request.step}: failed after ${seconds(error.latencyMs)}, ${error.code}`);
     // Says which limit in limits.ts is too small.
     if (error.code === "llm_truncated") console.warn(`AI answer cut off: ${request.step} reached ${request.maxOutputTokens} tokens`);
     return { ok: false, code: error.code };

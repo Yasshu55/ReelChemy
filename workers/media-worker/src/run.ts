@@ -9,6 +9,7 @@ import { errorCode } from "./job.ts";
 import { createReferenceHandler } from "./reference/job.ts";
 import { createRenderHandler } from "./render.ts";
 import { createStillsHandler } from "./stills.ts";
+import { log, seconds } from "./log.ts";
 import { sendCallback } from "./transport.ts";
 import type { WorkerEnv } from "./env.ts";
 
@@ -77,12 +78,14 @@ export async function runJob(
     () => controller.abort(new Error("deadline")),
     Date.parse(job.deadline) - Date.now(),
   );
+  const startedAt = Date.now();
+  log("job", `${job.kind} ${job.jobId.slice(0, 8)}: started`);
   try {
     await handler(job, {
       signal: controller.signal,
       send: (event) => sendCallback(env, job, event),
     });
-    return `${job.kind} ${job.jobId} finished`;
+    return `${job.kind} ${job.jobId} finished after ${seconds(Date.now() - startedAt)}`;
   } catch (error) {
     // Messages can hold signed URLs, so log only the code that is also stored.
     return `${job.kind} ${job.jobId} failed: ${errorCode(job.kind, error, controller.signal)}`;

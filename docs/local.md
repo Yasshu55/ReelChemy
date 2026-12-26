@@ -110,6 +110,19 @@ The script reads the database of `DATABASE_URL` in `.env.local`, for all users, 
 
 The cost comes from the prices in `apps/web/src/lib/llm/prices.ts`, each with its page and day. Add a row there for another model. A short name such as `haiku` has no row, so use the full ID. Claude Code also reports a cost of its own, which stands in a line of its own. "At least" means that some calls did not say what they used, or that their model has no price. Calls from before migration 0013 have no cost by the table.
 
+### What the terminal shows
+
+The web app and the worker write one short line when a call begins and one when its answer is there, with the time and what came back:
+
+```text
+15:59:02 [speech] calling deepgram with 17.8 s of sound
+15:59:04 [speech] deepgram (nova-3) answered in 2.1 s: 61 words
+15:59:31 [ai] storyboard: asking claude-sonnet-5-6, effort high, 1 picture
+15:59:52 [wikimedia] answered in 0.8 s: 30 videos, 6 with a free licence and a good size
+```
+
+The IDs are the first 8 characters of the project or of the job. `lib/log.ts` in the web app and `src/log.ts` in the worker write them. Never log a key, a signed address, a prompt, a transcript or search words.
+
 ### Session and worker keys
 
 `node scripts/auth-keys.ts` adds any missing session and worker settings to `.env.local`. It never replaces or prints a value.

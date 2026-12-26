@@ -1,6 +1,7 @@
 // The only way to transcribe. Nothing else may call a speech provider.
 import { normalizeWords, TranscriptSchema, type Transcript } from "@reelchemy/edl";
 import { deepgram } from "./deepgram.ts";
+import { log, seconds } from "../log.ts";
 import { SttError, type SttRequest } from "./provider.ts";
 import { sarvam } from "./sarvam.ts";
 import { whisper } from "./whisper.ts";
@@ -28,7 +29,13 @@ export async function transcribe(
   send: typeof fetch = fetch,
 ): Promise<{ transcript: Transcript; raw: unknown }> {
   if (request.signal.aborted) throw new SttError("aborted");
-  const result = await PROVIDERS[provider](env, request, send);
+  const startedAt = Date.now();
+  log("speech", `calling ${provider} with ${seconds(request.durationMs)} of sound`);
+  const result = await PROVIDERS[provider](env, request, send).catch((error: unknown) => {
+    log("speech", `${provider} failed after ${seconds(Date.now() - startedAt)}, ${error instanceof SttError ? error.code : "unknown problem"}`);
+    throw error;
+  });
+  log("speech", `${provider} (${result.model}) answered in ${seconds(Date.now() - startedAt)}: ${result.words.length} words`);
   const normalized = normalizeWords(result.words, request.durationMs);
   if (!normalized.ok) throw new SttError("bad_timing");
   const transcript = TranscriptSchema.parse({

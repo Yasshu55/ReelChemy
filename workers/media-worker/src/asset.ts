@@ -9,6 +9,7 @@ import { downloadSource, rawStoragePrefix } from "./download.ts";
 import { errorCode, JobError } from "./job.ts";
 import { MAX_MUSIC_BYTES, MUSIC_TYPES, type MusicType, normalizeMusic } from "./music.ts";
 import { type PictureInfo, PictureError, type PictureType, readPicture } from "./picture.ts";
+import { log, megabytes, seconds } from "./log.ts";
 import { ProcessError, runProcess, withJobDirectory } from "./process.ts";
 import { uploadOnce } from "./upload.ts";
 import type { WorkerEnv } from "./env.ts";
@@ -127,7 +128,12 @@ async function process(env: WorkerEnv, job: Job, signal: AbortSignal) {
     const file = path.join(directory, "source");
     const output = path.join(directory, "picture");
     if ("source" in input) await downloadSource(input.source, file, { allowedPrefix: rawStoragePrefix(env), signal });
-    else await downloadStock(input.stockUrl, file, input.userAgent, contentType === "video/mp4" ? null : MAX_BYTES, signal);
+    else {
+      const startedAt = Date.now();
+      log("clip", `downloading a ${contentType === "video/mp4" ? "video" : "photo"} from Wikimedia`);
+      await downloadStock(input.stockUrl, file, input.userAgent, contentType === "video/mp4" ? null : MAX_BYTES, signal);
+      log("clip", `got ${megabytes((await stat(file)).size)} in ${seconds(Date.now() - startedAt)}, now fitting it to the video`);
+    }
     if (isMusic(contentType)) {
       const { file: made, durationMs } = await normalizeMusic(env, contentType, file, directory, signal);
       await uploadOnce(env, made, { key: normalizedKey, url: outputUrl, contentType: "audio/mp4" }, { signal });

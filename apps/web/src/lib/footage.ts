@@ -12,6 +12,7 @@ import { isMusicType, MAX_DESCRIPTION_LENGTH } from "./asset-rules";
 import { type Commons, openCommons, userAgent } from "./commons";
 import { type IngestContext, URL_MARGIN_SECONDS } from "./ingest";
 import type { LlmImage, LlmProvider } from "./llm";
+import { count, log } from "./log";
 import { pickClips } from "./llm/look";
 import type { ModelRun } from "./llm/run";
 import { presign } from "./r2";
@@ -34,7 +35,10 @@ const ANSWERS = "commons-1";
 async function search(db: IngestContext["db"], commons: Commons, { search: words, named }: Footage): Promise<StockFile[]> {
   const key = createHash("sha256").update(JSON.stringify([ANSWERS, named, searchWords(words)])).digest("hex");
   const kept = z.array(StockFileSchema).safeParse(await findSearch(db, key)).data;
-  if (kept) return kept;
+  if (kept) {
+    log("wikimedia", `${count(kept.length, "result")} from the cache of the last 24 hours`);
+    return kept;
+  }
   const found = await searchCommons(commons, words, named);
   // No answer is not kept, so that the next edit asks again.
   if (found) await saveSearch(db, key, found, new Date(Date.now() + KEEP_MS));
@@ -61,7 +65,11 @@ export async function findFootage(
   { env, db, send }: IngestContext,
   { groups, footage, edl, llm, run }: { groups: readonly Group[]; footage: readonly Footage[]; edl: EdlV1; llm: LlmProvider; run: ModelRun },
 ): Promise<Found[]> {
-  if (!env.WIKIMEDIA_CONTACT) return [];
+  if (!env.WIKIMEDIA_CONTACT) {
+    log("wikimedia", "not asked, because WIKIMEDIA_CONTACT is not set");
+    return [];
+  }
+  log("wikimedia", `looking for ${count(footage.length, "clip")}`);
   const commons = openCommons({ contact: env.WIKIMEDIA_CONTACT, until: Date.now() + SEARCH_MS, ...(send ? { send } : {}) });
   const clips: { wanted: Footage; options: { file: StockFile; still: LlmImage }[] }[] = [];
   // One after another, as Wikimedia asks.
@@ -73,7 +81,10 @@ export async function findFootage(
     }
     if (options.length > 0) clips.push({ wanted, options });
   }
-  if (clips.length === 0) return [];
+  if (clips.length === 0) {
+    log("wikimedia", "found nothing to use");
+    return [];
+  }
   // One question holds the stills of a few clips only.
   const rounds = Array.from({ length: Math.ceil(clips.length / CLIPS_PER_QUESTION) }, (_, round) =>
     clips.slice(round * CLIPS_PER_QUESTION, (round + 1) * CLIPS_PER_QUESTION),
@@ -93,7 +104,7 @@ export async function findFootage(
   );
   const picks = answers.flat();
   const used = new Set<string>();
-  return clips.flatMap(({ wanted, options }, index) => {
+  const found = clips.flatMap(({ wanted, options }, index) => {
     const pick = picks[index];
     const file = pick === null || pick === undefined ? undefined : options[pick]?.file;
     // The same clip twice looks like a mistake.
@@ -101,6 +112,8 @@ export async function findFootage(
     used.add(file.fileUrl);
     return [{ wanted, file }];
   });
+  log("wikimedia", `the AI chose ${found.length} of ${count(footage.length, "clip")}`);
+  return found;
 }
 
 /** Notes the file and starts the job that prepares it. */

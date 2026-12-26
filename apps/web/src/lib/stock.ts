@@ -4,6 +4,7 @@
 // the worker checks again.
 import { z } from "zod";
 import type { Commons } from "./commons";
+import { count, log, seconds } from "./log";
 import { creditFor, EXT_FIELDS, ExtMetadataSchema, plain } from "./licence";
 
 /** Shown to the model for one clip. */
@@ -100,6 +101,8 @@ export const searchWords = (search: string) => search.toLowerCase().replace(/[^\
 
 /** Null if Wikimedia gave no answer. An empty list is one. */
 async function searchFiles(commons: Commons, words: string, kind: "video" | "photo"): Promise<StockFile[] | null> {
+  const startedAt = Date.now();
+  log("wikimedia", `searching ${kind}s`);
   const [prop, prefix] = kind === "video" ? ["videoinfo", "vi"] : ["imageinfo", "ii"];
   const answer = AnswerSchema.safeParse(
     await commons.query({
@@ -114,14 +117,20 @@ async function searchFiles(commons: Commons, words: string, kind: "video" | "pho
     }),
   ).data;
   // Without either field it is something else than an answer to a search.
-  if (!answer || (!answer.query && !answer.batchcomplete)) return null;
-  return (answer.query?.pages ?? [])
+  if (!answer || (!answer.query && !answer.batchcomplete)) {
+    log("wikimedia", "no usable answer");
+    return null;
+  }
+  const pages = answer.query?.pages ?? [];
+  const files = pages
     .sort((a, b) => a.index - b.index)
     .flatMap(({ title, imageinfo, videoinfo }) => {
       const info = (kind === "video" ? videoinfo : imageinfo)?.[0];
       const file = info ? readFile(title, info, kind) : null;
       return file ? [file] : [];
     });
+  log("wikimedia", `answered in ${seconds(Date.now() - startedAt)}: ${count(pages.length, kind)}, ${files.length} with a free licence and a good size`);
+  return files;
 }
 
 /**

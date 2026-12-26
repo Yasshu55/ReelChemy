@@ -18,6 +18,7 @@ import { MAX_PROMPT_LENGTH } from "./limits";
 import type { LlmProvider } from "./llm";
 import { type PatchFailureCode, requestPatch } from "./llm/patch";
 import type { Tracer } from "./llm/tracing";
+import { count, log, short } from "./log";
 import { requireOrigin } from "./origin";
 import { planImagesOf } from "./pictures";
 import { takeToken } from "./rate-limit";
@@ -200,6 +201,7 @@ export async function savePromptEdit(
   // The user may have changed the video while the model was thinking.
   const saved = outcome === "recorded" || outcome === "duplicate";
   await record(saved ? null : outcome === "stale" ? "stale_version" : "not_saved");
+  log("edit", `${short(projectId)}: chat edit ${saved ? `saved, ${count(patch.operations.length, "change")}` : `not saved, ${outcome}`}`);
   return answer(context, userId, projectId, outcome, { summary: saved ? await remember() : result.summary });
 }
 
