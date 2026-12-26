@@ -131,4 +131,4 @@ Each ticket ends with tests, looked-at frames and a commit.
 7. **CF.7 Result page.** The video first, the tools beside it, doubtful cuts offered, download.
 8. **CF.8 Trial** with a real clip and real screenshots, compared with the references side by side.
 
-Not now: more styles, cutout of the person, music, clips from arbitrary websites.
+Not now: more styles, cutout of the person, clips from arbitrary websites. Music is added in the editor and not in this box.

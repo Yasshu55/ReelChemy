@@ -182,6 +182,7 @@ export function describePlan(edl: EdlV1, groups: readonly Group[], images: reado
       layout: scene.layout,
       ...(scene.heading ? { heading: scene.heading } : {}),
       ...(scene.framing.move === "hold" ? {} : { movement: scene.framing.move }),
+      ...(scene.transition ? { transition: scene.transition } : {}),
       shows: scene.elements.map((element) => inWords(element, textOf, images)),
     })),
     onlyTheSpeaker: quietStretches(edl)

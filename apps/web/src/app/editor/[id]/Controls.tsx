@@ -150,7 +150,7 @@ function Options<T extends string>({ legend, name, options, value, onChoose }: {
 }
 
 /** Shows a value while it is being changed, and the saved one otherwise. */
-function Setting({
+export function Setting({
   label,
   name = label,
   type,

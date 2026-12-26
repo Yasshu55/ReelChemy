@@ -22,11 +22,11 @@ const FileSchema = z.object({ stills: z.array(z.string().min(1).max(MAX_STILL_LE
 /** Must match stillsKey in the worker's stills.ts. A test compares them. */
 export const stillsKey = (projectId: string, jobId: string) => `derived/${projectId}/${jobId}/stills.json`;
 
-/** The frames as pictures, in the same order. Null if that did not work in time. */
+/** The frames as pictures, in the same order. They are silent, so the music stays away. Null if that did not work in time. */
 export async function drawStills(
   { env, db, send = fetch }: IngestContext,
   { userId, projectId }: { userId: string; projectId: string },
-  edl: EdlV1,
+  { music: _, ...edl }: EdlV1,
   frames: readonly number[],
   endsAt: number,
 ): Promise<LlmImage[] | null> {

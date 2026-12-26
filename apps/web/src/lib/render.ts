@@ -69,7 +69,7 @@ export const renderSeconds = (base: number, frames: number) =>
 export async function beginRender(
   { env, db, send = fetch }: IngestContext,
   { userId, projectId: id, requestId, versionId }: { userId: string; projectId: string; requestId: string; versionId: string },
-): Promise<{ id: string } | { error: "asset_missing"; sceneId: string }> {
+): Promise<{ id: string } | { error: "asset_missing"; sceneId: string | null }> {
   const source = await findRenderSource(db, userId, id, versionId);
   if (!source?.playbackKey || !source.audioKey) throw new HttpError(404, "not_found");
   const repeated = await findRender(db, userId, id, { requestId });

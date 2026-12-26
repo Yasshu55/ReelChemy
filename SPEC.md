@@ -226,7 +226,7 @@ export const EdlV1Schema = z.strictObject({
   scenes: z.array(SceneSchema).max(80).optional(),
   views: z.array(ViewSchema).max(600).optional(),   // ordered, no overlap. See "People"
   style: StyleSchema.optional(),                    // a copy of the chosen folder. See "Styles"
-  music: MusicSchema.optional(),                    // {assetId, volume, duck}. See §7.9
+  music: MusicSchema.optional(),                    // {assetId, volume 0.05–1, duck 0–1}. See §7.9
   showCredits: z.boolean().optional(),              // Absent means no. See §6.8
 });
 ```
@@ -352,11 +352,12 @@ The following table defines the allowed fields after the literal `op` discrimina
 | set_speaker_focus | focus with x and y, or null. Manual edits only |
 | set_format | format, `vertical` or `horizontal`. Manual edits only. Captions that are still where a new project puts them move to their place in the other format |
 | set_style | styleId, a folder in `styles/`. Manual edits only. The server adds the settings, never the request. Replaces the caption preset, colors and capitals. A size or place that the user set stays |
-| set_music | music with assetId, volume and duck, or null. Manual edits only |
+| set_music | music with assetId, volume and duck, or null. Only music of this project that is ready, or the piece that plays already. Manual edits only |
+| update_music | patch with a nonempty subset of volume and duck. Manual edits only |
 | set_credits | show, a boolean. Manual edits only |
 | set_view | viewIds, show. Manual edits only. `show` must name a face that every one of these shots has |
 | add_scene | scene matching Scene without id |
-| update_scene | id, patch with a nonempty subset of Scene fields except id |
+| update_scene | id, patch with a nonempty subset of Scene fields except id. `transition` may be null, which brings the usual move back |
 | remove_scene | id |
 
 Chat edits (§6.4) keep the operations up to `set_silence_threshold`, plus `set_word_lettering`. Only proposals and manual edits may use the others. An ID `gap_{startMs}_{endMs}` names a silence of the analysis, and the reducer copies its bounds. In `add_scene`, `returnsTo` may also be `op:{index}` for an earlier `add_scene` of the same patch. The reducer stores the resulting ID, or null if that scene was not accepted.
@@ -457,7 +458,8 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
    - `id` (uuid PK), `projectId` and `userId` (uuid), `requestId` (uuid)
    - `status` (`uploading | processing | ready | failed`), `description` (text, up to 200 characters, written by the user)
    - `rawKey`, `contentType`, `expectedBytes`, `rawEtag`, `normalizedKey`, `normalizedBytes`, `width`, `height`
-   - `origin` (`upload | stock`). A stock file comes from a public library (§6.8), with `credit` and `sourceUrl`. Its `rawKey` is its public address, and only it may be `video/mp4` with a `durationMs`
+   - `origin` (`upload | stock`). A stock file comes from a public library (§6.8), with `credit` and `sourceUrl`. Its `rawKey` is its public address, and only it may be `video/mp4`. Clips and music have a `durationMs`
+   - `rightsConfirmedAt` (timestamptz): when the user confirmed the right to use this music. A constraint asks for it on every audio type. Music has no `width` and `height`
    - `seenJson` (jsonb nullable — what a model saw in it, §7.8)
    - `jobId` (uuid unique), `deadline` (timestamptz), `attempts` (int), `errorCode` (text nullable), `hiddenAt` (timestamptz nullable), `createdAt`
 
@@ -562,11 +564,11 @@ An export finds the outlines for its giant words (§7.7) by itself. If that fail
 - `POST /api/projects/[id]/cutouts` — For the preview. Returns `{isRunning, cutouts: [{url, parts}]}` for the current revision, and starts one signed `cutout` job for stretches that have no outline yet. Safe to repeat: the editor asks every 5 seconds while `isRunning`. A stretch that failed twice is not tried again.
 - `POST /api/webhooks/worker/cutout` — Verifies the signature, that the key is the one of this job, and that the parts cover all that was asked for. The time and the error are kept in the row of the job, not in `pipeline_runs`.
 
-### 6.6 Project images
+### 6.6 Project images and music
 
-PNG or JPEG, 1–10485760 bytes, at most 8 visible per project. They can be added before the video is ready. Uploads follow §6.2: signed exact length and type, ETag-bound reading, private storage and the retention of the project's media. Prove the signed size and type for these two types on real R2 before enabling the upload. The browser never chooses a key.
+PNG or JPEG, 1–10485760 bytes, at most 8 visible per project. Music is one MP3, M4A or WAV of 1–52428800 bytes, with a limit of its own (`too_much_music`), and it is refused without `rightsConfirmed: true`. It is added in the editor and not in the box of the dashboard. They can be added before the video is ready. Uploads follow §6.2: signed exact length and type, ETag-bound reading, private storage and the retention of the project's media. Prove the signed size and type for each of these types on real R2 before enabling the upload. The browser never chooses a key.
 
-- `POST /api/projects/[id]/assets` — {requestId, contentType, contentLength, description}. Returns the asset ID and a PUT URL. Images expire with the project's media.
+- `POST /api/projects/[id]/assets` — {requestId, contentType, contentLength, description}, and `rightsConfirmed` for music. Returns the asset ID and a PUT URL. Images and music expire with the project's media.
 - `POST /api/projects/[id]/assets/[assetId]/process` — Verify the object, claim one attempt with a deadline and dispatch a signed `asset` job (§6.3). Returns 202.
 - `POST /api/webhooks/worker/asset` — Verify the signature, then record the normalized key and size, or the error.
 - `DELETE /api/projects/[id]/assets/[assetId]` — Hide it from new proposals. Old revisions can still draw it until it expires. Refuse with `asset_in_use` while the current revision uses it.
@@ -701,6 +703,9 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 - **Nobody is cut in half.** In every window and frame, a face is completely in the picture or completely out of it. For a view, take the first of these that works: a crop with everybody who is shown; a part of the window for each person, rows in a high window, columns in a wide one, a square for four; the same, smaller, above the caption, with a blurred copy behind it; the whole picture, with a blurred copy filling the rest. The first two must also keep the caption off the faces. A video that already has the shape of its window is not cropped. A zoom stops before it would cut a face. While a window moves, its picture glides from the old crop to the new one, and a face that is in both is in every crop between them.
 - **Formats.** Everything that depends on the shape of the picture is in one `Stage` in `stage.ts`. In a horizontal video the graphic is beside the speaker, not above. The scenes stay the same when the format changes.
 - **Transitions.** A scene can name how it begins: `cut`, `fade`, `slide` or `zoom`. The model picks a name from this list and nothing else. Without one, the layouts glide as described next. A transition never cuts through a face, a word or the sound.
+  - `cut` changes the picture on the first frame of the scene. The others use the 10 frames of the usual move: in 5 frames the old picture leaves, and then the new one comes and settles. The window of the speaker changes its place in between and does not travel. If it stays where it is, the speaker stays too.
+  - `fade` changes only the opacity. `slide` leaves to the left and comes from the right, and stops before a head would leave the picture. `zoom` comes a little closer, and stops before it would cut a face. Captions do not take part.
+  - The model leaves most scenes without one. A slide or a zoom next to another one is taken out by the server, without a second call. A name that is not on the list means the usual move.
 - **Movement.** Layout changes take 10 frames. They start 7 frames before the first word of the scene, so the caption finds its place clear, and a finished phrase leaves before the move. `push_in` grows the picture by 5 % over the scene. `punch_in` grows it by 8 % within 6 frames of its word. Every element holds still for at least 12 frames before it leaves. A `full` clip that comes within 15 frames of the start of its scene is there from the start of the move, so no empty page shows.
 - **Crop.** Center the speaker on `speakerFocus`, in percent of the picture as it is cropped to the format. In a video with views it applies to shots of one person. Without one, use 50 % across and 35 % down, where a face is in most selfie videos. Documents without views keep this crop.
 - **Style.** Every element takes its colors and shapes from the style in the document (§4). Without one it is the original: off-white grid paper, ink, white cards and one accent. The accent is the highlight color of the user if it can be read on paper, and on the card of a style that has one. On paper, a focus in a caption is white text on a block of the accent. A style can move the places of a `Stage`, keep the speaker in a window all the time, and put every graphic on one card. That card changes its size together with the window, and what it held leaves as the move begins.
@@ -744,7 +749,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 
 ### 7.9 Sound
 
-There are no sound effects. The user can upload one piece of music for a video and must confirm that they may use it. The worker turns it into one sound file at 48 kHz. It loops to the length of the video and fades out at the end. `music.volume` sets it, and `music.duck` lowers it while words are spoken, worked out from the times of the visible words with a short ramp, the same in the preview and the export. Speech stays the loudest thing in the mix. Dialogue cleanup comes later. Cleanup is measured on the uncut sound, keeps its length to the sample, can be switched off, and is compared at equal loudness. The original is never replaced.
+There are no sound effects. The user can upload one piece of music for a video and must confirm that they may use it. The worker opens the file only as the type it claims, refuses anything with a film in it, less than one second or silence, and turns it into one sound file: AAC at 48 kHz with two channels, without metadata, at -23 LUFS, which is quieter than a voice, and repeated until it is 300 seconds long. No video is longer, so one player is enough and nothing starts again in the middle. `music.volume` (0.6 at first) sets it, and `music.duck` (0.7 at first) is the share that goes away while words are spoken. `planMusic` works out one level for every output frame from the times of the visible words, the same for the preview and the export: down within 8 frames before a word, up within 15 after it, and still down in a pause that is too short for both. It fades out over the last 60 frames, or the last quarter of a short video. The speech track of §7.4 is not touched. Stills are drawn without the music. An export whose music is missing is refused, like one whose picture is missing. Dialogue cleanup comes later. Cleanup is measured on the uncut sound, keeps its length to the sample, can be switched off, and is compared at equal loudness. The original is never replaced.
 
 ### 7.10 Graphics written by a model
 

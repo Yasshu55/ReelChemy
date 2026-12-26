@@ -63,7 +63,7 @@ const RENDER_STATUSES = ["queued", "rendering", "completed", "failed"] as const;
 const PIPELINE_STAGES = ["ingest", "transcription", "ai_patch", "render", "ai_plan", "asset", "stills"] as const;
 const ASSET_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
 const CUTOUT_STATUSES = ["processing", "ready", "failed"] as const;
-const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4"] as const;
+const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4", "audio/mpeg", "audio/mp4", "audio/wav"] as const;
 const ASSET_ORIGINS = ["upload", "stock"] as const;
 export const RUN_MODES = ["full", "captions"] as const;
 export const RUN_PACES = ["gentle", "tight"] as const;
@@ -260,6 +260,8 @@ export const projectAssets = pgTable(
     /** What a model saw in it. Null until one has looked. */
     seenJson: jsonb().$type<Seen>(),
     errorCode: text(),
+    /** When the user confirmed the right to use this music. Pictures do not need it. */
+    rightsConfirmedAt: timestamptz(),
     /** The user removed it. Saved edits that use it still can. */
     hiddenAt: timestamptz(),
     createdAt: createdAt(),
@@ -274,6 +276,7 @@ export const projectAssets = pgTable(
     oneOf("project_assets_status_check", t.status, ASSET_STATUSES),
     oneOf("project_assets_type_check", t.contentType, ASSET_TYPES),
     oneOf("project_assets_origin_check", t.origin, ASSET_ORIGINS),
+    check("project_assets_rights_check", sql`${t.contentType} not like 'audio/%' or ${t.rightsConfirmedAt} is not null`),
   ],
 );
 

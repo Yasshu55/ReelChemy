@@ -14,6 +14,7 @@ import {
   type EdlV1,
   mapOutputFrameToSourceFrame,
 } from "../packages/edl/src/index.ts";
+import { planMusic } from "../packages/remotion/src/music-plan.ts";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
 import { stillsKey as webStillsKey } from "../apps/web/src/lib/stills.ts";
 import { signedHeaders } from "../apps/web/src/lib/webhook.ts";
@@ -21,6 +22,7 @@ import { parseWorkerEnv } from "../workers/media-worker/src/env.ts";
 import { createWorkerServer } from "../workers/media-worker/src/local-server.ts";
 import { runProcess } from "../workers/media-worker/src/process.ts";
 import { checkExport } from "../workers/media-worker/src/export-checks.ts";
+import { normalizeMusic } from "../workers/media-worker/src/music.ts";
 import { createRenderHandler, exportKey } from "../workers/media-worker/src/render.ts";
 import { createStillsHandler, stillsKey } from "../workers/media-worker/src/stills.ts";
 import { verifySignature } from "../workers/media-worker/src/transport.ts";
@@ -57,6 +59,7 @@ let short: EdlV1;
 let pictured: EdlV1;
 let picture: Buffer;
 let person: Buffer;
+let song: Buffer;
 const assetId = randomUUID();
 beforeAll(async () => {
   home = await mkdtemp(path.join(os.tmpdir(), "reelchemy-render-test-"));
@@ -150,7 +153,7 @@ beforeEach(async () => {
       return new Response(null, { status });
     }
     const status = onRead();
-    return new Response(status === 200 ? new Uint8Array(url.includes("person/master.mp4") ? person : url.includes("master.mp4") ? media.master : url.includes("picture.png") ? picture : media.audio) : null, { status });
+    return new Response(status === 200 ? new Uint8Array(url.includes("person/master.mp4") ? person : url.includes("master.mp4") ? media.master : url.includes("picture.png") ? picture : url.includes("music.m4a") ? song : media.audio) : null, { status });
   });
 });
 afterEach(() => {
@@ -274,6 +277,73 @@ it("draws the pictures of the edit, and never leaves one out", async () => {
   const short = makeJob(pictured);
   await run({ ...short, assets: [{ ...asset, bytes: picture.length + 1, url: short.media.masterUrl.replace("master.mp4", "picture.png") }] } as typeof short);
   expect(endings().at(-1)).toMatchObject({ errorCode: "download_size_mismatch" });
+  expect(stored.size).toBe(0);
+});
+
+it("plays the music of the user under the speech, quieter while somebody speaks", { timeout: 240_000 }, async () => {
+  // Far above everything in the test sound, so that both can be told apart.
+  const TONE = 8_000;
+  const source = path.join(home, "tone.wav");
+  await ffmpeg(["-f", "lavfi", "-i", `sine=${TONE}:d=3:r=48000`, source]);
+  const made = await normalizeMusic(env, "audio/wav", source, home, new AbortController().signal);
+  song = await readFile(made.file);
+  // The whole clip, with a pause of almost two seconds between two words.
+  const whole: EdlV1 = { ...long, keepSegments: [{ id: "seg_a", startMs: 0, endMs: 4_000 }] };
+  const edl: EdlV1 = { ...whole, music: { assetId, volume: 0.8, duck: 0.75 } };
+  const [plain, job] = [makeJob(whole), makeJob(edl)];
+  const asset = { assetId, contentType: "audio/mp4", bytes: song.length, url: job.media.masterUrl.replace("master.mp4", "music.m4a") };
+  await run(plain);
+  await run({ ...job, assets: [asset] } as typeof job);
+  expect(endings()).toMatchObject([{ type: "succeeded" }, { type: "succeeded" }]);
+
+  const samplesOf = async ({ projectId, jobId }: typeof job, name: string, filter: string) => {
+    const [file, raw] = [path.join(home, `${name}.mp4`), path.join(home, `${name}.f32`)];
+    await writeFile(file, stored.get(exportKey(projectId, jobId))!);
+    await ffmpeg(["-i", file, "-af", filter, "-ac", "1", "-ar", "48000", "-f", "f32le", raw]);
+    const bytes = await readFile(raw);
+    return Float32Array.from({ length: bytes.length / 4 }, (_, i) => bytes.readFloatLE(i * 4));
+  };
+  /** How loud the tone is in one frame of the video. */
+  const toneAt = (samples: Float32Array, frame: number) => {
+    let [real, imaginary] = [0, 0];
+    for (let i = frame * 1_600; i < (frame + 1) * 1_600; i += 1) {
+      real += samples[i]! * Math.cos((2 * Math.PI * TONE * i) / 48_000);
+      imaginary += samples[i]! * Math.sin((2 * Math.PI * TONE * i) / 48_000);
+    }
+    return Math.hypot(real, imaginary) / 800;
+  };
+  const levels = planMusic(edl);
+  const heard = await samplesOf(job, "music", "anull");
+  const loud = toneAt(heard, 45) / levels[45]!;
+  expect(levels[45]).toBeCloseTo(0.8, 5);
+  expect(loud).toBeGreaterThan(0.02);
+  // Frame by frame what the plan says: down under words, up in the pause, gone at the end.
+  // Not the first one, in which the piece itself only begins.
+  levels.forEach((level, frame) => frame > 0 && expect(Math.abs(toneAt(heard, frame) / loud - level), `frame ${frame}`).toBeLessThan(0.06));
+  expect(toneAt(heard, 72) / toneAt(heard, 45)).toBeLessThan(0.3);
+  expect(toneAt(await samplesOf(plain, "plain", "anull"), 45)).toBeLessThan(loud * 0.02);
+
+  // The speech below it is the same, at the same moment.
+  const [before, after] = [await samplesOf(plain, "plain", "lowpass=2000,lowpass=2000,lowpass=2000"), await samplesOf(job, "music", "lowpass=2000,lowpass=2000,lowpass=2000")];
+  expect(after.length).toBe(before.length);
+  const energy = (samples: Float32Array) => Math.sqrt(samples.reduce((sum, value) => sum + value * value, 0) / samples.length);
+  expect(energy(after.map((value, i) => value - before[i]!))).toBeLessThan(energy(before) * 0.1);
+});
+
+it("never leaves the music out without saying so", async () => {
+  song = Buffer.from("not read");
+  const edl: EdlV1 = { ...short, music: { assetId, volume: 0.6, duck: 0.7 } };
+  const job = makeJob(edl);
+  const url = job.media.masterUrl.replace("master.mp4", "music.m4a");
+  const asset = { assetId, contentType: "audio/mp4", bytes: song.length, url };
+  await run(
+    makeJob(edl),
+    makeJob(edl, { assets: [{ ...asset, assetId: randomUUID() }] }),
+    // A picture under the name of the music, and another size than was stored.
+    makeJob(edl, { assets: [{ ...asset, contentType: "image/png", width: 3, height: 2 }] }),
+    { ...job, assets: [{ ...asset, bytes: song.length + 1 }] } as typeof job,
+  );
+  expect(endings().map((event) => event.errorCode)).toEqual(["render_asset_missing", "render_asset_missing", "render_asset_missing", "download_size_mismatch"]);
   expect(stored.size).toBe(0);
 });
 

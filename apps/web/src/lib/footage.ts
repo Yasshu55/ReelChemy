@@ -5,7 +5,7 @@ import { type Footage, type Group, sceneOf } from "@reelchemy/editorial";
 import { assetIdsOf, type EdlV1 } from "@reelchemy/edl";
 import { createStock, finishAsset, listAssets } from "../db/assets";
 import { ASSET_DEADLINE_SECONDS, pictureKey } from "./assets";
-import { MAX_DESCRIPTION_LENGTH } from "./asset-rules";
+import { isMusicType, MAX_DESCRIPTION_LENGTH } from "./asset-rules";
 import { type IngestContext, URL_MARGIN_SECONDS } from "./ingest";
 import type { LlmImage, LlmProvider } from "./llm";
 import { pickClips } from "./llm/look";
@@ -146,7 +146,7 @@ export async function waitForAssets({ db }: Pick<IngestContext, "db">, { userId,
   const endsAt = Date.now() + timeoutMs;
   for (;;) {
     const assets = await listAssets(db, userId, projectId);
-    if (Date.now() >= endsAt || !assets.some(({ status, hiddenAt }) => status === "processing" && !hiddenAt)) return assets;
+    if (Date.now() >= endsAt || !assets.some(({ status, hiddenAt, contentType }) => status === "processing" && !hiddenAt && !isMusicType(contentType))) return assets;
     await new Promise((resolve) => setTimeout(resolve, POLL_MS));
   }
 }

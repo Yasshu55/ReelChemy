@@ -10,6 +10,7 @@ import { Composition, Html5Audio, OffthreadVideo, Sequence } from "remotion";
 import { describe, expect, it } from "vitest";
 import legacy from "../../../tests/fixtures/legacy-edl.json" with { type: "json" };
 import { getVideoMetadata, TalkingHeadComp } from "../src/index.ts";
+import { Music } from "../src/Music.tsx";
 import { calculateMetadata, Root } from "../src/Root.tsx";
 
 type Keep = [startMs: number, endMs: number];
@@ -164,7 +165,12 @@ describe("an old edit with sound effects", () => {
     const source = new URL("../src/", import.meta.url);
     const files = (await readdir(source, { recursive: true })).filter((name) => /\.tsx?$/.test(name));
     const texts = await Promise.all(files.map(async (name) => ({ name, text: await readFile(new URL(name.replaceAll("\\", "/"), source), "utf8") })));
-    expect(texts.filter(({ text }) => /Audio\b.*from "remotion"/.test(text)).map(({ name }) => name)).toEqual(["TalkingHeadComp.tsx"]);
+    expect(texts.filter(({ text }) => /Audio\b.*from "remotion"/.test(text)).map(({ name }) => name).sort()).toEqual(["Music.tsx", "TalkingHeadComp.tsx"]);
+    // The music plays only if the user chose a piece, and its file is there.
+    const music = { assetId: "11111111-1111-4111-8111-111111111111", volume: 0.6, duck: 0.7 };
+    expect(find(TalkingHeadComp({ edl: old, videoUrl: "v", audioUrl: "a", musicUrl: "m" }), Music)).toEqual([]);
+    expect(find(TalkingHeadComp({ edl: { ...old, music }, videoUrl: "v", audioUrl: "a" }), Music)).toEqual([]);
+    expect(find(TalkingHeadComp({ edl: { ...old, music }, videoUrl: "v", audioUrl: "a", musicUrl: "m" }), Music).map(([sound]) => sound.props.url)).toEqual(["m"]);
     expect(texts.filter(({ text }) => /\bsfx\b/.test(text))).toEqual([]);
   });
 });

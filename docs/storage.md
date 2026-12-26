@@ -51,6 +51,8 @@ The check uses Node, which sends the same requests a browser would but does not 
 | Prefix | Content | Kept for |
 |---|---|---|
 | `raw/{userId}/{projectId}.{ext}` | Original upload | 7 days |
+| `raw/{userId}/{projectId}/{assetId}.{ext}` | Uploaded picture or music | 7 days |
+| `derived/{projectId}/{jobId}/` | `picture.png`, `picture.jpg`, `clip.mp4` or `music.m4a`, made from one picture, clip or piece of music | 7 days |
 | `derived/{projectId}/{jobId}/` | `master.mp4` and `audio.wav`, made at ingest. Written once, never replaced | 7 days |
 
 Expired objects are usually removed within 24 hours of their expiry time, so the app must check `mediaExpiresAt` itself. Finished exports must not use either prefix, or they expire too.

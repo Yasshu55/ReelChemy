@@ -1,4 +1,4 @@
-import { EdlOperationSchema, STYLE_GRAPHICS, STYLE_LAYOUTS, type Style, type Scene, type SceneElement } from "@reelchemy/edl";
+import { EdlOperationSchema, STYLE_GRAPHICS, STYLE_LAYOUTS, type Style, type Scene, type SceneElement, type Transition } from "@reelchemy/edl";
 import { z } from "zod";
 import {
   GROUP_OPERATIONS,
@@ -18,7 +18,7 @@ import type { PartPlace } from "./parts.ts";
  * each pipeline run stores the version it was made with.
  */
 
-export const EDITORIAL_VERSION = "director-10";
+export const EDITORIAL_VERSION = "director-11";
 
 /** Typed by the schema, so a new layout or element cannot go undescribed. */
 const LAYOUTS: Record<Scene["layout"], string> = {
@@ -52,6 +52,12 @@ const MOVES: Record<Scene["framing"]["move"], string> = {
   hold: "no movement. The normal choice.",
   push_in: "slowly comes closer. For a personal or emotional line.",
   punch_in: "comes closer at once on one word. For a turn or a punchline, once or twice in a video.",
+};
+const TRANSITION_TEXTS: Record<Transition, string> = {
+  cut: "at once, on the first word. For a hard turn, a surprise, or speed.",
+  fade: "the old picture goes and the new one comes. Calm. For a change of mood, and to come back to the person for a personal line.",
+  slide: "the old picture leaves to the left and the new one comes from the right. For the next step, the next part, or from before to now.",
+  zoom: "the new picture comes closer into its place. For a detail, a proof or a result that matters most.",
 };
 const list = (items: Record<string, string>) =>
   Object.entries(items).map(([name, text]) => `  - ${name}: ${text}`).join("\n");
@@ -97,6 +103,10 @@ function answerSchema() {
         if (!ids || !jsonSchema.required || jsonSchema.properties?.treatment) continue;
         jsonSchema.properties = { ...rest, [`${name}Says`]: { type: ["string", "null"] }, [`${name}WordIds`]: ids };
         jsonSchema.required = [...jsonSchema.required, `${name}Says`];
+      }
+      const { transition } = jsonSchema.properties ?? {};
+      if (typeof transition === "object") {
+        jsonSchema.properties = { ...jsonSchema.properties, transition: { type: ["string", "null"], enum: [...(transition.enum ?? []), null] } };
       }
       // Only old documents have sounds.
       if (jsonSchema.properties?.sound) {
@@ -225,6 +235,7 @@ export const EXAMPLE = {
               elements: [{ kind: "takeaway", version: 1, says: "never felt better.", wordIds: ["w_24", "w_25", "w_26"] }],
               reveals: [{ element: 0, part: 0, wordId: "w_24" }],
               returnsTo: null,
+              transition: "fade",
             },
           },
         ],
@@ -355,6 +366,8 @@ ${list(ELEMENTS)}
 - "reveals" let a part appear on the word that names it. A part without one is there from the start. The words of a reveal lie inside its scene. The result comes last.
 - Movement of the picture of the speaker:
 ${list(MOVES)}
+- "transition" is how the scene begins. null is the usual one, in which the layouts glide into each other, and it is right for most scenes. Name another one only where the words change direction, in about one scene of four. Never a slide or a zoom in two scenes that follow each other, because the second then loses it:
+${list(TRANSITION_TEXTS)}
 - "heading" is a plain title of 1 to 4 words, without figures or quotation marks, or null.
 - "returnsTo" lets the same object come back later: "group:2" for the scene that group 2 adds, or the ID of a scene the video has. Otherwise null.
 - To replace a scene the video has, use remove_scene and add_scene in one group.
@@ -458,5 +471,6 @@ export const RUBRIC = [
   { id: "clarity", question: "Is each graphic the simplest one that makes its thought clear, and long enough to read?" },
   { id: "opening", question: "Does something worth staying for happen in the first two seconds?" },
   { id: "rhythm", question: "Does something new happen every few seconds, without the same layout again and again?" },
+  { id: "transitions", question: "Does every transition other than the usual one fit a turn in the words, and are they rare?" },
   { id: "presence", question: "Is the person never gone for long, and back for the payoff?" },
 ] as const;

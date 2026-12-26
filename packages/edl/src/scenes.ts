@@ -89,18 +89,19 @@ export type SceneStatus =
       reference: string | null;
     };
 
-/** The pictures that the edit really shows, with the first scene of each. */
+/** The files that the edit really uses, with the first scene of each. The music belongs to no scene. */
 export function usedAssets(
-  edl: Pick<EdlV1, "keepSegments" | "words" | "facts" | "scenes">,
-): { assetId: string; sceneId: string }[] {
+  edl: Pick<EdlV1, "keepSegments" | "words" | "facts" | "scenes" | "music">,
+): { assetId: string; sceneId: string | null }[] {
   const status = sceneStatus(edl);
-  const used = new Map<string, string>();
+  const used = new Map<string, string | null>();
   for (const { id, elements } of edl.scenes ?? []) {
     if (!status.get(id)?.active) continue;
     for (const element of elements) {
       for (const assetId of assetIdsOf(element)) if (!used.has(assetId)) used.set(assetId, id);
     }
   }
+  if (edl.music) used.set(edl.music.assetId, null);
   return [...used].map(([assetId, sceneId]) => ({ assetId, sceneId }));
 }
 

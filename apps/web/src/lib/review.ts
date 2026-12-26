@@ -11,6 +11,7 @@ import {
   placeWords,
   readComparison,
   type Scene,
+  type Transition,
   type WordToken,
 } from "@reelchemy/edl";
 import { writeFigure } from "@reelchemy/remotion";
@@ -101,6 +102,13 @@ const LAYOUT: Record<Scene["layout"], string> = {
   band: "You below, as wide as the picture.",
   cover: "Only clips, with your voice.",
 };
+export const TRANSITION_NAMES: Record<Transition, string> = { cut: "Cut", fade: "Fade", slide: "Slide", zoom: "Zoom" };
+const BEGINS: Record<Transition, string> = {
+  cut: "At once, with a cut.",
+  fade: "The old picture fades out and the new one in.",
+  slide: "Slides in from the right.",
+  zoom: "Comes closer into its place.",
+};
 const LINE = { rising: "a rising line", falling: "a falling line", flat: "a flat line", peak: "a line that goes up and then down", dip: "a line that goes down and then up", late: "a line that stays flat and then goes up" };
 const RESULT = { difference: "the difference", sum: "the sum", ratio: "how many times as much" };
 
@@ -162,6 +170,7 @@ export function describeScene(
     const at = wordId === null ? "" : ` from ${said([wordId])}`;
     add("Movement", move === "push_in" ? `A slow move closer${at}.` : `A quick step closer${wordId === null ? "" : ` at ${said([wordId])}`}.`);
   }
+  if (scene.transition) add("Begins", BEGINS[scene.transition]);
   if (scene.reveals.length > 0) {
     add("Appears with", scene.reveals.map(({ wordId }) => said([wordId])).join(", "));
   }

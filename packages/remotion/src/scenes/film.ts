@@ -1,6 +1,6 @@
 import { buildSchedule, type EdlV1, mapOutputFrameToSourceFrame, quantizeMs, type Schedule, type View } from "@reelchemy/edl";
 import { betweenPanes, framePeople, middle, type Pane, type Strip, zoomInto } from "./people.ts";
-import { type Box, type Camera, cameraAt, type Layout, moveShare, movingInto, placePicture, type Shots, type Stage } from "./stage.ts";
+import { type Box, type Camera, cameraAt, type Layout, moveShare, movingInto, placePicture, type Shots, speakerPassage, type Stage } from "./stage.ts";
 
 /** One picture of the speaker's video in its window. */
 export interface Take {
@@ -26,6 +26,23 @@ type FilmEdl = Pick<EdlV1, "meta" | "keepSegments" | "captionStyle" | "speakerFo
 
 /** Shorter gaps are bridged, so a layer does not load twice in a second. */
 const BRIDGE_FRAMES = 30;
+
+/** How close to a window's edge a face may be if nobody knows where it is, in parts of the width. */
+const UNKNOWN_ROOM = 0.07;
+/** Hair and ears reach further than a face. In parts of the width of the picture. */
+const HAIR = 0.04;
+
+/** Slides a window, but never so far that a head in it leaves the picture. */
+function slide(window: Camera["window"], shift: number, takes: readonly Take[], width: number): Camera["window"] {
+  const faces = takes.filter(({ isBackdrop }) => !isBackdrop).map(({ people }) => people ?? { x: window.width * UNKNOWN_ROOM, width: window.width * (1 - 2 * UNKNOWN_ROOM) });
+  const [toEdge, toFace] =
+    shift < 0
+      ? [window.x, window.x + Math.min(...faces.map(({ x }) => x))]
+      : [width - window.x - window.width, width - window.x - Math.max(...faces.map((face) => face.x + face.width))];
+  // A window that stays inside the picture cuts nobody, whoever is in it.
+  const room = Math.max(0, toEdge, toFace - HAIR * width);
+  return { ...window, x: window.x + Math.sign(shift) * Math.round(Math.min(Math.abs(shift), room)) };
+}
 
 /** Two lines of a caption, where the user put it. Null if it lies beside the picture. */
 function captionStrip({ captionStyle }: FilmEdl, stage: Stage, given: Layout, window: Camera["window"]): Strip {
@@ -65,6 +82,9 @@ export function planFilm(edl: FilmEdl, shots: Shots) {
   const panesAt = (frame: number, window: Camera["window"]): Pane[] | null => {
     const { index, since, isMoving } = movingInto(shots, frame);
     const layout = layoutAt(index);
+    const passage = speakerPassage(shots, frame);
+    // The old picture stays framed as it was until it is gone.
+    if (passage) return framed(frame, passage.isLeaving ? layoutAt(movingInto(shots, since - 1).index) : layout, window);
     if (isMoving && picture) {
       // One picture glides from its old crop to the new one. A crop for every size on the way would jump.
       const from = framed(frame, layoutAt(movingInto(shots, since - 1).index), cameraAt(shots, since - 1).window);
@@ -77,14 +97,15 @@ export function planFilm(edl: FilmEdl, shots: Shots) {
   /** The window and what is in it. The first picture is always there. */
   const takesAt = (frame: number): Pick<Camera, "window" | "opacity"> & { takes: Take[] } => {
     const camera = cameraAt(shots, frame);
-    const { window, opacity } = camera;
-    const panes = panesAt(frame, window);
+    const { opacity, shift } = camera;
+    const panes = panesAt(frame, camera.window);
+    const placed = (takes: Take[]) => ({ window: shift ? slide(camera.window, shift, takes, shots.stage.width) : camera.window, opacity, takes });
     if (!panes || !picture) {
       const { width, height } = shots.stage;
-      const box = { x: 0, y: 0, width: window.width, height: window.height };
-      return { window, opacity, takes: [{ box, size: { width, height }, isBackdrop: false, people: null, ...placePicture(camera, shots.stage, edl.speakerFocus) }] };
+      const box = { x: 0, y: 0, width: camera.window.width, height: camera.window.height };
+      return placed([{ box, size: { width, height }, isBackdrop: false, people: null, ...placePicture(camera, shots.stage, edl.speakerFocus) }]);
     }
-    return { window, opacity, takes: panes.map((pane) => takeOf(pane, picture, camera.zoom)) };
+    return placed(panes.map((pane) => takeOf(pane, picture, camera.zoom)));
   };
 
   /** The shot of the speaker as a page behind the graphics. Null while nobody sees the page. */

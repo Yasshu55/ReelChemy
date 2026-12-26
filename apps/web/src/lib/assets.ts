@@ -14,10 +14,13 @@ import {
 import {
   IMAGE_TYPES,
   type ImageTicket,
-  type ImageType,
+  isMusicType,
   MAX_DESCRIPTION_LENGTH,
   MAX_IMAGE_BYTES,
   MAX_IMAGES,
+  MAX_MUSIC,
+  MAX_MUSIC_BYTES,
+  MUSIC_TYPES,
 } from "./asset-rules";
 import { requireAuth } from "./auth";
 import { HttpError, readJson } from "./http";
@@ -34,19 +37,40 @@ const MAX_REQUESTS = 40;
 /** A picture takes seconds. This also covers a slow start of a cloud worker. */
 export const ASSET_DEADLINE_SECONDS = 180;
 
-const CreateSchema = z.strictObject({
-  requestId: z.uuid(),
-  contentType: z.enum(IMAGE_TYPES),
-  contentLength: z.int().min(1).max(MAX_IMAGE_BYTES),
-  description: z.string().trim().min(1).max(MAX_DESCRIPTION_LENGTH),
-});
+const shared = { requestId: z.uuid(), description: z.string().trim().min(1).max(MAX_DESCRIPTION_LENGTH) };
+const CreateSchema = z.discriminatedUnion("contentType", [
+  z.strictObject({
+    ...shared,
+    contentType: z.enum(IMAGE_TYPES),
+    contentLength: z.int().min(1).max(MAX_IMAGE_BYTES),
+  }),
+  z.strictObject({
+    ...shared,
+    contentType: z.enum(MUSIC_TYPES),
+    contentLength: z.int().min(1).max(MAX_MUSIC_BYTES),
+    /** Without this yes no music is taken. The time is stored with the file. */
+    rightsConfirmed: z.literal(true),
+  }),
+]);
 
-const endingOf = (type: ImageType) => (type === "image/png" ? "png" : "jpg");
+const ENDINGS: Record<Asset["contentType"], string> = {
+  "image/png": "png",
+  "image/jpeg": "jpg",
+  "video/mp4": "mp4",
+  "audio/mpeg": "mp3",
+  "audio/mp4": "m4a",
+  "audio/wav": "wav",
+};
+
+type AssetKind = "picture" | "clip" | "music";
+export const kindOf = (type: Asset["contentType"]): AssetKind => (isMusicType(type) ? "music" : type === "video/mp4" ? "clip" : "picture");
+/** What the worker makes. All music gets one form. */
+const madeType = (type: Asset["contentType"]) => (isMusicType(type) ? "audio/mp4" : type);
 
 /** Must match pictureKey in the worker's asset.ts. A test compares them. */
 export function pictureKey(projectId: string, jobId: string, type: Asset["contentType"]): string {
-  if (type === "video/mp4") return `derived/${projectId}/${jobId}/clip.mp4`;
-  return `derived/${projectId}/${jobId}/picture.${endingOf(type)}`;
+  const name = { picture: `picture.${ENDINGS[type]}`, clip: "clip.mp4", music: "music.m4a" }[kindOf(type)];
+  return `derived/${projectId}/${jobId}/${name}`;
 }
 
 /** Before the video is processed there is no date yet, and nothing has expired. */
@@ -55,7 +79,7 @@ const isExpired = ({ mediaExpiresAt }: { mediaExpiresAt: Date | null }) =>
 
 const noStore = { headers: { "cache-control": "no-store" } };
 
-/** Makes room for a picture and signs its upload. Repeating it signs anew. */
+/** Makes room for a picture or music and signs its upload. Repeating it signs anew. */
 export async function addAsset(
   request: Request,
   projectId: string,
@@ -65,17 +89,18 @@ export async function addAsset(
   const { userId } = await requireAuth(request, env);
   const id = parseProjectId(projectId);
   const { requestId, contentType, contentLength, description } = await readJson(request, CreateSchema);
+  const isMusic = isMusicType(contentType);
   await takeToken(db, `asset-upload:${userId}`, MAX_REQUESTS);
 
   const assetId = crypto.randomUUID();
-  const rawKey = `raw/${userId}/${id}/${assetId}.${endingOf(contentType)}`;
+  const rawKey = `raw/${userId}/${id}/${assetId}.${ENDINGS[contentType]}`;
   const outcome = await createAsset(
     db,
-    { id: assetId, userId, projectId: id, requestId, description, contentType, rawKey, bytes: contentLength },
-    MAX_IMAGES,
+    { id: assetId, userId, projectId: id, requestId, description, contentType, rawKey, bytes: contentLength, rightsConfirmed: isMusic },
+    isMusic ? MAX_MUSIC : MAX_IMAGES,
   );
   if (outcome === "missing") throw new HttpError(404, "not_found");
-  if (outcome === "full") throw new HttpError(409, "too_many_images");
+  if (outcome === "full") throw new HttpError(409, isMusic ? "too_much_music" : "too_many_images");
   const asset = await findAsset(db, userId, id, { requestId });
   if (!asset) throw new HttpError(404, "not_found");
   if (isExpired(asset)) throw new HttpError(410, "media_expired");
@@ -103,7 +128,7 @@ async function failIfOverdue(
 
 const accepted = (status: Asset["status"]) => Response.json({ status }, { status: 202, ...noStore });
 
-/** Checks an uploaded picture, and starts the job that makes it usable. */
+/** Checks an uploaded picture or music, and starts the job that makes it usable. */
 export async function processAsset(
   request: Request,
   projectId: string,
@@ -138,7 +163,7 @@ export async function processAsset(
       method: "PUT",
       key: pictureKey(project, jobId, contentType),
       expiresInSeconds,
-      headers: { "content-type": contentType, "if-none-match": "*" },
+      headers: { "content-type": madeType(contentType), "if-none-match": "*" },
     }),
   ]);
   try {
@@ -182,9 +207,10 @@ const EventSchema = z.discriminatedUnion("type", [
     latencyMs,
     normalizedKey: z.string(),
     bytes: z.int().positive().max(2_147_483_647),
-    width: side,
-    height: side,
-    durationMs: z.int().positive().max(60_000).nullable(),
+    /** Music has none. */
+    width: side.nullable(),
+    height: side.nullable(),
+    durationMs: z.int().positive().max(300_000).nullable(),
   }),
 ]);
 
@@ -196,7 +222,10 @@ export async function receiveAssetEvent(request: Request, { env, db }: AuthConte
   if (event.type === "succeeded") {
     const asset = await findAssetAttempt(db, jobId);
     if (!asset) throw stale();
-    if (event.normalizedKey !== pictureKey(asset.projectId, jobId, asset.contentType)) {
+    const kind = kindOf(asset.contentType);
+    const hasSize = event.width !== null && event.height !== null;
+    const isComplete = kind === "music" ? !hasSize && event.durationMs !== null : hasSize;
+    if (!isComplete || event.normalizedKey !== pictureKey(asset.projectId, jobId, asset.contentType)) {
       throw new HttpError(400, "invalid_event");
     }
   }
@@ -223,13 +252,14 @@ export type AssetView = Pick<
   Asset,
   "id" | "description" | "status" | "errorCode" | "width" | "height" | "durationMs" | "origin" | "credit" | "sourceUrl"
 > & {
+  kind: AssetKind;
   /** The user removed it, but an earlier version may show it. */
   isRemoved: boolean;
   /** Signed anew on every read. Only once it is ready. */
   url: string | null;
 };
 
-/** The pictures of a project. Also how a stuck one gets noticed. */
+/** The pictures, clips and music of a project. Also how a stuck one gets noticed. */
 export async function readAssets(
   { env, db }: AuthContext,
   userId: string,
@@ -240,8 +270,9 @@ export async function readAssets(
   const overdue = await Promise.all(assets.map((asset) => failIfOverdue(db, asset)));
   if (overdue.includes(true)) assets = await listAssets(db, userId, projectId);
   return Promise.all(
-    assets.map(async ({ id, description, status, errorCode, width, height, durationMs, origin, credit, sourceUrl, hiddenAt, normalizedKey }) => ({
+    assets.map(async ({ id, contentType, description, status, errorCode, width, height, durationMs, origin, credit, sourceUrl, hiddenAt, normalizedKey }) => ({
       id,
+      kind: kindOf(contentType),
       description,
       status,
       errorCode,
@@ -260,25 +291,24 @@ export async function readAssets(
   );
 }
 
-/** What the worker needs to draw the pictures of this edit. */
+/** What the worker needs to draw the pictures of this edit, and to play its music. */
 export async function assetManifest(
   { env, db }: AuthContext,
   { userId, projectId, edl }: { userId: string; projectId: string; edl: EdlV1 },
   expiresInSeconds: number,
-): Promise<{ ok: true; assets: Record<string, unknown>[] } | { ok: false; sceneId: string }> {
+): Promise<{ ok: true; assets: Record<string, unknown>[] } | { ok: false; sceneId: string | null }> {
   const used = usedAssets(edl);
   const ready = await findReadyAssets(db, userId, projectId, used.map(({ assetId }) => assetId));
-  const byId = new Map(ready.map((asset) => [asset.id, asset]));
-  const missing = used.find(({ assetId }) => !byId.has(assetId));
+  const isMusic = new Map(ready.map(({ id, contentType }) => [id, isMusicType(contentType)]));
+  // Only the music belongs to no scene.
+  const missing = used.find(({ assetId, sceneId }) => isMusic.get(assetId) !== (sceneId === null));
   if (missing) return { ok: false, sceneId: missing.sceneId };
   const assets = await Promise.all(
     ready.map(async ({ id, contentType, normalizedKey, normalizedBytes, width, height, durationMs }) => ({
       assetId: id,
-      contentType,
+      contentType: madeType(contentType),
       bytes: normalizedBytes,
-      width,
-      height,
-      durationMs,
+      ...(isMusicType(contentType) ? {} : { width, height, durationMs }),
       url: await presign(env, { method: "GET", key: normalizedKey ?? "", expiresInSeconds }),
     })),
   );

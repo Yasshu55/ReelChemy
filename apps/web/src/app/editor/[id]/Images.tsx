@@ -25,7 +25,7 @@ const STATES: Record<ProjectAsset["status"], string> = {
 
 export function Images({ projectId, images }: { projectId: string; images: Assets }) {
   const { assets, pictures, refresh } = images;
-  const shown = assets.filter(({ isRemoved, origin }) => !isRemoved && origin === "upload");
+  const shown = assets.filter(({ isRemoved, origin, kind }) => !isRemoved && origin === "upload" && kind === "picture");
   const [file, setFile] = useState<File | null>(null);
   const [description, setDescription] = useState("");
   const [progress, setProgress] = useState<number | null>(null);

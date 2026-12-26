@@ -175,7 +175,8 @@ export function changeScene(group: Group, change: SceneChange): Group | null {
   if (!scene) return null;
   let next: Omit<Scene, "id">;
   if (change.change === "speaker_only") {
-    next = { ...scene, layout: "speaker", heading: null, elements: [], reveals: [], returnsTo: null };
+    const { transition: _, ...rest } = scene;
+    next = { ...rest, layout: "speaker", heading: null, elements: [], reveals: [], returnsTo: null };
   } else if (change.change === "speaker_corner") {
     if (!fitsCorner(scene)) return null;
     const elements = scene.elements.map((element): SceneElement => {

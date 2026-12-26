@@ -18,9 +18,11 @@ import { childEnvironment } from "./process.ts";
 /** Made by scripts/bundle.ts. */
 export const BUNDLE_DIRECTORY = path.resolve(import.meta.dirname, "../build/composition");
 const MAX_VIDEO_BYTES = 2_000_000_000;
-/** A normalized picture. Far more than one needs. */
+/** A normalized picture, or music. Far more than one needs. */
 const MAX_PICTURE_BYTES = 40_000_000;
 const STOP_GRACE_MS = 10_000;
+
+const assetFields = { assetId: z.uuid(), url: z.url(), bytes: z.int().positive().max(MAX_PICTURE_BYTES) };
 
 /** The edit and its files, as the web app sends them. */
 export const DrawingSchema = z.object({
@@ -28,19 +30,20 @@ export const DrawingSchema = z.object({
   projectId: z.uuid(),
   /** The frozen edit. Later changes in the editor do not reach it. */
   edl: EdlV1Schema,
-  /** The pictures that the scenes of this edit show. */
+  /** The pictures that the scenes of this edit show, and its music. */
   assets: z
     .array(
-      z.object({
-        assetId: z.uuid(),
-        url: z.url(),
-        bytes: z.int().positive().max(MAX_PICTURE_BYTES),
-        contentType: z.enum(["image/png", "image/jpeg", "video/mp4"]),
-        width: z.int().positive(),
-        height: z.int().positive(),
-        /** Only for clips. */
-        durationMs: z.int().positive().nullable().default(null),
-      }),
+      z.union([
+        z.object({
+          ...assetFields,
+          contentType: z.enum(["image/png", "image/jpeg", "video/mp4"]),
+          width: z.int().positive(),
+          height: z.int().positive(),
+          /** Only for clips. */
+          durationMs: z.int().positive().nullable().default(null),
+        }),
+        z.object({ ...assetFields, contentType: z.literal("audio/mp4") }),
+      ]),
     )
     .max(80)
     .default([]),
@@ -50,9 +53,9 @@ type Kind = "render" | "stills";
 
 /** Refuses what could not be drawn completely, before anything is downloaded. */
 export function checkDrawing(kind: Kind, { edl, assets }: Drawing): void {
-  // Never leaves a scene out without saying so.
-  const given = new Set(assets.map(({ assetId }) => assetId));
-  if (usedAssets(edl).some(({ assetId }) => !given.has(assetId))) throw new JobError(kind, "asset_missing");
+  // Never leaves a scene or the music out without saying so.
+  const given = new Map(assets.map(({ assetId, contentType }) => [assetId, contentType === "audio/mp4"]));
+  if (usedAssets(edl).some(({ assetId, sceneId }) => given.get(assetId) !== (sceneId === null))) throw new JobError(kind, "asset_missing");
   if (!existsSync(path.join(BUNDLE_DIRECTORY, "index.html"))) throw new JobError(kind, "no_bundle");
 }
 
@@ -97,8 +100,9 @@ export function drawEdit(
       ...(cutout ? { "cutout.mp4": { file: cutout.file, type: "video/mp4" } } : {}),
       ...Object.fromEntries(pictures.map(({ assetId, file, contentType }) => [assetId, { file, type: contentType }])),
     },
-    (urlOf) =>
-      draw(
+    (urlOf) => {
+      const music = pictures.find(({ assetId }) => assetId === edl.music?.assetId);
+      return draw(
         {
           ...job,
           bundle: BUNDLE_DIRECTORY,
@@ -108,17 +112,21 @@ export function drawEdit(
             edl,
             videoUrl: urlOf("master.mp4"),
             audioUrl: urlOf(track ? "track.wav" : "master.mp4"),
+            // Stills are silent.
+            ...(music && track ? { musicUrl: urlOf(music.assetId) } : {}),
             cutouts: cutout ? [{ url: urlOf("cutout.mp4"), parts: cutout.parts }] : [],
             assets: Object.fromEntries(
-              pictures.map(({ assetId, width, height, durationMs }) => [
-                assetId,
-                { url: urlOf(assetId), width, height, ...(durationMs === null ? {} : { durationMs }) },
-              ]),
+              pictures.flatMap((picture) => {
+                if (picture.contentType === "audio/mp4") return [];
+                const { assetId, width, height, durationMs } = picture;
+                return [[assetId, { url: urlOf(assetId), width, height, ...(durationMs === null ? {} : { durationMs }) }]];
+              }),
             ),
           },
         },
         options,
-      ),
+      );
+    },
   );
 }
 

@@ -1,5 +1,5 @@
 import { type EdlV1, partsOf, placeWords, rowsOf, type Scene, type SceneElement } from "@reelchemy/edl";
-import { useMemo } from "react";
+import { type CSSProperties, useMemo } from "react";
 import { useCurrentFrame } from "remotion";
 import { speakerPlacement } from "../captions/placement.ts";
 import { textColors, type Theme } from "../theme.ts";
@@ -21,7 +21,7 @@ import { placeStack } from "./stack.ts";
 import { PaperStack } from "./PaperStack.tsx";
 import { Phrase } from "./Phrase.tsx";
 import { type AssetFiles, Picture } from "./Picture.tsx";
-import { arrive, type Box, cameraAt, leaveFrame, MOVE_FRAMES, movingInto, opensOnFootage, panelAt, type Shot, shotIndexAt, type Shots, speakerFills, speakerSurface, type Stage } from "./stage.ts";
+import { arrive, type Box, cameraAt, leaveFrame, MOVE_FRAMES, movingInto, opensOnFootage, panelAt, type Passage, passageAt, type Shot, shotIndexAt, type Shots, speakerFills, speakerSurface, type Stage, transitionOf } from "./stage.ts";
 import { Steps } from "./Steps.tsx";
 import { Takeaway } from "./Takeaway.tsx";
 import { writeLine } from "./words.ts";
@@ -244,6 +244,18 @@ interface LayerProps {
   behind?: ReadonlySet<string>;
 }
 
+/** What the graphics of a scene do in a fade, a slide or a zoom. `gone` goes from 0 to 1. */
+function passing(name: Passage["name"], gone: number, isLeaving: boolean, { layout, scene }: Shot, { layouts, bandArea, width }: Stage): CSSProperties {
+  if (name === "fade") return {};
+  const { x, y, width: across, height } = layout === "band" ? bandArea : layouts[layout].graphic;
+  const [first] = scene?.elements ?? [];
+  // Footage grows as it moves, so that no edge of it comes into the picture.
+  const fills = first?.kind === "clip" && first.treatment === "full";
+  const to = (isLeaving ? -1 : 1) * gone * width;
+  const transform = name === "zoom" ? `scale(${1 + 0.1 * gone})` : fills ? `translateX(${0.06 * to}px) scale(${1 + 0.12 * gone})` : `translateX(${0.1 * to}px)`;
+  return { transform, transformOrigin: `${x + across / 2}px ${y + height / 2}px` };
+}
+
 /**
  * The graphics at a frame. Those on paper lie under the speaker's window,
  * which uncovers them on the way in and covers them on the way out. Those of
@@ -275,8 +287,26 @@ export function Graphics({ shots, edl, assets, on, behind, frame }: LayerProps &
   const { theme } = stage;
   const goesEarly = (from: Shot, to: Shot) =>
     from.layout !== to.layout && ((on === "paper" && isPaper(to)) || !speakerFills(stage));
-  const left = before && goesEarly(before, shot) ? 0 : isCovered ? 1 : fade(shot.startFrame);
-  const leaving = goal !== index && goesEarly(shot, shots[goal]!) ? fade(since) : 1;
+  const passage = passageAt(shots, frame);
+  /** What comes lies over all of the old graphics, so those wait until it is there. */
+  const covers = (next: Shot) => on === "paper" && ((!isPaper(next) && speakerFills(stage)) || (next.layout === "cover" && theme.graphics.clips !== "cards" && opensOnFootage(next)));
+  const waits = passage && covers(shots[goal]!);
+  const left = transitionOf(shot) ? (waits ? 1 : 0) : before && goesEarly(before, shot) ? 0 : isCovered ? 1 : fade(shot.startFrame);
+  const leaving = goal === index || waits ? 1 : passage ? (passage.isLeaving ? passage.seen : 0) : goesEarly(shot, shots[goal]!) ? fade(since) : 1;
+  /** How a scene looks while a named transition brings it or takes it away. */
+  const styleOf = (one: Shot, opacity: number): CSSProperties => {
+    if (one === shot && goal !== index) return passage && on === "paper" ? { opacity, ...passing(passage.name, 1 - opacity, true, one, stage) } : { opacity };
+    const name = transitionOf(one);
+    // A scene that opens the video is there at once.
+    if (on !== "paper" || !name || name === "cut" || one === before || since === -Infinity) return { opacity };
+    // Footage is there from the start of the move, everything else from its first word.
+    const isOpening = opensOnFootage(one);
+    const seen = isOpening ? arrive(frame, since, MOVE_FRAMES) : arrive(frame, one.startFrame, LEAVE_FRAMES);
+    const old = shots[shots.indexOf(one) - 1];
+    // Under a speaker who fades it is there at once, or the page would show through.
+    const isUnder = isOpening && (!old || !isPaper(old));
+    return seen === 1 ? { opacity } : { opacity: isUnder ? opacity : opacity * seen, ...passing(name, 1 - seen, false, one, stage) };
+  };
   const panel = on === "paper" ? panelAt(shots, frame) : null;
   return (
     <>
@@ -300,13 +330,13 @@ export function Graphics({ shots, edl, assets, on, behind, frame }: LayerProps &
         const opacity = one === shot ? leaving : left;
         if (!one.scene || opacity === 0 || behind?.has(one.scene.id)) return null;
         return (
-          <div key={one.scene.id} style={{ position: "absolute", inset: 0, opacity }}>
+          <div key={one.scene.id} style={{ position: "absolute", inset: 0, ...styleOf(one, opacity) }}>
             <Elements shot={one} shots={shots} scene={one.scene} edl={edl} assets={assets} frame={frame} leavesAt={leaveFrame(shots, one)} />
           </div>
         );
       })}
       {opening?.scene && (
-        <div key={opening.scene.id} style={{ position: "absolute", inset: 0 }}>
+        <div key={opening.scene.id} style={{ position: "absolute", inset: 0, ...(passage ? styleOf(opening, 1) : {}) }}>
           <Elements shot={opening} shots={shots} scene={opening.scene} edl={edl} assets={assets} frame={frame} leavesAt={opening.endFrame} />
         </div>
       )}

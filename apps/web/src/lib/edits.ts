@@ -10,6 +10,7 @@ import {
   moveVersion,
   readEditState,
 } from "../db/versions";
+import { isMusicType } from "./asset-rules";
 import { requireAuth } from "./auth";
 import { HttpError, readJson } from "./http";
 import { parseProjectId } from "./ingest";
@@ -79,11 +80,12 @@ export async function saveManualEdit(
     throw new HttpError(410, "media_expired");
   }
   // Uses the version the user saw. Saving then checks that it is still current.
-  const assets = await listAssets(db, userId, projectId);
+  const ready = (await listAssets(db, userId, projectId)).filter(({ status }) => status === "ready");
   const result = applyPatch(base.edl, patch, base.analysis, requestId, {
     requestedBy: "user",
     styles: ownStyles(await listRules(db, userId)),
-    assetIds: assets.filter(({ status }) => status === "ready").map((asset) => asset.id),
+    assetIds: ready.filter(({ contentType }) => !isMusicType(contentType)).map((asset) => asset.id),
+    musicIds: ready.filter(({ contentType }) => isMusicType(contentType)).map((asset) => asset.id),
   });
   if (!result.ok) {
     const { code, operationIndex, reference } = result.error;

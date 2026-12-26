@@ -1,6 +1,7 @@
 // The pictures that a plan may use, and what a model saw in them (SPEC.md §7.8).
 import type { PlanImage } from "@reelchemy/editorial";
 import { type Asset, saveSeen } from "../db/assets";
+import { isMusicType } from "./asset-rules";
 import type { IngestContext } from "./ingest";
 import type { LlmImage, LlmProvider } from "./llm";
 import { lookAtPicture } from "./llm/look";
@@ -49,7 +50,7 @@ export async function lookAtPictures(
     assets.map(async (asset): Promise<Asset> => {
       const { origin, status, hiddenAt, seenJson, normalizedKey, normalizedBytes, contentType, userId, id } = asset;
       const isNew = origin === "upload" && status === "ready" && !hiddenAt && !seenJson && normalizedKey;
-      if (!llm.canSee || !isNew || contentType === "video/mp4" || (normalizedBytes ?? 0) > MAX_LOOK_BYTES) return asset;
+      if (!llm.canSee || !isNew || contentType === "video/mp4" || isMusicType(contentType) || (normalizedBytes ?? 0) > MAX_LOOK_BYTES) return asset;
       const base64 = await download(context, normalizedKey);
       const image: LlmImage | null = base64 === null ? null : { type: contentType, base64 };
       const seen = image && (await lookAtPicture(llm, run, image, asset.description));

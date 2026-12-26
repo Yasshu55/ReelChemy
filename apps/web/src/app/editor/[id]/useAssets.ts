@@ -1,19 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type LoadedPicture, loadPicture } from "@/lib/asset-client";
+import { type LoadedPicture, loadPicture, loadSound } from "@/lib/asset-client";
 import { type ProjectAsset, readProject } from "@/lib/project-client";
 import { sessionClient } from "@/lib/session-client";
 
 const POLL_MS = 1_500;
 
 /**
- * The project's pictures, and those of them that are in memory. Follows the
- * ones that are still being prepared.
+ * The project's pictures and music, and those of them that are in memory.
+ * Follows the ones that are still being prepared.
  */
 export function useAssets(projectId: string, first: ProjectAsset[]) {
   const [assets, setAssets] = useState(first);
   const [pictures, setPictures] = useState<Record<string, LoadedPicture>>({});
+  /** Addresses of the music, by ID. */
+  const [sounds, setSounds] = useState<Record<string, string>>({});
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const started = useRef(new Set<string>());
 
@@ -32,13 +34,15 @@ export function useAssets(projectId: string, first: ProjectAsset[]) {
   // Each one is loaded once. A finished picture never changes.
   useEffect(() => {
     for (const asset of assets) {
-      const { id } = asset;
+      const { id, kind } = asset;
       if (asset.status !== "ready" || started.current.has(id)) continue;
       started.current.add(id);
-      loadPicture(asset, AbortSignal.timeout(30_000)).then(
-        (picture) => setPictures((all) => ({ ...all, [id]: picture })),
-        () => setFailed((all) => new Set(all).add(id)),
-      );
+      const signal = AbortSignal.timeout(30_000);
+      const loading =
+        kind === "music"
+          ? loadSound(asset, signal).then((url) => setSounds((all) => ({ ...all, [id]: url })))
+          : loadPicture(asset, signal).then((picture) => setPictures((all) => ({ ...all, [id]: picture })));
+      loading.catch(() => setFailed((all) => new Set(all).add(id)));
     }
   }, [assets]);
 
@@ -49,6 +53,6 @@ export function useAssets(projectId: string, first: ProjectAsset[]) {
     await refresh();
   }, [failed, refresh]);
 
-  return { assets, pictures, failed, refresh, retry };
+  return { assets, pictures, sounds, failed, refresh, retry };
 }
 export type Assets = ReturnType<typeof useAssets>;

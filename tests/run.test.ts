@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { finishAsset } from "../apps/web/src/db/assets.ts";
 import { listRunReports } from "../apps/web/src/db/run-reports.ts";
-import { editRuns, pipelineRuns, projectAssets } from "../apps/web/src/db/schema.ts";
+import { editRuns, edlVersions, pipelineRuns, projectAssets } from "../apps/web/src/db/schema.ts";
 import { respond } from "../apps/web/src/lib/http.ts";
 import type { LlmProvider, LlmRequest } from "../apps/web/src/lib/llm/types.ts";
 import { showProject } from "../apps/web/src/lib/project-view.ts";
@@ -17,7 +17,7 @@ import { ingestTools } from "../apps/web/tests/ingest.ts";
 import { createTestDb } from "../apps/web/tests/pglite.ts";
 import { failed, renderTools } from "../apps/web/tests/render.ts";
 import { findStyle } from "../apps/web/src/styles/index.ts";
-import { CHECK_SYSTEM, CRITIC_SYSTEM, LOOK_SYSTEM, PICK_SYSTEM, STORY_SYSTEM } from "../packages/editorial/src/index.ts";
+import { CHECK_SYSTEM, CRITIC_SYSTEM, LOOK_SYSTEM, PICK_SYSTEM, STORY_SYSTEM, SYSTEM } from "../packages/editorial/src/index.ts";
 import { assetIdsOf, compileInitialEdl } from "../packages/edl/src/index.ts";
 import { STOCK_HOSTS as WORKER_HOSTS } from "../workers/media-worker/src/clip.ts";
 import { DURATION_MS, idsOf, words } from "./fixtures/invoices.ts";
@@ -321,6 +321,32 @@ describe("the run", () => {
     const { edl } = sent(project)[0]!;
     expect(edl.scenes).toHaveLength(3);
     expect(JSON.stringify(edl.scenes)).not.toContain('"clip"');
+  });
+
+  it("keeps the music of the user, and never shows it to a model", async () => {
+    const project = await processed();
+    const [assetId, contentType] = [randomUUID(), "audio/mpeg" as const];
+    await db.insert(projectAssets).values({
+      id: assetId, projectId: project.id, userId: project.user.id, requestId: randomUUID(), status: "ready", description: "My secret song", rightsConfirmedAt: new Date(),
+      contentType, rawKey: "raw/x", expectedBytes: 9, normalizedKey: "derived/x/music.m4a", normalizedBytes: 9, durationMs: 9_000,
+    });
+    const [first] = await versionsOf(project.id);
+    const music = { assetId, volume: 0.6, duck: 0.7 };
+    await db.update(edlVersions).set({ edlJson: { ...first!.edlJson, music } }).where(eq(edlVersions.projectId, project.id));
+    await driveRun(context, project.id);
+    // The transitions are in the first cached block, which is the same in every call.
+    const systems = new Set(plans().map(({ system }) => system));
+    expect([...systems]).toEqual([SYSTEM]);
+    expect(SYSTEM).toContain("  - slide: ");
+    // Nobody looks at a song, and stills are silent.
+    expect(kinds()).toEqual(["story", "plan", "critic", "check"]);
+    expect(JSON.stringify(asked)).not.toMatch(/secret song|"image_1"/);
+    const stills = tools.jobs.find(({ kind }) => kind === "stills") as unknown as { edl: object; assets: object[] };
+    expect(stills.assets).toEqual([]);
+    expect(stills.edl).not.toHaveProperty("music");
+    const [render] = sent(project);
+    expect(render!.edl).toMatchObject({ music });
+    expect(render!.assets).toEqual([{ assetId, contentType: "audio/mp4", bytes: 9, url: expect.stringContaining("/music.m4a?") }]);
   });
 
   it("keeps to captions if asked, without a model", async () => {

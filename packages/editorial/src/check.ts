@@ -18,6 +18,8 @@ import {
   SceneElementSchema,
   ScenePatchSchema,
   sceneStatus,
+  type Transition,
+  TRANSITIONS,
   type WordToken,
 } from "@reelchemy/edl";
 import {
@@ -115,7 +117,9 @@ function tidyScene(scene: Json, context: PlanContext, wanted: Footage[]): Json {
   ];
   const tidied: Json = {
     // A scene never carries an ID of its own.
-    ...without(tidyEnds(scene, edl.words, used), "id"),
+    ...without(without(tidyEnds(scene, edl.words, used), "id"), "transition"),
+    // Decoration too. Null and names that do not exist mean the usual one.
+    ...(TRANSITIONS.includes(scene.transition as Transition) ? { transition: scene.transition } : {}),
     purpose: clip(scene.purpose, 120),
     // Beside a graphic, words alone leave an empty page until they are said.
     // The other way round, a graphic would lie on the face.
@@ -524,6 +528,32 @@ export function monotony(edl: EdlV1): { firstWordIds: string[]; kinds: string[] 
   return { firstWordIds: (edl.scenes ?? []).flatMap(({ id, firstWordId }) => (ids.has(id) ? [firstWordId] : [])), kinds };
 }
 
+/** These move the whole picture, so two in a row make a viewer restless. */
+const LIVELY: readonly (Transition | undefined)[] = ["slide", "zoom"];
+
+/** Leaves the usual transition to every new scene that follows or comes before a lively one. The others stay as they are. */
+function calmTransitions(added: readonly Group[], others: readonly Group[], { words }: Pick<EdlV1, "words">): Group[] {
+  const at = new Map(words.map(({ id }, index) => [id, index]));
+  const begins = (group: Group) => at.get(sceneOf(group)?.firstWordId ?? "") ?? -1;
+  const inOrder = [...others, ...added].filter((group) => sceneOf(group)).sort((a, b) => begins(a) - begins(b));
+  const calmed = new Set<Group>();
+  const isLively = (group: Group | undefined) => group !== undefined && !calmed.has(group) && LIVELY.includes(sceneOf(group)?.transition);
+  inOrder.forEach((group, index) => {
+    if (!added.includes(group) || !isLively(group)) return;
+    const next = inOrder[index + 1];
+    if (isLively(inOrder[index - 1]) || (next && others.includes(next) && isLively(next))) calmed.add(group);
+  });
+  return added.map((group) => {
+    if (!calmed.has(group)) return group;
+    const operations = group.operations.map((operation): EdlOperation => {
+      if (operation.op !== "add_scene") return operation;
+      const { transition: _, ...scene } = operation.scene;
+      return { ...operation, scene };
+    });
+    return { ...group, operations };
+  });
+}
+
 /** A scene that shows just what is there without it. */
 function isIdle({ kind, operations }: Pick<Group, "kind" | "operations">): boolean {
   const scene = sceneOf({ operations });
@@ -669,7 +699,7 @@ export function readPlan(
     }
     groups = judgement === "loss" ? [...groups, { ...group, uncertain: true }] : next;
   }
-  const added = groups.slice(others.length);
+  const added = calmTransitions(groups.slice(others.length), others, edl);
   const dull: number[] = [];
   // Only once, because an answer to this may say that the words allow nothing else.
   const applied = positions.length === 0 && others.length === 0 ? applyGroups(context, { summary, groups, footage }, firstChoice(groups)).result : null;

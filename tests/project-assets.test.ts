@@ -1,9 +1,11 @@
-// Pictures of a project, from the signed upload to a saved edit. Uses the real
+// Pictures and music of a project, from the signed upload to a saved edit. Uses the real
 // worker job and FFmpeg. Storage is a map, so nothing leaves this machine.
+import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { deflateSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { createStock } from "../apps/web/src/db/assets.ts";
@@ -269,7 +271,7 @@ async function upload(project: Project, file: Buffer, contentType = "image/png")
   return assetId!;
 }
 /** What the worker does with the newest job. */
-async function work(changes: object = {}) {
+async function work(changes: object = {}, seconds = 20) {
   const job = { ...dispatched.at(-1)!, ...changes } as Job;
   const send = async (event: object) => {
     const body = Buffer.from(JSON.stringify({ ...event, jobId: job.jobId }));
@@ -278,7 +280,7 @@ async function work(changes: object = {}) {
     const response = await fetch(url, { method: "POST", headers, body });
     if (!response.ok) throw new Error(`callback ${response.status}`);
   };
-  await createAssetHandler(worker)(job, { signal: AbortSignal.timeout(20_000), send }).catch(() => {});
+  await createAssetHandler(worker)(job, { signal: AbortSignal.timeout(seconds * 1_000), send }).catch(() => {});
 }
 async function readyAsset(project: Project, file = png, type = "image/png") {
   const id = await upload(project, file, type);
@@ -312,7 +314,7 @@ it("takes a picture from the upload into a saved edit and its export", async () 
   const [view] = await assetsOf(project);
   expect(view).toEqual({
     id, status: "ready", description: "The paper invoices on my desk", errorCode: null,
-    width: 40, height: 120, durationMs: null, origin: "upload", credit: null, sourceUrl: null, isRemoved: false, url: expect.stringContaining("/picture.jpg?"),
+    kind: "picture", width: 40, height: 120, durationMs: null, origin: "upload", credit: null, sourceUrl: null, isRemoved: false, url: expect.stringContaining("/picture.jpg?"),
   });
   const picture = Buffer.from(await (await fetch(view!.url!)).arrayBuffer());
   expect(readPicture(picture)).toMatchObject({ width: 40, height: 120, orientation: 1 });
@@ -522,4 +524,196 @@ it("stops with the project's files", async () => {
   expect(await call(project, "", { body: details(png) })).toMatchObject({ status: 410, error: "media_expired" });
   expect(await start(project, id)).toMatchObject({ status: 410, error: "media_expired" });
   expect(dispatched).toEqual([]);
+});
+
+/* ---------------------------------- Music --------------------------------- */
+
+const SOUNDS = { "audio/mpeg": ["mp3", ["-c:a", "libmp3lame"]], "audio/mp4": ["m4a", ["-c:a", "aac"]], "audio/wav": ["wav", []] } as const;
+type SoundType = keyof typeof SOUNDS;
+/** A tone, as one of the kinds of files that people have. */
+async function sound(type: SoundType, { source = "sine=440:d=2:r=44100", args = [] as string[] } = {}) {
+  const [ending, codec] = SOUNDS[type];
+  const file = path.join(folder, `${randomUUID()}.${ending}`);
+  await ffmpeg(["-f", "lavfi", "-i", source, ...args, "-metadata", "comment=PRIVATE", ...codec, file]);
+  return readFile(file);
+}
+const musicDetails = (file: Buffer, contentType: string, more: object = {}) => ({ requestId: randomUUID(), contentType, contentLength: file.length, description: "My song.mp3", rightsConfirmed: true, ...more });
+async function uploadMusic(project: Project, file: Buffer, contentType: string = "audio/mpeg") {
+  const { status, assetId, uploadUrl } = await call(project, "", { body: musicDetails(file, contentType) });
+  expect(status).toBe(200);
+  await fetch(uploadUrl!, { method: "PUT", headers: { "content-type": contentType }, body: new Uint8Array(file) });
+  return assetId!;
+}
+async function readyMusic(project: Project) {
+  const id = await uploadMusic(project, await sound("audio/mpeg"));
+  expect(await start(project, id)).toMatchObject({ status: 202 });
+  await workOnMusic();
+  return id;
+}
+/** Five minutes of sound take a few seconds, and longer on a busy machine. */
+const workOnMusic = () => work({}, 90);
+const play = (assetId: string) => patchOf({ op: "set_music", music: { assetId, volume: 0.6, duck: 0.7 } });
+
+/** The loudest sample of a tenth of a second, from 0 to 1, for the left and the right. */
+async function loudestAt(file: string, second: number) {
+  const raw = `${file}.f32`;
+  await ffmpeg(["-ss", String(second), "-i", file, "-t", "0.1", "-f", "f32le", "-ac", "2", raw]);
+  const bytes = await readFile(raw);
+  const samples = Array.from({ length: bytes.length / 4 }, (_, i) => Math.abs(bytes.readFloatLE(i * 4)));
+  return [0, 1].map((side) => Math.max(0, ...samples.filter((_, i) => i % 2 === side)));
+}
+
+it("takes music from the upload into a saved edit and its export", { timeout: 240_000 }, async () => {
+  const project = await readyProject();
+  for (const type of ["audio/mpeg", "audio/mp4", "audio/wav"] as const) expect(pictureKey("p", "j", type)).toBe(workerKey("p", "j", type));
+  const before = Date.now();
+  const id = await readyMusic(project);
+  const row = await rowOf(id);
+  expect(row).toMatchObject({ status: "ready", contentType: "audio/mpeg", rawKey: `raw/${project.user.id}/${project.id}/${id}.mp3`, width: null, height: null });
+  expect(row.rightsConfirmedAt!.getTime()).toBeGreaterThan(before - 60_000);
+  expect(await tools.runsOfJob(row.jobId!)).toMatchObject([{ stage: "asset", status: "success" }]);
+  const [view] = await assetsOf(project);
+  expect(view).toMatchObject({ id, kind: "music", description: "My song.mp3", url: expect.stringContaining("/music.m4a?") });
+  const made = stored.get(new URL(view!.url!).pathname)!;
+  expect(made.type).toBe("audio/mp4");
+
+  expect(await edit(project, play(id))).toMatchObject({ status: 200 });
+  const head = await tools.head(project.id);
+  const job = await tools.startJob(project, { versionId: head });
+  expect(job.assets).toEqual([{ assetId: id, contentType: "audio/mp4", bytes: made.body.length, url: expect.stringContaining("/music.m4a?") }]);
+
+  // It plays, so it stays. Without it in the video it can go, and undo still plays it.
+  expect(await remove(project, id)).toMatchObject({ status: 409, error: "asset_in_use" });
+  await tools.move(project, "undo");
+  expect(await remove(project, id)).toMatchObject({ status: 200 });
+  expect(await tools.move(project, "redo")).toMatchObject({ status: 200 });
+  expect(await assetsOf(project)).toMatchObject([{ id, isRemoved: true, url: expect.any(String) }]);
+});
+
+it.each(["audio/mpeg", "audio/mp4", "audio/wav"] as const)("makes one even file as long as any video from %s", { timeout: 240_000 }, async (type) => {
+  // One channel and very quiet.
+  const project = await readyProject();
+  const id = await uploadMusic(project, await sound(type, { args: ["-ac", "1", "-af", "volume=-20dB"] }), type);
+  await start(project, id);
+  await workOnMusic();
+  const { durationMs, normalizedKey, status, errorCode } = await rowOf(id);
+  expect([status, errorCode]).toEqual(["ready", null]);
+  expect(Math.abs(durationMs! - 2_000)).toBeLessThan(80);
+  const file = path.join(folder, `made-${randomUUID()}.m4a`);
+  const { body } = [...stored].find(([key]) => key.endsWith(normalizedKey!))![1];
+  await writeFile(file, body);
+  expect(body.includes("PRIVATE")).toBe(false);
+  const { stdout } = await promisify(execFile)(worker.FFPROBE_PATH, ["-v", "error", "-show_streams", "-of", "json", file]);
+  const { streams } = JSON.parse(stdout) as { streams: Record<string, string>[] };
+  expect(streams).toMatchObject([{ codec_name: "aac", sample_rate: "48000", channels: 2 }]);
+  expect(Math.abs(Number(streams[0]!.duration) - 300)).toBeLessThan(0.1);
+  // The same in both ears, and as loud after five minutes as at the start.
+  const [early, late] = [await loudestAt(file, 0.5), await loudestAt(file, 290.5)];
+  expect(early[0]).toBeGreaterThan(0.05);
+  expect(early[0]).toBeLessThan(0.25);
+  expect(early[1]).toBeCloseTo(early[0]!, 2);
+  expect(late[0]).toBeCloseTo(early[0]!, 1);
+});
+
+it("accepts a song with a cover", { timeout: 240_000 }, async () => {
+  const project = await readyProject();
+  const cover = path.join(folder, "a.png");
+  const id = await uploadMusic(project, await sound("audio/mpeg", { args: ["-i", cover, "-map", "0:a", "-map", "1:v", "-c:v", "png", "-disposition:v", "attached_pic"] }));
+  await start(project, id);
+  await workOnMusic();
+  expect(await rowOf(id)).toMatchObject({ status: "ready", errorCode: null });
+});
+
+it("takes no music without the user's word, too large, or of another kind, and one piece at a time", { timeout: 240_000 }, async () => {
+  const project = await readyProject();
+  const file = await sound("audio/mpeg");
+  const good = musicDetails(file, "audio/mpeg");
+  for (const change of [
+    { rightsConfirmed: false }, { rightsConfirmed: undefined }, { rightsConfirmed: "true" }, { contentType: "audio/ogg" }, { contentType: "video/mp4" },
+    { contentLength: 52_428_801 }, { contentLength: 0 }, { description: "" },
+  ]) {
+    expect(await call(project, "", { body: { ...good, ...change } }), JSON.stringify(change)).toMatchObject({ status: 400 });
+  }
+  expect(await assetsOf(project)).toEqual([]);
+  // The database asks for it too.
+  const id = randomUUID();
+  await expect(db.insert(projectAssets).values({ id, projectId: project.id, userId: project.user.id, requestId: id, description: "x", contentType: "audio/wav", rawKey: "x", expectedBytes: 1 })).rejects.toThrow();
+
+  const answers = await Promise.all([good, good, musicDetails(file, "audio/mpeg")].map((body) => call(project, "", { body })));
+  expect(answers.map(({ status, error }) => error ?? status).sort()).toEqual([200, 200, "too_much_music"]);
+  expect(new URL(answers[0]!.uploadUrl!).searchParams.get("X-Amz-SignedHeaders")).toBe("content-length;content-type;host");
+  // Pictures have a limit of their own.
+  expect((await call(project, "", { body: details(png) })).status).toBe(200);
+  const [music] = (await assetsOf(project)).filter(({ kind }) => kind === "music");
+  expect(await remove(project, music!.id)).toMatchObject({ status: 200 });
+  expect((await call(project, "", { body: musicDetails(file, "audio/mpeg") })).status).toBe(200);
+});
+
+it("says what is wrong with a music file", { timeout: 240_000 }, async () => {
+  const project = await readyProject();
+  const outcome = async (file: Buffer, type: SoundType) => {
+    const id = await uploadMusic(project, file, type);
+    await start(project, id);
+    await workOnMusic();
+    const { status, errorCode } = await rowOf(id);
+    await remove(project, id);
+    return [status, errorCode];
+  };
+  const wav = await sound("audio/wav");
+  expect(await outcome(clip, "audio/mp4")).toEqual(["failed", "music_unsupported"]);
+  expect(await outcome(wav, "audio/mpeg")).toEqual(["failed", "music_unsupported"]);
+  expect(await outcome(png, "audio/wav")).toEqual(["failed", "music_unsupported"]);
+  expect(await outcome(Buffer.from("#EXTM3U\nfile:///etc/passwd\n"), "audio/mpeg")).toEqual(["failed", "music_unsupported"]);
+  expect(await outcome(await sound("audio/wav", { source: "sine=440:d=0.5" }), "audio/wav")).toEqual(["failed", "music_too_short"]);
+  expect(await outcome(await sound("audio/wav", { source: "anullsrc=d=2" }), "audio/wav")).toEqual(["failed", "music_silent"]);
+});
+
+it("keeps music, pictures and the projects of others apart", { timeout: 240_000 }, async () => {
+  const [project, other] = [await readyProject(), await readyProject()];
+  const id = await readyMusic(project);
+  const stranger = { ...project, user: await newUser() };
+  for (const at of [stranger, { ...other, user: project.user }]) {
+    expect(await call(at, "", { body: musicDetails(png, "audio/mpeg") })).toMatchObject({ status: 404 });
+    expect(await start(at, id)).toMatchObject({ status: 404 });
+    expect(await remove(at, id)).toMatchObject({ status: 404 });
+  }
+  expect(await edit(other, play(id))).toMatchObject({ status: 422, error: "unknown_asset" });
+  // A song is no picture, and a picture no song.
+  expect(await edit(project, patchOf(...sceneWith(id)))).toMatchObject({ status: 422, error: "unknown_asset" });
+  const pictureId = await readyAsset(project);
+  expect(await edit(project, play(pictureId))).toMatchObject({ status: 422, error: "unknown_asset" });
+  // Not before it is ready.
+  await remove(project, id);
+  const next = await uploadMusic(project, await sound("audio/wav"), "audio/wav");
+  expect(await edit(project, play(next))).toMatchObject({ status: 422, error: "unknown_asset" });
+});
+
+it("refuses an export whose music is gone, and no longer takes music for a deleted video", { timeout: 240_000 }, async () => {
+  const project = await readyProject();
+  const id = await readyMusic(project);
+  await edit(project, play(id));
+  const versionId = await tools.head(project.id);
+  await db.update(projectAssets).set({ status: "failed", normalizedKey: null }).where(eq(projectAssets.id, id));
+  expect(await tools.start(project, { versionId })).toEqual({ status: 409, error: "asset_missing", sceneId: null });
+  expect(tools.sent(project)).toEqual([]);
+
+  await db.update(projects).set({ mediaExpiresAt: new Date() }).where(eq(projects.id, project.id));
+  expect(await start(project, id)).toMatchObject({ status: 410, error: "media_expired" });
+  expect(await remove(project, id)).toMatchObject({ status: 409 });
+});
+
+it("accepts from the worker only a complete answer for music", { timeout: 240_000 }, async () => {
+  const project = await readyProject();
+  const id = await uploadMusic(project, await sound("audio/wav"), "audio/wav");
+  await start(project, id);
+  const { jobId, callbackUrl } = dispatched.at(-1)!;
+  const good = { type: "succeeded", jobId, latencyMs: 1, bytes: 9, width: null, height: null, durationMs: 2_000, normalizedKey: `derived/${project.id}/${jobId}/music.m4a` };
+  const say = async (change: object) => {
+    const body = Buffer.from(JSON.stringify({ ...good, ...change }));
+    return (await fetch(callbackUrl, { method: "POST", headers: signedHeaders(env.WORKER_CALLBACK_KEY, { method: "POST", path: new URL(callbackUrl).pathname, jobId, body }), body })).status;
+  };
+  for (const change of [{ width: 2, height: 2 }, { durationMs: null }, { durationMs: 300_001 }, { normalizedKey: `derived/${project.id}/${jobId}/clip.mp4` }]) expect(await say(change), JSON.stringify(change)).toBe(400);
+  expect(await rowOf(id)).toMatchObject({ status: "processing" });
+  expect(await say({})).toBe(200);
+  expect(await rowOf(id)).toMatchObject({ status: "ready", durationMs: 2_000 });
 });

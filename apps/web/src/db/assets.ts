@@ -15,14 +15,16 @@ export interface NewAsset {
   projectId: string;
   requestId: string;
   description: string;
-  contentType: "image/png" | "image/jpeg";
+  contentType: "image/png" | "image/jpeg" | "audio/mpeg" | "audio/mp4" | "audio/wav";
   rawKey: string;
   bytes: number;
+  /** The user said yes to having the right to use it. Music needs it. */
+  rightsConfirmed: boolean;
 }
 
 const CreateSchema = z.object({ outcome: z.enum(["recorded", "duplicate", "full", "missing"]) });
 
-/** See migrations/0005_assets.sql for the outcomes here and below. */
+/** See migrations/0005_assets.sql for the outcomes here and below. The limit is for files of this kind. */
 export async function createAsset(db: Db, asset: NewAsset, limit: number) {
   const { rows } = await db.execute(sql`
     select create_asset(
@@ -34,7 +36,8 @@ export async function createAsset(db: Db, asset: NewAsset, limit: number) {
       ${asset.contentType},
       ${asset.rawKey},
       ${asset.bytes}::integer,
-      ${limit}::integer
+      ${limit}::integer,
+      ${asset.rightsConfirmed}
     ) as outcome`);
   return CreateSchema.parse(rows[0]).outcome;
 }
@@ -75,7 +78,7 @@ export function listAssets(db: Db, userId: string, projectId: string): Promise<A
     .orderBy(asc(projectAssets.createdAt), asc(projectAssets.id));
 }
 
-/** The finished pictures among these IDs. Removed ones count too. */
+/** The finished files among these IDs. Removed ones count too. */
 export function findReadyAssets(db: Db, userId: string, projectId: string, ids: string[]) {
   if (ids.length === 0) return Promise.resolve([]);
   return db
@@ -170,7 +173,7 @@ const FinishSchema = z.object({ outcome: z.enum(["recorded", "duplicate", "stale
 
 export type AssetEnding =
   | { errorCode: string }
-  | { normalizedKey: string; bytes: number; width: number; height: number; durationMs: number | null };
+  | { normalizedKey: string; bytes: number; width: number | null; height: number | null; durationMs: number | null };
 
 /** Ends an attempt and logs its one pipeline run. */
 export async function finishAsset(db: Db, jobId: string, latencyMs: number, ending: AssetEnding) {

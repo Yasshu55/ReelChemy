@@ -73,6 +73,8 @@ export interface PatchContext {
   requestedBy?: "user" | "director";
   /** The images of the project that are ready. Without a list there are none. */
   assetIds?: readonly string[];
+  /** The music of the project that is ready. Without a list there is none. */
+  musicIds?: readonly string[];
   /** The styles that can be chosen. Without a list there are none. */
   styles?: readonly Style[];
   /**
@@ -182,6 +184,7 @@ interface OperationContext {
   analysis: Analysis;
   requestedBy: PatchContext["requestedBy"];
   styles: readonly Style[];
+  musicIds: readonly string[];
   newId: (kind: "overlay" | "scene") => string;
   /** The scene that an earlier operation added, or null if it was skipped. */
   addedScene: (reference: string) => string | null;
@@ -191,7 +194,7 @@ interface OperationContext {
 function applyOperation(
   edl: EdlV1,
   operation: EdlOperation,
-  { analysis, requestedBy, styles, newId, addedScene }: OperationContext,
+  { analysis, requestedBy, styles, musicIds, newId, addedScene }: OperationContext,
 ): EdlV1 {
   switch (operation.op) {
     case "update_caption_style":
@@ -288,6 +291,26 @@ function applyOperation(
       return operation.focus ? { ...rest, speakerFocus: operation.focus } : rest;
     }
 
+    case "set_music": {
+      if (requestedBy === "director") {
+        throw new PatchRejection("not_allowed", null, "only the user can choose the music");
+      }
+      const { music: _, ...rest } = edl;
+      if (!operation.music) return rest;
+      const { assetId } = operation.music;
+      // The piece that plays already may stay, so its volume can always be changed.
+      if (!musicIds.includes(assetId) && edl.music?.assetId !== assetId) throw unknownId("asset", assetId);
+      return { ...rest, music: operation.music };
+    }
+
+    case "update_music": {
+      if (requestedBy === "director") {
+        throw new PatchRejection("not_allowed", null, "only the user can choose the music");
+      }
+      if (!edl.music) throw new PatchRejection("unknown_asset", null, "the video has no music");
+      return { ...edl, music: { ...edl.music, ...definedFields(operation.patch) } };
+    }
+
     case "set_format": {
       if (requestedBy === "director") {
         throw new PatchRejection("not_allowed", null, "only the user can choose the format");
@@ -340,8 +363,11 @@ function applyOperation(
     case "update_scene": {
       const before = edl.scenes?.find((scene) => scene.id === operation.id);
       if (!before) throw unknownId("scene", operation.id);
-      const { reveals } = operation.patch;
-      const after = SceneSchema.safeParse({ ...before, ...definedFields(operation.patch), ...(reveals ? { reveals: reveals.map(silent) } : {}) });
+      const { reveals, transition, ...patch } = definedFields(operation.patch);
+      const { transition: usual, ...rest } = before;
+      // Null leaves the field out, as in a scene that never had one.
+      const begins = transition === undefined ? usual : transition;
+      const after = SceneSchema.safeParse({ ...rest, ...patch, ...(reveals ? { reveals: reveals.map(silent) } : {}), ...(begins ? { transition: begins } : {}) });
       if (!after.success) {
         const issue = after.error.issues[0];
         throw new PatchRejection("invalid_scene", before.id, `${issue?.path.join(".")}: ${issue?.message}`);
@@ -446,7 +472,7 @@ export function applyPatch(
   patch: unknown,
   analysis: Analysis,
   requestId: string,
-  { requestedBy, assetIds = [], styles = [], operationIndexes }: PatchContext = {},
+  { requestedBy, assetIds = [], musicIds = [], styles = [], operationIndexes }: PatchContext = {},
 ): ApplyPatchResult {
   if (requestId.trim() === "") {
     return reject("invalid_request", "request id is blank");
@@ -495,6 +521,7 @@ export function applyPatch(
         analysis,
         requestedBy,
         styles,
+        musicIds,
         newId: (kind) => newId(kind, index),
         addedScene,
       });

@@ -15,8 +15,8 @@ import { button } from "./styles";
 import type { Assets } from "./useAssets";
 import { usePlayerFrame, usePlayerState } from "./usePlayer";
 
-/** The soundtrack is one file. */
-const AUDIO_TAGS = 1;
+/** The soundtrack is one file, and the music another. */
+const AUDIO_TAGS = 2;
 
 /** A passage of a video that is not saved, to hear how a cut would sound. */
 export interface Trial {
@@ -109,14 +109,15 @@ export function Preview(props: PreviewProps) {
   const shown = playable?.edl;
   const soundUrl = playable?.soundUrl;
 
-  const { assets, pictures, failed } = images;
+  const { assets, pictures, sounds, failed } = images;
   const wanted = useMemo(() => (shown ? usedAssets(shown).map(({ assetId }) => assetId) : []), [shown]);
   const missing = wanted.filter(
     (id) => failed.has(id) || !assets.some((asset) => asset.id === id && asset.status === "ready"),
   );
   // Later pictures are in memory before a scene can use them, so only the
   // first ones are worth waiting for.
-  const isComplete = wanted.every((id) => pictures[id] ?? missing.includes(id));
+  const isComplete = wanted.every((id) => pictures[id] ?? sounds[id] ?? missing.includes(id));
+  const musicUrl = shown?.music && sounds[shown.music.assetId];
   const hasStarted = useRef(false);
   if (shown && isComplete) hasStarted.current = true;
   const canStart = hasStarted.current;
@@ -124,9 +125,9 @@ export function Preview(props: PreviewProps) {
   const inputProps = useMemo(
     () =>
       shown && soundUrl && canStart
-        ? { edl: shown, videoUrl: masterUrl, audioUrl: soundUrl, onVideoError: onMediaError, assets: pictures, cutouts: outlines.cutouts }
+        ? { edl: shown, videoUrl: masterUrl, audioUrl: soundUrl, musicUrl, onVideoError: onMediaError, assets: pictures, cutouts: outlines.cutouts }
         : null,
-    [shown, soundUrl, canStart, masterUrl, onMediaError, pictures, outlines.cutouts],
+    [shown, soundUrl, musicUrl, canStart, masterUrl, onMediaError, pictures, outlines.cutouts],
   );
 
   // Stay on the same picture when a cut before it changes.
@@ -213,7 +214,7 @@ export function Preview(props: PreviewProps) {
       {missing.length > 0 && (
         <p role="alert" className="flex items-center gap-3 text-sm text-warn">
           <span>
-            {`Missing in this video: ${missing.map((id) => assets.find((asset) => asset.id === id)?.description ?? "a removed picture").join(", ")}.`}
+            {`Missing in this video: ${missing.map((id) => assets.find((asset) => asset.id === id)?.description ?? "a removed file").join(", ")}.`}
           </span>
           <button type="button" className={button} onClick={() => void images.retry()}>
             Try again

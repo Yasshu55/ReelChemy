@@ -1,4 +1,4 @@
-import { buildSchedule, type EdlV1, FORMATS, formatOf, type Scene, sceneStatus, STYLE_LAYOUTS, type StyleBox, StyleSchema, type VideoFormat } from "@reelchemy/edl";
+import { buildSchedule, type EdlV1, FORMATS, formatOf, type Scene, sceneStatus, STYLE_LAYOUTS, type StyleBox, StyleSchema, type Transition, type VideoFormat } from "@reelchemy/edl";
 import { Easing } from "remotion";
 import { hasPanel, ORIGINAL, type Theme, themeIn, themeOfTiles } from "../theme.ts";
 
@@ -14,6 +14,10 @@ const LEAD_FRAMES = 7;
 /** Everything holds still this long before it leaves. */
 export const HOLD_FRAMES = 12;
 const PUNCH_FRAMES = 6;
+/** How far the speaker slides, in parts of the width of the picture. */
+const SLIDE = 0.14;
+/** How much closer the picture of the speaker comes in a zoom. */
+const ZOOM = 0.3;
 
 export interface Box {
   x: number;
@@ -261,6 +265,8 @@ export interface Camera {
   zoom: number;
   /** Below 1 while the speaker turns into the page. */
   opacity: number;
+  /** How far a slide would move the window. The film goes only as far as no face leaves the picture. */
+  shift?: number;
 }
 
 function zoomAt({ scene, framingFrame, endFrame }: Shot, frame: number): number {
@@ -273,10 +279,14 @@ function zoomAt({ scene, framingFrame, endFrame }: Shot, frame: number): number 
   return 1;
 }
 
+/** How the scene of a shot begins, if it names a way. */
+export const transitionOf = (shot: Shot | undefined): Transition | undefined => shot?.scene?.transition;
+
 /** When the move into a shot begins. A video never opens with one. */
 function moveStart(shots: readonly Shot[], index: number): number {
   const { startFrame } = shots[index]!;
   if (index === 0 || startFrame < MOVE_FRAMES) return -Infinity;
+  if (transitionOf(shots[index]) === "cut") return startFrame;
   return Math.max(startFrame - LEAD_FRAMES, shots[index - 1]!.startFrame + 1);
 }
 
@@ -304,7 +314,31 @@ export function movingInto(shots: readonly Shot[], frame: number) {
   const now = shotIndexAt(shots, frame);
   const index = now >= 0 && now + 1 < shots.length && frame >= moveStart(shots, now + 1) ? now + 1 : now;
   const since = index < 0 ? -Infinity : moveStart(shots, index);
-  return { index, since, isMoving: frame < since + MOVE_FRAMES - 1 };
+  return { index, since, isMoving: frame < since + MOVE_FRAMES - 1 && transitionOf(shots[index]) !== "cut" };
+}
+
+/** A fade, a slide or a zoom on its way. First the old picture leaves, then the new one arrives. */
+export interface Passage {
+  name: Exclude<Transition, "cut">;
+  isLeaving: boolean;
+  /** How much of the picture that is leaving or arriving is there, from 0 to 1. */
+  seen: number;
+}
+export function passageAt(shots: readonly Shot[], frame: number): Passage | null {
+  const { index, since, isMoving } = movingInto(shots, frame);
+  const name = transitionOf(shots[index]);
+  if (!isMoving || !name || name === "cut") return null;
+  const step = (2 * (frame - since + 1)) / MOVE_FRAMES;
+  return step <= 1 ? { name, isLeaving: true, seen: 1 - step } : { name, isLeaving: false, seen: settle(step - 1) };
+}
+
+const isSameBox = (a: Box, b: Box) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+/** The same for the speaker, who stays if the window does. */
+export function speakerPassage(shots: Shots, frame: number): Passage | null {
+  const passage = passageAt(shots, frame);
+  if (!passage) return null;
+  const { index, since } = movingInto(shots, frame);
+  return isSameBox(cameraAt(shots, since - 1).window, shots.stage.layouts[shots[index]!.layout].speaker) ? null : passage;
 }
 
 /** How far a move is that began at `since`, from 0 to 1. */
@@ -320,6 +354,18 @@ export function cameraAt(shots: Shots, frame: number): Camera {
   if (!isMoving) return goal;
   const moved = moveShare(frame, since);
   const from = cameraAt(shots, since - 1);
+  const passage = speakerPassage(shots, frame);
+  if (passage) {
+    // The window never travels from one place to the other, so it cannot cut a face on the way.
+    const { window, zoom, opacity } = passage.isLeaving ? from : goal;
+    const gone = 1 - passage.seen;
+    return {
+      window,
+      zoom: passage.name === "zoom" ? zoom * (1 + ZOOM * gone) : zoom,
+      opacity: opacity * passage.seen,
+      ...(passage.name === "slide" ? { shift: (passage.isLeaving ? -1 : 1) * SLIDE * shots.stage.width * gone } : {}),
+    };
+  }
   const mix = (a: number, b: number) => a + (b - a) * moved;
   return {
     window: {
@@ -344,6 +390,11 @@ export function panelAt(shots: Shots, frame: number): (NonNullable<LayoutPlan["p
   if (!isMoving) return goal && { ...goal, opacity: 1 };
   const moved = moveShare(frame, since);
   const from = panelAt(shots, since - 1);
+  const passage = passageAt(shots, frame);
+  if (passage && !(from && goal && isSameBox(from, goal))) {
+    if (passage.isLeaving) return from && { ...from, opacity: from.opacity * passage.seen };
+    return goal && { ...goal, opacity: passage.seen };
+  }
   if (!from) return goal && { ...goal, opacity: moved };
   if (!goal) return { ...from, opacity: from.opacity * (1 - moved) };
   const mix = (a: number, b: number) => a + (b - a) * moved;

@@ -26,7 +26,9 @@ Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for ea
 - [ ] **U.9 Keyframes.** Up to 20 for the storyboard and 6 for each part of the plan.
 - [ ] **U.10 Compare with the reference.** The stills of the style in the check for faults. Limits unchanged: 36 stills, 6 fixes, two looks.
 - [ ] **U.11 Whisper on Modal.** In the image, checked by `scripts/check-container.ts`. Selectable for each project.
-- [ ] **U.12 Music and transitions.** One uploaded piece of music, lowered under speech, and the four named transitions.
+- [x] **U.12 Music and transitions.** One uploaded piece of music, lowered under speech, and the four named transitions.
+  - Schema: `music` in the document and `transition` in a scene, both optional, with `set_music` and `update_music`. Old documents draw and sound as before. Migration `0014_music`: `project_assets.rights_confirmed_at`, the audio types, and new versions of `create_asset` and `hide_asset`. Apply it before the web app that uses it. No env change. Instructions `director-11`.
+  - Still open: the exact signed size and type of the three audio types on real R2 (SPEC.md §6.6).
 - [ ] **U.13 Measure.** By the owner: the same raw clips with Sonnet 5.6 and Opus 5.6, compared with `pnpm runs:report`.
 
 ## Auto Edit

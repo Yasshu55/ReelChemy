@@ -215,6 +215,9 @@ export const LINE_SHAPES = ["rising", "falling", "flat", "peak", "dip", "late"] 
 const LineShapeSchema = z.enum(LINE_SHAPES);
 /** What a speaker counts. The app counts the chapters itself. */
 export const CHAPTER_UNITS = ["step", "part", "tip", "reason", "rule", "skill", "mistake", "question", "lesson", "myth"] as const;
+/** How a scene can begin. Without one of these the layouts glide into each other. */
+export const TRANSITIONS = ["cut", "fade", "slide", "zoom"] as const;
+const TransitionSchema = z.enum(TRANSITIONS);
 /** Clips that share the picture in the layout cover. */
 export const MAX_FULL_CLIPS = 3;
 
@@ -407,6 +410,8 @@ const sceneFields = {
     .max(8),
   /** An earlier scene whose object comes back. */
   returnsTo: IdSchema.nullable(),
+  /** Missing in older documents, and where the usual move is right. */
+  transition: TransitionSchema.optional(),
 };
 
 /** The rules that need nothing but the scene. */
@@ -474,6 +479,16 @@ function checkScene(
 export const SceneSchema = z.strictObject({ id: IdSchema, ...sceneFields }).superRefine(checkScene);
 
 /* ------------------------------ The document ------------------------------ */
+
+/** One piece of music of the user, under the speech (SPEC.md §7.9). */
+export const MusicSchema = z.strictObject({
+  assetId: z.uuid(),
+  /** 1 is as loud as the worker made the file, which is quieter than a voice. */
+  volume: z.number().min(0.05).max(1),
+  /** The share of the volume that goes away while words are spoken. */
+  duck: z.number().min(0).max(1),
+});
+export const DEFAULT_MUSIC = { volume: 0.6, duck: 0.7 } as const;
 
 const FocusPointSchema = z.strictObject({
   x: z.number().int().min(0).max(100),
@@ -584,6 +599,7 @@ export const EdlV1Schema = z
     views: z.array(ViewSchema).max(MAX_SHOTS).refine((views) => overlapIndexes(views).length === 0, { error: "views overlap" }).optional(),
     facts: z.array(FactSchema).max(100).optional(),
     scenes: z.array(SceneSchema).max(MAX_SCENES).optional(),
+    music: MusicSchema.optional(),
   })
   .superRefine((edl, ctx) => {
     const lists = {
@@ -747,7 +763,8 @@ export const TitleOverlayPatchSchema = z
   .refine(hasAnyField, nonEmpty);
 
 export const ScenePatchSchema = z
-  .strictObject(sceneFields)
+  /** Null brings the usual move back. */
+  .strictObject({ ...sceneFields, transition: TransitionSchema.nullable() })
   .partial()
   .refine(hasAnyField, nonEmpty);
 
@@ -824,6 +841,16 @@ export const EdlOperationSchema = z.discriminatedUnion("op", [
     focus: FocusPointSchema.nullable(),
   }),
   z.strictObject({
+    op: z.literal("set_music"),
+    /** Null takes it out. */
+    music: MusicSchema.nullable(),
+  }),
+  z.strictObject({
+    op: z.literal("update_music"),
+    /** Only what changes, so that two quick changes never undo each other. */
+    patch: MusicSchema.omit({ assetId: true }).partial().refine(hasAnyField, nonEmpty),
+  }),
+  z.strictObject({
     op: z.literal("add_scene"),
     /** `returnsTo` may be "op:3" for a scene that operation 3 adds. */
     scene: z.strictObject(sceneFields).superRefine(checkScene),
@@ -854,6 +881,8 @@ export type UserField = z.infer<typeof UserFieldSchema>;
 export type Fact = z.infer<typeof FactSchema>;
 export type SceneElement = z.infer<typeof SceneElementSchema>;
 export type Scene = z.infer<typeof SceneSchema>;
+export type Transition = (typeof TRANSITIONS)[number];
+export type Music = z.infer<typeof MusicSchema>;
 export type WordToken = z.infer<typeof WordTokenSchema>;
 export type KeepSegment = z.infer<typeof KeepSegmentSchema>;
 export type CaptionStyle = z.infer<typeof CaptionStyleSchema>;

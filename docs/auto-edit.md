@@ -99,7 +99,7 @@ Use one visual system per video. Start with warm grid paper, ink text, rounded s
 
 Use four layouts — full speaker, upper graphic over lower speaker, corner speaker and full graphic with continuous voice. Avoid covering faces, hands doing the demonstration or essential labels. Choose the least obstructed corner. If framing confidence is weak, use a contained shot and allow a manual focal point. Ease layout changes over roughly 8–12 frames at 30 fps. Allow a 5–10% punch-in for a real turn in the argument. Shorten or simplify movement when speech is fast.
 
-There are no sound effects anymore (removed on 26 December 2026). Keep B-roll muted. Analyze room noise and peaks on the uncut source. Offer reversible, duration-preserving cleanup with a matched-level listening comparison. Check the final mix for clipping and intelligibility. Any optional music comes from an authorized user upload. No music is required for the first build.
+There are no sound effects anymore (removed on 26 December 2026). The user can add one piece of music in the editor (SPEC.md §7.9). Keep B-roll muted. Analyze room noise and peaks on the uncut source. Offer reversible, duration-preserving cleanup with a matched-level listening comparison. Check the final mix for clipping and intelligibility. Any optional music comes from an authorized user upload. No music is required for the first build.
 
 ## 4. How the app and skill fit together
 

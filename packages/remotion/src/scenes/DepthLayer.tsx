@@ -6,7 +6,7 @@ import { SANS_SPACING } from "../measure.ts";
 import { type Depth, isGiantUpper, LETTERS, writeGiant } from "./depth.ts";
 import { planFilm, type Reel, type Take } from "./film.ts";
 import { Picture } from "./SpeakerLayer.tsx";
-import { arrive, shotIndexAt, type Shots } from "./stage.ts";
+import { arrive, movingInto, passageAt, shotIndexAt, type Shots } from "./stage.ts";
 
 const DIM_FRAMES = 9;
 const LEAVE_FRAMES = 5;
@@ -36,13 +36,16 @@ export function DepthLayer({
   const { theme } = shots.stage;
   const index = shotIndexAt(shots, frame);
   const current = shots[index];
+  // With a fade, a slide or a zoom into the next scene, the words go with the picture.
+  const passage = movingInto(shots, frame).index === index ? null : passageAt(shots, frame);
+  const left = passage ? (passage.isLeaving ? passage.seen : 0) : 1;
   const isGiant = current?.scene?.elements[0]?.kind === "giant";
   // Always there, so that the videos can load before their scene.
   return (
     <>
       {depth.scenes.map(({ shot, url, reels, ...giant }) => {
         const isNow = shot.startFrame <= frame && frame < shot.endFrame;
-        const stays = Math.min(1, (shot.endFrame - frame) / LEAVE_FRAMES);
+        const stays = Math.min(left, (shot.endFrame - frame) / LEAVE_FRAMES);
         const dark = isNow ? theme.giant.dim * Math.min(arrive(frame, shot.startFrame, DIM_FRAMES), stays) : 0;
         const level = Math.round(255 * (1 - dark));
         const color = theme.giant.color === "accent" ? theme.colors.accent : edl.captionStyle.textColor;

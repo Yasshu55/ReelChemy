@@ -16,6 +16,7 @@ const EDITS = [
   { title: "Your pictures as evidence", text: "A screenshot appears when you talk about it, with the right spot circled." },
   { title: "Motion graphics", text: "Bars, counters, lists and cards, built only from the numbers and words you said." },
   { title: "Stock clips", text: "Footage that matches your sentence, with the credits ready to copy." },
+  { title: "Your own music", text: "Add a track in the editor. It gets quieter by itself while you speak." },
 ];
 
 const QUESTIONS = [

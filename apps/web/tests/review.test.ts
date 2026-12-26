@@ -111,6 +111,12 @@ describe("in words", () => {
     expect(chapter[0]).toEqual({ label: "New part", text: expect.stringMatching(/^“.+”, counted as a step$/) });
   });
 
+  it("says how a scene begins, if somebody chose it", () => {
+    const scene = sceneOf(chart!)!;
+    expect(describeScene(scene, edited, () => "").some(({ label }) => label === "Begins")).toBe(false);
+    expect(describeScene({ ...scene, transition: "slide" }, edited, () => "")).toContainEqual({ label: "Begins", text: "Slides in from the right." });
+  });
+
   it("says that the drawn paper is not the user's, and how the picture moves", () => {
     expect(linesOf(paper!).Picture).toContain("shows none of yours");
     expect(linesOf(opening!)).toEqual({ You: "You fill the picture.", Movement: "A slow move closer from “evenings”." });

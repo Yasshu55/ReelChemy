@@ -3,6 +3,7 @@ import { AbsoluteFill, Html5Audio, OffthreadVideo, Sequence } from "remotion";
 import { CaptionLayer } from "./captions/CaptionLayer.tsx";
 import { usesDesignFonts } from "./fonts.ts";
 import { LoadFonts } from "./LoadFonts.tsx";
+import { Music } from "./Music.tsx";
 import { Titles } from "./overlays/Titles.tsx";
 import type { AssetFiles } from "./scenes/Picture.tsx";
 import type { Reel } from "./scenes/film.ts";
@@ -20,6 +21,8 @@ export type TalkingHeadProps = {
   videoUrl: string;
   /** The WAV from buildAudioTrack for this same edl, not the source audio. */
   audioUrl: string;
+  /** The file of `edl.music`. The editor says so if it is missing, and an export refuses. */
+  musicUrl?: string | undefined;
   /** Player only. Without it, Remotion logs the signed URL on an error. */
   onVideoError?: () => void;
   /** The project's pictures that the scenes use, by asset ID. */
@@ -60,6 +63,7 @@ export function TalkingHeadComp({
   edl,
   videoUrl,
   audioUrl,
+  musicUrl,
   onVideoError,
   assets,
   cutouts,
@@ -109,6 +113,7 @@ export function TalkingHeadComp({
         pauseWhenBuffering
         acceptableTimeShiftInSeconds={MAX_DRIFT_SECONDS}
       />
+      {edl.music && musicUrl && <Music edl={edl} url={musicUrl} />}
     </AbsoluteFill>
   );
 }
