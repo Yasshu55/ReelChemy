@@ -1,5 +1,5 @@
 // What the dashboard says about an automatic edit, step by step.
-import { usedAssets } from "@reelchemy/edl";
+import { type EdlV1, usedAssets } from "@reelchemy/edl";
 import type { EditChecks } from "./check";
 import { describeFailure } from "./ingest-client";
 import type { Project } from "./project-client";
@@ -87,11 +87,22 @@ export function describeLook({ skipped, stills, found, fixed }: EditChecks): str
   return `${looked} and found ${problems}. ${fixed === 0 ? "None" : fixed === 1 ? "One" : fixed} could be fixed, so please watch the video before you publish it.`;
 }
 
+export interface Credit {
+  credit: string;
+  url: string | null;
+}
+
 /** Who made the library files that the video shows. For the text of the post. */
-export function creditsOf({ assets, current }: Pick<Project, "assets" | "current">): { credit: string; url: string | null }[] {
+export function creditsOf({ assets, current }: Pick<Project, "assets"> & { current: { edl: EdlV1 } | null }): Credit[] {
   const used = new Set(current ? usedAssets(current.edl).map(({ assetId }) => assetId) : []);
   const shown = assets.filter(({ id, credit }) => used.has(id) && credit !== null);
+  // Two files of one author are two credits, because each has its own page. The
+  // older library, Coverr, asks for one line only.
+  const keyOf = ({ credit, url }: Credit) => (url?.startsWith("https://commons.wikimedia.org/") ? `${credit} ${url}` : credit);
   return shown
     .map(({ credit, sourceUrl }) => ({ credit: credit!, url: sourceUrl }))
-    .filter(({ credit }, index, list) => list.findIndex((one) => one.credit === credit) === index);
+    .filter((one, index, list) => list.findIndex((other) => keyOf(other) === keyOf(one)) === index);
 }
+
+/** One line each, with the page that names the licence. CC BY asks for both. */
+export const creditLines = (credits: readonly Credit[]) => credits.map(({ credit, url }) => (url ? `${credit}: ${url}` : credit)).join("\n");

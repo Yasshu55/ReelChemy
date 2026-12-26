@@ -55,19 +55,19 @@ const { readyProject, newUser, show, edit } = tools;
 let folder = "";
 let png: Buffer;
 let jpeg: Buffer;
-/** Too large, too long, with sound, and at another frame rate. */
+/** Too large, too long, with sound, and at another frame rate. Blue in the middle, red before and after. */
 let clip: Buffer;
 beforeAll(async () => {
   folder = await mkdtemp(path.join(os.tmpdir(), "reelchemy-assets-"));
   // Left half red, right half blue, so that a turn can be seen.
   const picture = ["-f", "lavfi", "-i", "color=red:s=60x40", "-f", "lavfi", "-i", "color=blue:s=60x40", "-filter_complex", "hstack", "-frames:v", "1"];
-  const film = path.join(folder, "film.mp4");
-  await ffmpeg(["-f", "lavfi", "-i", "color=blue:s=2560x1440:r=10:d=9", "-f", "lavfi", "-i", "sine=d=9", "-c:v", "libx264", "-preset", "ultrafast", "-shortest", film]);
+  const film = path.join(folder, "film.webm");
+  await ffmpeg(["-f", "lavfi", "-i", "color=red:s=2560x1440:r=5:d=4,format=yuv420p[a];color=blue:s=2560x1440:r=5:d=8[b];color=red:s=2560x1440:r=5:d=4[c];[a][b][c]concat=n=3", "-f", "lavfi", "-i", "sine=d=16", "-c:v", "libvpx", "-deadline", "realtime", "-cpu-used", "8", "-b:v", "1M", "-c:a", "libopus", "-shortest", film]);
   clip = await readFile(film);
   const files = ["a.png", "a.jpg"].map((name) => path.join(folder, name)) as [string, string];
   await Promise.all([ffmpeg([...picture, files[0]]), ffmpeg([...picture, "-q:v", "2", files[1]])]);
   [png, jpeg] = await Promise.all([readFile(files[0]), readFile(files[1])]);
-});
+}, 60_000);
 afterAll(async () => {
   await rm(folder, { recursive: true, force: true });
   await client.close();
@@ -191,6 +191,9 @@ const STORE = `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`;
 let stored: Map<string, { body: Buffer; type: string; etag: string }>;
 let dispatched: (Job & { deadline: string; assetId: string })[] = [];
 let onDispatch: () => number;
+const AGENT = "ReelChemy/1.0 (https://app.example/contact)";
+/** Wikimedia answers this often that it is busy, and for how long. */
+let busy: string[] = [];
 beforeEach(() => {
   stored = new Map();
   dispatched = [];
@@ -204,8 +207,10 @@ beforeEach(() => {
     if (url.pathname === "/api/webhooks/worker/asset") {
       return respond(() => receiveAssetEvent(new Request(url, init as RequestInit), { env, db }));
     }
-    if (url.host === "cdn.coverr.co") {
-      expect(new Headers(init?.headers).has("authorization")).toBe(false);
+    if (url.host === "upload.wikimedia.org") {
+      const headers = new Headers(init?.headers);
+      expect([headers.has("authorization"), headers.get("user-agent")]).toEqual([false, AGENT]);
+      if (busy.length > 0) return new Response(null, { status: 429, headers: { "retry-after": busy.shift()! } });
       return url.pathname.endsWith("/moved.mp4")
         ? new Response(null, { status: 302, headers: { location: "https://evil.example/a.mp4" } })
         : new Response(new Uint8Array(clip), { headers: { "content-length": String(clip.length) } });
@@ -289,12 +294,13 @@ async function readyAsset(project: Project, file = png, type = "image/png") {
   return id;
 }
 /** A scene must last a second, so it also needs the first word. */
-const sceneWith = (assetId: string): EdlOperation[] => [{ op: "toggle_words_deleted", wordIds: ["w_0001"], deleted: false }, {
+type NewScene = Extract<EdlOperation, { op: "add_scene" }>["scene"];
+const sceneWith = (assetId: string, change: Partial<NewScene> = {}): EdlOperation[] => [{ op: "toggle_words_deleted", wordIds: ["w_0001"], deleted: false }, {
   op: "add_scene",
   scene: {
     firstWordId: "w_0001", lastWordId: "w_0002", purpose: "Show the invoices", layout: "split",
     framing: { move: "hold", wordId: null }, heading: null,
-    elements: [{ kind: "asset", version: 1, assetId, treatment: "card" }], reveals: [], returnsTo: null,
+    elements: [{ kind: "asset", version: 1, assetId, treatment: "card" }], reveals: [], returnsTo: null, ...change,
   },
 }];
 
@@ -346,12 +352,12 @@ it("takes a picture from the upload into a saved edit and its export", async () 
 
 it("makes a clip from a library fit the video", async () => {
   const project = await readyProject();
-  const fetchClip = async (fileUrl: string) => {
+  const fetchClip = async (fileUrl: string, userAgent: string | undefined = AGENT) => {
     const [id, jobId] = [randomUUID(), randomUUID()];
     const deadline = new Date(Date.now() + 60_000);
     const stock = {
       id, jobId, deadline, userId: project.user.id, projectId: project.id, contentType: "video/mp4" as const, fileUrl,
-      description: "typing on laptop", credit: "Videos by Coverr (coverr.co)", sourceUrl: "https://coverr.co/videos/x",
+      description: "typing on laptop", credit: "Ann, CC0, via Wikimedia Commons", sourceUrl: "https://commons.wikimedia.org/wiki/File:X.webm",
     };
     expect(await createStock(db, stock)).toBe(true);
     expect(await createStock(db, stock)).toBe(false);
@@ -360,29 +366,74 @@ it("makes a clip from a library fit the video", async () => {
       headers: { "content-type": "video/mp4", "if-none-match": "*" },
     });
     await work({
-      jobId, projectId: project.id, assetId: id, contentType: "video/mp4", stockUrl: fileUrl, outputUrl,
+      jobId, projectId: project.id, assetId: id, contentType: "video/mp4", stockUrl: fileUrl, userAgent, outputUrl,
       callbackUrl: `${env.APP_ORIGIN}/api/webhooks/worker/asset`, deadline: deadline.toISOString(),
     });
     return id;
   };
-  const id = await fetchClip("https://cdn.coverr.co/videos/a/1080p.mp4?download=true");
-  expect(await rowOf(id)).toMatchObject({ status: "ready", width: 1920, height: 1080, durationMs: 8_000, origin: "stock" });
+  const id = await fetchClip("https://upload.wikimedia.org/a.webm");
+  expect(await rowOf(id)).toMatchObject({ status: "ready", width: 1920, height: 1080, durationMs: 4_000, origin: "stock" });
   const [view] = await assetsOf(project);
-  expect(view).toMatchObject({ id, origin: "stock", credit: "Videos by Coverr (coverr.co)", url: expect.stringContaining("/clip.mp4?") });
+  expect(view).toMatchObject({ id, origin: "stock", credit: "Ann, CC0, via Wikimedia Commons", url: expect.stringContaining("/clip.mp4?") });
   const file = path.join(folder, "made.mp4");
   await writeFile(file, Buffer.from(await (await fetch(view!.url!)).arrayBuffer()));
   expect(await probeMedia(worker, file, { signal: AbortSignal.timeout(20_000) }).catch((error: { code: string }) => error.code)).toBe("no_audio");
 
+  // The middle of it, where Wikimedia takes its still from.
+  for (const at of ["0", "3.9"]) {
+    const pixel = path.join(folder, `pixel-${at}.raw`);
+    await ffmpeg(["-ss", at, "-i", file, "-frames:v", "1", "-vf", "scale=1:1,format=rgb24", "-f", "rawvideo", pixel]);
+    const [red, , blue] = await readFile(pixel);
+    expect(blue, at).toBeGreaterThan(200);
+    expect(red, at).toBeLessThan(50);
+  }
+
+  // The older form of the free video formats, and a server that is busy for a moment.
+  const ogv = path.join(folder, "film.ogv");
+  await ffmpeg(["-f", "lavfi", "-i", "testsrc2=s=640x480:r=25:d=2", "-c:v", "libtheora", ogv]);
+  clip = await readFile(ogv);
+  busy = ["0"];
+  expect(await rowOf(await fetchClip("https://upload.wikimedia.org/b.ogv"))).toMatchObject({ status: "ready", width: 640, height: 480, durationMs: 2_000 });
+  // A long one, with few places to jump to.
+  await ffmpeg(["-y", "-f", "lavfi", "-i", "testsrc2=s=640x480:r=25:d=60", "-c:v", "libtheora", "-g", "250", ogv]);
+  clip = await readFile(ogv);
+  expect(await rowOf(await fetchClip("https://upload.wikimedia.org/g.ogv"))).toMatchObject({ status: "ready", durationMs: 4_000 });
+  // It is asked for too long, or too often.
+  busy = ["3600"];
+  expect(await rowOf(await fetchClip("https://upload.wikimedia.org/c.ogv"))).toMatchObject({ status: "failed", errorCode: "download_download_failed" });
+  expect(busy).toEqual([]);
+  // Without a name nothing is fetched.
+  expect(await rowOf(await fetchClip("https://upload.wikimedia.org/d.ogv", "curl/8"))).toMatchObject({ status: "failed", errorCode: "asset_invalid_job" });
+  // Too short for a scene.
+  await ffmpeg(["-y", "-f", "lavfi", "-i", "testsrc2=s=640x480:r=25:d=1", "-c:v", "libtheora", ogv]);
+  clip = await readFile(ogv);
+  expect(await rowOf(await fetchClip("https://upload.wikimedia.org/e.ogv"))).toMatchObject({ status: "failed", errorCode: "asset_bad_output" });
+
   // Another host, plain HTTP, a redirect, and a file that is no video.
-  for (const url of ["https://evil.example/a.mp4", "http://cdn.coverr.co/a.mp4", "https://cdn.coverr.co/moved.mp4"]) {
+  for (const url of ["https://evil.example/a.webm", "https://cdn.coverr.co/a.mp4", "http://upload.wikimedia.org/a.webm", "https://upload.wikimedia.org/moved.mp4"]) {
     expect(await rowOf(await fetchClip(url)), url).toMatchObject({ status: "failed" });
   }
   clip = Buffer.from("not a video");
-  const broken = await fetchClip("https://cdn.coverr.co/videos/b/1080p.mp4");
+  const broken = await fetchClip("https://upload.wikimedia.org/f.webm");
   expect(await rowOf(broken)).toMatchObject({ status: "failed" });
   // The user cannot start it again, because it is not an upload.
   expect(await start(project, broken)).toMatchObject({ status: 409, error: "stock_failed" });
 }, 60_000);
+
+it("still plays and exports a clip that came from Coverr", async () => {
+  const project = await readyProject();
+  const id = randomUUID();
+  await db.insert(projectAssets).values({
+    id, projectId: project.id, userId: project.user.id, requestId: id, status: "ready", origin: "stock", description: "typing on laptop", contentType: "video/mp4",
+    rawKey: "https://cdn.coverr.co/videos/a/1080p.mp4", expectedBytes: 0, normalizedKey: `derived/${project.id}/${id}/clip.mp4`, normalizedBytes: 9, width: 1920, height: 1080, durationMs: 8_000,
+    credit: "Videos by Coverr (coverr.co)", sourceUrl: "https://coverr.co/videos/x",
+  });
+  expect(await assetsOf(project)).toMatchObject([{ id, credit: "Videos by Coverr (coverr.co)", durationMs: 8_000, url: expect.stringContaining("/clip.mp4?") }]);
+  const elements = [{ kind: "clip" as const, version: 1 as const, assetId: id, treatment: "full" as const }];
+  expect(await edit(project, patchOf(...sceneWith(id, { layout: "cover", elements })))).toMatchObject({ status: 200 });
+  const job = await tools.startJob(project, { versionId: await tools.head(project.id) });
+  expect(job.assets).toMatchObject([{ assetId: id, contentType: "video/mp4", durationMs: 8_000, credit: "Videos by Coverr (coverr.co)" }]);
+});
 
 it("lets only the owner add, use and remove pictures", async () => {
   const [project, other] = [await readyProject(), await readyProject()];

@@ -87,11 +87,11 @@ The model says what a line needs, as search words and one of two kinds. The serv
 | Order | Source | Used for | Terms, read on 24 December 2026 |
 |---|---|---|---|
 | 1 | The user's own pictures and clips | Anything they fit | The user's responsibility |
-| 2 | Coverr videos | General lines: an office, a runner, money | Free key at once, 50 requests an hour. Its license names video editors as an allowed use. The app shows one "Videos by Coverr" link, and a post made with a clip credits "Videos by Coverr (coverr.co)" in its description |
-| 3 | Wikimedia Commons | Named people, places, products | Only public domain, CC0 and CC BY. The credit is stored and offered as text for the post |
+| 2 | Wikimedia Commons, photos and videos | General lines, and named people, places and products | Only public domain, CC0 and CC BY. The credit is stored and offered as text for the post. The user can also show it at the end of the video |
 
-- Pexels gives out no new API keys at the moment. The search sits behind one small interface, so it or another source can be added later.
-- From Coverr only free clips are used, and none marked as made by AI. Search results are kept for an hour to stay within the limit.
+- Coverr was a second source until ticket U.6. Its clips in older videos stay and play as before.
+- Wikimedia is asked with one request after another. Answers are kept in the database for 24 hours.
+- Of a long video, 4 seconds from its middle are taken. The still that the model saw is from there too.
 - **Not copied automatically:** clips from YouTube, Instagram, news sites or films. Whoever published them owns them, and using them can get the user's video taken down. PunchEdit does fetch such material, and tells its users to use other sources for ads. The user can upload such a clip and decide for themselves.
 - A line without a good match gets a graphic or the speaker, not a weak clip.
 - B-roll must not pass for evidence. A stock photo is never shown as the real person, event or result.
@@ -124,7 +124,7 @@ Each ticket ends with tests, looked-at frames and a commit.
 
 1. **CF.1 Default style and stage.** Style definition, layouts, caption block, marks. `figure`, `list`, `steps` and `card`.
 2. **CF.2 Pictures as evidence.** Several pictures, focus, dim, circle, zoom, compare. The model looks at the pictures. Sonnet and Opus to choose from.
-3. **CF.3 B-roll.** Coverr first, then Wikimedia Commons. Moving clips in scenes.
+3. **CF.3 B-roll.** From Coverr and Wikimedia Commons, and since U.6 only from Wikimedia Commons. Moving clips in scenes.
 4. **CF.4 Rhythm and sound.** Gentle pauses, the new sounds, checks for the change of layout.
 5. **CF.5 Automatic process.** Store the request, run every step by itself, start the MP4, recover from failures.
 6. **CF.6 Start box and progress** on the dashboard, with captions only.

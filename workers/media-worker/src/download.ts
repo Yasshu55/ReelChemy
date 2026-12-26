@@ -2,6 +2,7 @@
 import { createWriteStream } from "node:fs";
 import { Readable, Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { setTimeout } from "node:timers/promises";
 import type { WorkerEnv } from "./env.ts";
 import type { ReadableStream } from "node:stream/web";
 
@@ -19,11 +20,14 @@ type DownloadErrorCode =
 
 export class DownloadError extends Error {
   readonly code: DownloadErrorCode;
+  /** How long a busy server wants to be left alone. Undefined if it was not that. */
+  readonly retryAfterMs: number | undefined;
 
-  constructor(code: DownloadErrorCode) {
+  constructor(code: DownloadErrorCode, retryAfterMs?: number) {
     super(`download ${code}`);
     this.name = "DownloadError";
     this.code = code;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
@@ -74,7 +78,8 @@ async function save(url: URL, destination: string, { headers, maxBytes, check, s
     });
     if (response.status !== 200 || !response.body) {
       await response.body?.cancel();
-      throw new DownloadError(codeFor(response.status));
+      const isBusy = response.status === 429 || response.status === 503;
+      throw new DownloadError(codeFor(response.status), isBusy ? (Number(response.headers.get("retry-after")) || 0) * 1_000 : undefined);
     }
     const problem = check(response.headers);
     if (problem) {
@@ -105,26 +110,44 @@ async function save(url: URL, destination: string, { headers, maxBytes, check, s
   }
 }
 
+const MAX_ATTEMPTS = 3;
+const FIRST_WAIT_MS = 2_000;
+/** Longer than this no video waits for one clip. */
+const MAX_WAIT_MS = 30_000;
+
 /**
  * Downloads a file that anyone can read, from one of a few hosts. A redirect
- * is refused, because it could lead anywhere.
+ * is refused, because it could lead anywhere. A busy server is asked again,
+ * after the time it names.
  *
  * @param destination a new file. The caller deletes its folder.
  */
 export async function downloadPublic(
   address: string,
   destination: string,
-  { hosts, maxBytes, signal }: { hosts: readonly string[]; maxBytes: number; signal: AbortSignal },
+  { hosts, userAgent, maxBytes, signal }: { hosts: readonly string[]; userAgent: string; maxBytes: number; signal: AbortSignal },
 ): Promise<void> {
   const url = URL.canParse(address) ? new URL(address) : null;
   const isAllowed = url?.protocol === "https:" && hosts.includes(url.host) && url.username === "" && url.password === "";
   if (!url || !isAllowed) throw new DownloadError("url_not_allowed");
-  await save(url, destination, {
-    headers: { "user-agent": "video-editor/1.0" },
-    maxBytes,
-    check: (headers) => (Number(headers.get("content-length") ?? 0) > maxBytes ? "size_mismatch" : null),
-    signal,
-  });
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      await save(url, destination, {
+        headers: { "user-agent": userAgent },
+        maxBytes,
+        check: (headers) => (Number(headers.get("content-length") ?? 0) > maxBytes ? "size_mismatch" : null),
+        signal,
+      });
+      return;
+    } catch (error) {
+      if (!(error instanceof DownloadError) || error.retryAfterMs === undefined || attempt >= MAX_ATTEMPTS) throw error;
+      const wait = Math.max(error.retryAfterMs, FIRST_WAIT_MS * 2 ** (attempt - 1));
+      if (wait > MAX_WAIT_MS) throw error;
+      await setTimeout(wait, undefined, { signal }).catch(() => {
+        throw new DownloadError("aborted");
+      });
+    }
+  }
 }
 
 /** @param destination a new file. The caller deletes its folder. */

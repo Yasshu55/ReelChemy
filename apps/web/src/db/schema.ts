@@ -329,6 +329,17 @@ export const styleRules = pgTable(
   (t) => [unique().on(t.userId, t.styleId, t.rule)],
 );
 
+/**
+ * What Wikimedia Commons answered, for a day. Shared by all users, because it
+ * holds nothing about anybody. An expired row is written over, never deleted.
+ */
+export const stockSearches = pgTable("stock_searches", {
+  /** A hash of the search. */
+  key: text().primaryKey(),
+  answer: jsonb().notNull(),
+  expiresAt: timestamptz().notNull(),
+});
+
 /** The way of one project from upload to MP4 without a click. */
 export const editRuns = pgTable(
   "edit_runs",

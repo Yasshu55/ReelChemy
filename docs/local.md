@@ -77,7 +77,7 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `LLM_VISION` | web | S8 | Optional, `true` or `false`: whether the one model can see. Default `true` for `anthropic` and `local-cli`, else `false` |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | web | 3.1, S8 | Only the keys of the chosen vendors are needed |
 | `ALLOW_LOCAL_CLI_LLM` | web, local AI | 3.2 | Development only. Must be exactly `true` for `LLM_PROVIDER=local-cli` |
-| `COVERR_API_KEY` | web | CF.3 | Optional. Clips for the automatic edit. Without it only photos from Wikimedia Commons are used |
+| `WIKIMEDIA_CONTACT` | web | U.6 | Optional. An email address or an `https` address. Photos and clips for the automatic edit come from Wikimedia Commons, which asks each program to name a contact. It is sent with every search and download. Without it nothing is searched. The web app passes it to the worker with each job, so Modal needs no setting for it |
 | `LOCAL_CLI_PATH` | local AI | 3.2 | Optional. Full path of `claude.exe` if it is not on PATH |
 | `LOCAL_CLI_PORT` | web, local AI | 3.2 | Optional, default 4101 |
 | `LANGFUSE_BASE_URL`, `LANGFUSE_PROJECT_ID`, `LANGFUSE_SECRET_KEY` | web | 3.4 | Optional, all three or none. Sends tokens, cost, time and result of each AI edit to Langfuse, never any text. The base URL depends on your region |

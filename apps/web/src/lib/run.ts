@@ -11,7 +11,7 @@ import { RUN_FORMATS, RUN_MODES, RUN_PACES } from "../db/schema";
 import { DEFAULT_STYLE, findStyle } from "../styles";
 import { requireAuth } from "./auth";
 import { checkEdit, settle } from "./check";
-import { startFootage, waitForAssets } from "./footage";
+import { fetchFootage, findFootage, type Found, waitForAssets } from "./footage";
 import { HttpError, readJson } from "./http";
 import { type IngestContext, parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH, MAX_TAG_LENGTH } from "./limits";
@@ -28,7 +28,7 @@ import { beginRender } from "./render";
 import { drawStills } from "./stills";
 import { recordWorkerTime } from "./telemetry";
 
-/** How long the pictures of the user, and later the clips, may take. */
+/** How long the pictures of the user may take, and later the download of the clips. */
 const PICTURES_WAIT_MS = 90_000;
 const CLIPS_WAIT_MS = 200_000;
 
@@ -178,7 +178,8 @@ async function makeEdit(
       requestId,
       versionId: project.currentEdlVersionId,
       wish: run.wish,
-      findsClips: run.footage,
+      // Without a contact for Wikimedia nothing can be found, and the plan should know.
+      findsClips: run.footage && context.env.WIKIMEDIA_CONTACT !== undefined,
       thinks: true,
       ...(story ? { story } : {}),
     });
@@ -196,13 +197,15 @@ async function makeEdit(
   const groups = plan.groups.filter((group) => accepted.has(group.id));
   if (plan.footage) {
     const clips = newRun();
+    let found: Found[] = [];
     try {
-      await startFootage(context, owner, { groups, footage: plan.footage, edl: base.edl, llm, run: clips });
+      found = await findFootage(context, { groups, footage: plan.footage, edl: base.edl, llm, run: clips });
     } finally {
       await recordRun(planning, payer, llm, clips, null);
     }
+    await fetchFootage(context, owner, found, CLIPS_WAIT_MS);
   }
-  const assets = plan.footage ? await waitForAssets(context, owner, CLIPS_WAIT_MS) : await listAssets(db, userId, projectId);
+  const assets = await listAssets(db, userId, projectId);
 
   const sees = { ...base, images: planImagesOf(assets) };
   const first = settle(sees, plan);

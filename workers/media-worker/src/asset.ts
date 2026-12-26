@@ -43,6 +43,8 @@ const InputSchema = z.union([
     ...shared,
     contentType: z.enum(["image/png", "image/jpeg", "video/mp4"]),
     stockUrl: z.url(),
+    /** Names the app and a contact, as the search did. Wikimedia asks for it. */
+    userAgent: z.string().max(300).regex(/^ReelChemy\/[\d.]+ \([\x21-\x7e]+\)$/),
   }),
 ]);
 
@@ -125,7 +127,7 @@ async function process(env: WorkerEnv, job: Job, signal: AbortSignal) {
     const file = path.join(directory, "source");
     const output = path.join(directory, "picture");
     if ("source" in input) await downloadSource(input.source, file, { allowedPrefix: rawStoragePrefix(env), signal });
-    else await downloadStock(input.stockUrl, file, contentType === "video/mp4" ? null : MAX_BYTES, signal);
+    else await downloadStock(input.stockUrl, file, input.userAgent, contentType === "video/mp4" ? null : MAX_BYTES, signal);
     if (isMusic(contentType)) {
       const { file: made, durationMs } = await normalizeMusic(env, contentType, file, directory, signal);
       await uploadOnce(env, made, { key: normalizedKey, url: outputUrl, contentType: "audio/mp4" }, { signal });

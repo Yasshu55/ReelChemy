@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { finishAsset } from "../apps/web/src/db/assets.ts";
 import { listRunReports } from "../apps/web/src/db/run-reports.ts";
-import { editRuns, edlVersions, pipelineRuns, projectAssets } from "../apps/web/src/db/schema.ts";
+import { editRuns, edlVersions, pipelineRuns, projectAssets, stockSearches } from "../apps/web/src/db/schema.ts";
 import { respond } from "../apps/web/src/lib/http.ts";
 import type { LlmProvider, LlmRequest } from "../apps/web/src/lib/llm/types.ts";
 import { showProject } from "../apps/web/src/lib/project-view.ts";
@@ -20,10 +20,11 @@ import { findStyle } from "../apps/web/src/styles/index.ts";
 import { CHECK_SYSTEM, CRITIC_SYSTEM, LOOK_SYSTEM, PICK_SYSTEM, STORY_SYSTEM, SYSTEM } from "../packages/editorial/src/index.ts";
 import { assetIdsOf, compileInitialEdl } from "../packages/edl/src/index.ts";
 import { STOCK_HOSTS as WORKER_HOSTS } from "../workers/media-worker/src/clip.ts";
+import { commonsVideo } from "./fixtures/commons.ts";
 import { DURATION_MS, idsOf, words } from "./fixtures/invoices.ts";
 import { goodAnswer, usage } from "./fixtures/plan.ts";
 
-const env = fakeEnv({ COVERR_API_KEY: "coverr-test-key" });
+const env = fakeEnv({ WIKIMEDIA_CONTACT: "https://app.example/contact" });
 const { client, db } = await createTestDb();
 afterAll(() => client.close());
 const tools = renderTools(env, db);
@@ -42,6 +43,7 @@ let picks: (number | null)[];
 let asked: LlmRequest[];
 let searches: string[];
 let clipOutcome: "ready" | "failed";
+let wikimedia: "up" | "down";
 /** One answer for each look at the finished edit, for the still of a scene. */
 let looks: ((question: string) => object)[];
 let stillsOutcome: "drawn" | "refused" | "broken";
@@ -70,16 +72,14 @@ const llm: LlmProvider = {
 
 const send: typeof fetch = async (input, init) => {
   const url = new URL(String(input));
-  if (url.host === "api.coverr.co") {
-    expect(new Headers(init?.headers).get("authorization")).toBe("Bearer coverr-test-key");
-    searches.push(url.searchParams.get("query")!);
-    const hit = (n: number) => ({
-      id: `clip${n}`, title: `Clip ${n}`, duration: 9, thumbnail: `https://cdn.coverr.co/${n}/thumbnail`,
-      urls: { mp4_download: `https://cdn.coverr.co/${n}/1080p.mp4?download=true` },
-    });
-    return Response.json({ hits: [hit(1), hit(2), { ...hit(3), urls: { mp4_download: "https://evil.example/3.mp4" } }, hit(4), hit(5)] });
+  if (url.host === "commons.wikimedia.org") {
+    // Without a time to come back, this ends the search at once.
+    if (wikimedia === "down") return new Response(null, { status: 429, headers: { "retry-after": "86400" } });
+    searches.push(url.searchParams.get("gsrsearch")!);
+    const pages = [1, 2, 3, 4, 5].map((n) => ({ index: n, ...commonsVideo({ name: `clip${n}.webm`, ...(n === 3 ? { thumb: "https://evil.example/3.jpg" } : {}) }) }));
+    return Response.json({ batchcomplete: true, query: { pages } });
   }
-  if (url.host === "cdn.coverr.co") return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg" } });
+  if (url.host === "upload.wikimedia.org") return new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg" } });
   if (url.pathname.endsWith("/stills.json")) {
     const job = tools.jobs.findLast(({ kind }) => kind === "stills") as unknown as { frames: number[] };
     return stillsOutcome === "broken" ? new Response("{}") : Response.json({ stills: job.frames.map(() => "AAAA") });
@@ -89,9 +89,9 @@ const send: typeof fetch = async (input, init) => {
   const response = await tools.send(input, init);
   const job = tools.jobs.at(-1)!;
   if (url.origin === env.WORKER_ORIGIN && job.kind === "asset") {
-    expect(job.stockUrl).toMatch(/^https:\/\/cdn\.coverr\.co\//);
+    expect(job.stockUrl).toMatch(/^https:\/\/upload\.wikimedia\.org\//);
     await finishAsset(db, job.jobId, 5, clipOutcome === "failed" ? { errorCode: "asset_failed" } : {
-      normalizedKey: `derived/${job.projectId}/${job.jobId}/clip.mp4`, bytes: 9, width: 1920, height: 1080, durationMs: 8_000,
+      normalizedKey: `derived/${job.projectId}/${job.jobId}/clip.mp4`, bytes: 9, width: 1920, height: 1080, durationMs: 4_000,
     });
   }
   return response;
@@ -111,6 +111,7 @@ async function retry(project: Project) {
   return status;
 }
 const runOf = async ({ id }: { id: string }) => (await db.select().from(editRuns).where(eq(editRuns.projectId, id)))[0]!;
+const sentClip = ({ id }: Pick<Project, "id">) => tools.jobs.find((job) => job.kind === "asset" && job.projectId === id);
 const viewOf = async (project: Project) => (await tools.show(project)).body;
 
 const shots = [{ startMs: 0, endMs: DURATION_MS, faces: [{ x: 30, y: 25, width: 30, height: 20 }] }];
@@ -149,7 +150,7 @@ const withClip = () => {
 };
 
 beforeEach(() => {
-  [plan, picks, asked, searches, clipOutcome] = [goodAnswer(), [1], [], [], "ready"];
+  [plan, picks, asked, searches, clipOutcome, wikimedia] = [goodAnswer(), [1], [], [], "ready", "up"];
   [another, looks, stillsOutcome] = [{}, [], "drawn"];
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -251,10 +252,11 @@ describe("the run", () => {
     expect(asked[2]!.messages[0]!.content).toContain("Invoices take too long");
     expect(asked[2]!.messages[0]!.content).toContain("Total 40");
     expect(asked[2]!.messages[0]!.content).toContain("Calm");
-    expect(searches).toEqual(["hands typing laptop"]);
+    expect(searches).toEqual(["hands typing laptop filetype:video"]);
     expect(asked[4]!.messages[0]!.content).toContain("Every single week.");
     // Four at most were asked for, and one of them is on another host.
     expect(asked[4]!.messages[0]!.images).toHaveLength(4);
+    expect(sentClip(project)).toMatchObject({ contentType: "video/mp4", stockUrl: "https://upload.wikimedia.org/wikipedia/commons/clip1.webm", userAgent: "ReelChemy/1.0 (https://app.example/contact)" });
 
     const versions = await versionsOf(project.id);
     expect(versions).toHaveLength(2);
@@ -262,11 +264,11 @@ describe("the run", () => {
     const clip = edl.scenes!.flatMap(({ elements }) => elements).find(({ kind }) => kind === "clip")!;
     const [render] = sent(project);
     expect(render!.edl).toEqual(edl);
-    expect(render!.assets).toMatchObject([{ assetId: assetIdsOf(clip)[0], contentType: "video/mp4", durationMs: 8_000 }]);
+    expect(render!.assets).toMatchObject([{ assetId: assetIdsOf(clip)[0], contentType: "video/mp4", durationMs: 4_000, credit: "Ann Lee, CC BY 4.0, via Wikimedia Commons" }]);
 
     const view = await viewOf(project);
     expect(view.run).toMatchObject({ step: "rendering", renderJobId: render!.jobId, leftOut: [] });
-    expect(view.assets.find(({ origin }) => origin === "stock")).toMatchObject({ credit: "Videos by Coverr (coverr.co)", sourceUrl: "https://coverr.co/videos/clip1" });
+    expect(view.assets.find(({ origin }) => origin === "stock")).toMatchObject({ credit: "Ann Lee, CC BY 4.0, via Wikimedia Commons", sourceUrl: "https://commons.wikimedia.org/wiki/File:clip1.webm" });
     // Once more changes nothing.
     await driveRun(context, project.id);
     expect(sent(project)).toHaveLength(1);
@@ -311,6 +313,44 @@ describe("the run", () => {
     await driveRun(context, project.id);
     const rows = await db.select().from(pipelineRuns).where(eq(pipelineRuns.projectId, project.id));
     expect(rows.filter(({ stage }) => stage === "stills")).toMatchObject([{ status: "error", errorCode: "no_stills" }]);
+  });
+
+  it("asks Wikimedia once a day for the same words", async () => {
+    await db.delete(stockSearches);
+    plan = withClip();
+    for (const [age, asks] of [[0, 1], [0, 1], [25, 2]] as const) {
+      // The rows get older. An expired one is written over.
+      await db.update(stockSearches).set({ expiresAt: new Date(Date.now() + (24 - age) * 3_600_000) });
+      const project = await processed();
+      await driveRun(context, project.id);
+      expect(searches).toHaveLength(asks);
+      expect(sent(project)[0]!.assets).toHaveLength(1);
+    }
+    const [row, ...others] = await db.select().from(stockSearches);
+    expect(others).toEqual([]);
+    expect(row!.key).toMatch(/^[0-9a-f]{64}$/);
+    expect(row!.expiresAt.getTime() - Date.now()).toBeGreaterThan(23.9 * 3_600_000);
+    expect(JSON.stringify(row)).not.toContain("hands typing");
+  });
+
+  it("keeps no failure of Wikimedia, and finishes without the clip", async () => {
+    await db.delete(stockSearches);
+    [plan, wikimedia] = [withClip(), "down"];
+    const project = await processed();
+    await driveRun(context, project.id);
+    expect(await runOf(project)).toMatchObject({ step: "rendering", note: null });
+    expect(JSON.stringify(sent(project)[0]!.edl.scenes)).not.toContain('"clip"');
+    expect(await db.select().from(stockSearches)).toEqual([]);
+  });
+
+  it("asks nobody without a contact, and says so to the plan", async () => {
+    plan = withClip();
+    const project = await processed();
+    await driveRun({ ...context, env: { ...env, WIKIMEDIA_CONTACT: undefined } }, project.id);
+    expect(await runOf(project)).toMatchObject({ step: "rendering" });
+    expect(searches).toEqual([]);
+    expect(plans()[0]!.messages[0]!.content).toContain("No library can be searched for this video");
+    expect(sentClip(project)).toBeUndefined();
   });
 
   it.each([["no still fits", [null], "ready"], ["the download fails", [1], "failed"]] as const)("shows the speaker instead if %s", async (_, answer, outcome) => {

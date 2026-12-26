@@ -125,6 +125,11 @@ export async function claimAsset(
   return claimed.length === 1;
 }
 
+export async function isProcessing(db: Db, id: string): Promise<boolean> {
+  const [found] = await db.select({ status: projectAssets.status }).from(projectAssets).where(eq(projectAssets.id, id));
+  return found?.status === "processing";
+}
+
 /** The picture whose current attempt this is. The caller checked a signature. */
 export async function findAssetAttempt(db: Db, jobId: string) {
   const [found] = await db

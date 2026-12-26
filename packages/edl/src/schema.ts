@@ -600,6 +600,8 @@ export const EdlV1Schema = z
     facts: z.array(FactSchema).max(100).optional(),
     scenes: z.array(SceneSchema).max(MAX_SCENES).optional(),
     music: MusicSchema.optional(),
+    /** Names the makers of library files over the last seconds. Absent means no. */
+    showCredits: z.boolean().optional(),
   })
   .superRefine((edl, ctx) => {
     const lists = {
@@ -850,6 +852,7 @@ export const EdlOperationSchema = z.discriminatedUnion("op", [
     /** Only what changes, so that two quick changes never undo each other. */
     patch: MusicSchema.omit({ assetId: true }).partial().refine(hasAnyField, nonEmpty),
   }),
+  z.strictObject({ op: z.literal("set_credits"), show: z.boolean() }),
   z.strictObject({
     op: z.literal("add_scene"),
     /** `returnsTo` may be "op:3" for a scene that operation 3 adds. */

@@ -233,8 +233,13 @@ export const WebEnvSchema = z
     ANTHROPIC_API_KEY: ApiKeySchema,
     OPENAI_API_KEY: ApiKeySchema,
     GEMINI_API_KEY: ApiKeySchema,
-    // Clips for the automatic edit. Without it, only Wikimedia is searched.
-    COVERR_API_KEY: ApiKeySchema,
+    // Whom Wikimedia can ask about this app: an email address or a page. It is
+    // sent with each search and download. Without it there is no search.
+    WIKIMEDIA_CONTACT: z
+      .string()
+      .max(200)
+      .regex(/^([\w.+-]+@[\w-]+(\.[\w-]+)+|https:\/\/[\w.~:/?#@!$&*+,;=%-]+)$/, "must be an email address or an https address")
+      .optional(),
     // Traces of the AI edits. All three or none.
     LANGFUSE_BASE_URL: OriginSchema.optional(),
     LANGFUSE_PROJECT_ID: z

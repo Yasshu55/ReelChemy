@@ -2,7 +2,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Project } from "../src/lib/project-client.ts";
 import type { ExportState } from "../src/lib/render-client.ts";
-import { creditsOf, describeRun } from "../src/lib/run-progress.ts";
+import { creditLines, creditsOf, describeRun } from "../src/lib/run-progress.ts";
 import { createStart, type StartChoice } from "../src/lib/start-client.ts";
 
 const choice: StartChoice = { mode: "full", model: "opus", pace: "gentle", format: "auto", style: "paper", footage: false, wish: " " };
@@ -153,5 +153,10 @@ describe("the progress", () => {
       current: { edl: { words, keepSegments: [{ startMs: 0, endMs: 3_000 }], scenes: ["a", "b", "d"].map(clip) } },
     } as unknown as Project;
     expect(creditsOf(project)).toEqual([{ credit: "Coverr", url: "https://x/a" }]);
+    // Each file of Wikimedia has a page of its own, also from the same author.
+    const page = (id: string) => `https://commons.wikimedia.org/wiki/File:${id}`;
+    const assets = project.assets.map((asset) => ({ ...asset, sourceUrl: page(asset.id) }));
+    expect(creditLines(creditsOf({ ...project, assets }))).toBe(`Coverr: ${page("a")}\nCoverr: ${page("b")}`);
+    expect(creditLines([{ credit: "Ann", url: null }])).toBe("Ann");
   });
 });

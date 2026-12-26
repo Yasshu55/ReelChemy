@@ -20,7 +20,10 @@ Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for ea
 - [x] **U.5 No sound effects.** Remove the files, the script, the component, the operations and the prompt. Old documents still load and play.
   - Schema: `sfx` and the `sound` of a reveal stay readable. `add_sfx` and `remove_sfx` are gone, and so is the limit of 12 sounds a minute, because nothing adds one. The reducer stores `sound: null` in new and changed reveals. No migration and no env change. Instructions `director-10`.
   - `tests/old-sounds.test.ts` opens, edits, undoes and approves old documents and proposals.
-- [ ] **U.6 Wikimedia Commons only.** Remove Coverr. Photos and video files, licences, etiquette, a cache of 24 hours in the database, and credits in the video only if the user wants them.
+- [x] **U.6 Wikimedia Commons only.** Remove Coverr. Photos and video files, licences, etiquette, a cache of 24 hours in the database, and credits in the video only if the user wants them.
+  - Schema: `showCredits` in the document, with `set_credits`. Migration `0015_commons`: the table `stock_searches`. Apply it before the web app that uses it. No column is dropped.
+  - Env: `COVERR_API_KEY` is gone. `WIKIMEDIA_CONTACT` (web) is new and optional, but without it nothing is searched. The worker gets it with each job, so deploy the worker first.
+  - Status: one real answer of the API (30 videos) went through the search and the licence check. Real downloads were not possible, because Wikimedia refused the address of the build machine (429, wait 600 s). WebM and OGV were converted from files made with FFmpeg. **One edit with real clips is the owner's test.**
 - [ ] **U.7 Generated graphics.** SPEC.md §7.10.
 - [ ] **U.8 Reference video.** Private styles, SPEC.md §6.10, and the offline script for our own.
 - [ ] **U.9 Keyframes.** Up to 20 for the storyboard and 6 for each part of the plan.

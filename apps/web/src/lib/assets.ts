@@ -304,11 +304,11 @@ export async function assetManifest(
   const missing = used.find(({ assetId, sceneId }) => isMusic.get(assetId) !== (sceneId === null));
   if (missing) return { ok: false, sceneId: missing.sceneId };
   const assets = await Promise.all(
-    ready.map(async ({ id, contentType, normalizedKey, normalizedBytes, width, height, durationMs }) => ({
+    ready.map(async ({ id, contentType, normalizedKey, normalizedBytes, width, height, durationMs, credit }) => ({
       assetId: id,
       contentType: madeType(contentType),
       bytes: normalizedBytes,
-      ...(isMusicType(contentType) ? {} : { width, height, durationMs }),
+      ...(isMusicType(contentType) ? {} : { width, height, durationMs, ...(credit ? { credit } : {}) }),
       url: await presign(env, { method: "GET", key: normalizedKey ?? "", expiresInSeconds }),
     })),
   );

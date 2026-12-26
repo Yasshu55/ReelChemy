@@ -22,6 +22,7 @@ import { sessionClient } from "@/lib/session-client";
 import { AutoEdit } from "./AutoEdit";
 import { Chat } from "./Chat";
 import { Controls } from "./Controls";
+import { Credits } from "./Credits";
 import { Export, lastJob } from "./Export";
 import { History } from "./History";
 import { Images } from "./Images";
@@ -227,6 +228,7 @@ function Workspace({
         <Music projectId={projectId} edl={edl} store={store} images={images} />
         <Chat snapshot={snapshot} store={store} />
         <People edl={edl} store={store} player={player} />
+        <Credits edl={edl} store={store} images={images} />
         <Controls edl={edl} store={store} />
         <Transitions edl={edl} store={store} />
         <Transcript edl={edl} store={store} player={player} />

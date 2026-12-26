@@ -154,17 +154,20 @@ export interface LoadedPicture {
   width: number;
   height: number;
   durationMs?: number;
+  /** Whom to name for a file of the library. */
+  credit?: string;
 }
 
 /** Loads and decodes a picture, so that it can be drawn at once. */
-export async function loadPicture({ url, width, height, durationMs }: ProjectAsset, signal: AbortSignal): Promise<LoadedPicture> {
+export async function loadPicture({ url, width, height, durationMs, credit }: ProjectAsset, signal: AbortSignal): Promise<LoadedPicture> {
   if (!url || !width || !height) throw new Error("not ready");
   const response = await fetch(url, { signal });
   if (!response.ok) throw new Error("picture not available");
   // A type that says what it is, or a browser may refuse to play it.
   const blob = await response.blob();
   const blobUrl = URL.createObjectURL(durationMs === null ? blob : new Blob([blob], { type: "video/mp4" }));
-  if (durationMs !== null) return { url: blobUrl, width, height, durationMs };
+  const file = { url: blobUrl, width, height, ...(credit ? { credit } : {}) };
+  if (durationMs !== null) return { ...file, durationMs };
   try {
     const image = new Image();
     image.src = blobUrl;
@@ -174,7 +177,7 @@ export async function loadPicture({ url, width, height, durationMs }: ProjectAss
     URL.revokeObjectURL(blobUrl);
     throw error;
   }
-  return { url: blobUrl, width, height };
+  return file;
 }
 
 /** Loads a piece of music into memory, so that it can be played at any place at once. */

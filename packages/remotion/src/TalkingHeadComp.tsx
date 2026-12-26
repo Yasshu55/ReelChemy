@@ -4,6 +4,7 @@ import { CaptionLayer } from "./captions/CaptionLayer.tsx";
 import { usesDesignFonts } from "./fonts.ts";
 import { LoadFonts } from "./LoadFonts.tsx";
 import { Music } from "./Music.tsx";
+import { Credits } from "./overlays/Credits.tsx";
 import { Titles } from "./overlays/Titles.tsx";
 import type { AssetFiles } from "./scenes/Picture.tsx";
 import type { Reel } from "./scenes/film.ts";
@@ -107,6 +108,7 @@ export function TalkingHeadComp({
       <SceneLayer on="footage" shots={shots} edl={edl} assets={assets} behind={depth.behind} />
       <CaptionLayer edl={edl} shots={shots} />
       <Titles edl={edl} />
+      <Credits edl={edl} assets={assets} />
       {/* Outside the cuts: it is already joined, so it must never restart. */}
       <Html5Audio
         src={audioUrl}

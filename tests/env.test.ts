@@ -56,6 +56,13 @@ describe("web settings", () => {
     expect(parseWebEnv({ ...dev, STT_PROVIDER: "whisper", STT_PROVIDERS: "whisper" }).STT_PROVIDER).toBe("whisper");
   });
 
+  it("takes a contact for Wikimedia that fits in a header", () => {
+    const contact = (value: string) => () => parseWebEnv({ ...dev, WIKIMEDIA_CONTACT: value }).WIKIMEDIA_CONTACT;
+    for (const good of ["someone+app@example.org", "https://example.org/contact?a=1"]) expect(contact(good)()).toBe(good);
+    expect(contact("")()).toBeUndefined();
+    for (const bad of ["someone", "http://example.org", "a@example.org\r\nx: y", "a@example.org)", "https://example.org/(x)"]) expect(contact(bad)).toThrow("WIKIMEDIA_CONTACT: must be an email address or an https address");
+  });
+
   it("takes a callback address only with https", () => {
     const WORKER_CALLBACK_ORIGIN = "https://tunnel.example";
     expect(parseWebEnv({ ...dev, WORKER_CALLBACK_ORIGIN })).toMatchObject({ WORKER_CALLBACK_ORIGIN });

@@ -41,6 +41,8 @@ export const DrawingSchema = z.object({
           height: z.int().positive(),
           /** Only for clips. */
           durationMs: z.int().positive().nullable().default(null),
+          /** Whom to name, for the end of the video. */
+          credit: z.string().max(300).nullable().default(null),
         }),
         z.object({ ...assetFields, contentType: z.literal("audio/mp4") }),
       ]),
@@ -118,8 +120,8 @@ export function drawEdit(
             assets: Object.fromEntries(
               pictures.flatMap((picture) => {
                 if (picture.contentType === "audio/mp4") return [];
-                const { assetId, width, height, durationMs } = picture;
-                return [[assetId, { url: urlOf(assetId), width, height, ...(durationMs === null ? {} : { durationMs }) }]];
+                const { assetId, width, height, durationMs, credit } = picture;
+                return [[assetId, { url: urlOf(assetId), width, height, ...(durationMs === null ? {} : { durationMs }), ...(credit === null ? {} : { credit }) }]];
               }),
             ),
           },

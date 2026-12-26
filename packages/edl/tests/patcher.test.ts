@@ -118,6 +118,14 @@ describe("operations", () => {
     expect(applyPatch(initial, patch, analysis, "r", { requestedBy: "director" })).toMatchObject({ ok: false, error: { code: "not_allowed" } });
   });
 
+  it("set_credits is off without the field, and the user's choice alone", () => {
+    const shown = apply(initial, { op: "set_credits", show: true });
+    expect(shown).toEqual({ ...initial, showCredits: true });
+    expect(apply(shown, { op: "set_credits", show: false })).toEqual(initial);
+    const patch = { summary: "x", operations: [{ op: "set_credits" as const, show: true }] };
+    expect(applyPatch(initial, patch, analysis, "r", { requestedBy: "director" })).toMatchObject({ ok: false, error: { code: "not_allowed" } });
+  });
+
   it("set_word_emphasis changes only the listed words", () => {
     const edl = apply(initial, {
       op: "set_word_emphasis",

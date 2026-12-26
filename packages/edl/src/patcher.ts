@@ -311,6 +311,14 @@ function applyOperation(
       return { ...edl, music: { ...edl.music, ...definedFields(operation.patch) } };
     }
 
+    case "set_credits": {
+      if (requestedBy === "director") {
+        throw new PatchRejection("not_allowed", null, "only the user can show the credits");
+      }
+      const { showCredits: _, ...rest } = edl;
+      return operation.show ? { ...rest, showCredits: true } : rest;
+    }
+
     case "set_format": {
       if (requestedBy === "director") {
         throw new PatchRejection("not_allowed", null, "only the user can choose the format");

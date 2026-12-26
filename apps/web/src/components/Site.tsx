@@ -52,9 +52,7 @@ export function SiteFooter() {
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-8 gap-y-3 px-4 py-8 sm:px-6">
         <p>ReelChemy</p>
         <p>
-          Stock clips:{" "}
-          <a href="https://coverr.co" target="_blank" rel="noreferrer" className="underline hover:text-ink">Videos by Coverr</a>
-          {" and "}
+          Photos and clips:{" "}
           <a href="https://commons.wikimedia.org" target="_blank" rel="noreferrer" className="underline hover:text-ink">Wikimedia Commons</a>
         </p>
       </div>

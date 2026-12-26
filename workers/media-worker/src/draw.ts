@@ -15,7 +15,7 @@ export interface DrawJob {
     videoUrl: string;
     audioUrl: string;
     musicUrl?: string;
-    assets: Record<string, { url: string; width: number; height: number; durationMs?: number }>;
+    assets: Record<string, { url: string; width: number; height: number; durationMs?: number; credit?: string }>;
     cutouts: { url: string; parts: CutoutPart[] }[];
   };
   output: string;
