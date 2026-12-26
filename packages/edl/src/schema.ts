@@ -221,7 +221,8 @@ const TransitionSchema = z.enum(TRANSITIONS);
 /** Clips that share the picture in the layout cover. */
 export const MAX_FULL_CLIPS = 3;
 
-export const SceneElementSchema = z.discriminatedUnion("kind", [
+/** What the app itself can draw. */
+export const BuiltInElementSchema = z.discriminatedUnion("kind", [
   z.strictObject({
     kind: z.literal("asset"),
     version: elementVersion,
@@ -348,25 +349,54 @@ export const SceneElementSchema = z.discriminatedUnion("kind", [
   }),
 ]);
 
+/** Where a drawing by the model may stand. */
+const GENERATED_LAYOUTS = ["split", "corner", "graphic"] as const;
+/** For one whole video. */
+export const MAX_GENERATED = 4;
+
+/** Motion graphics that a model wrote, drawn before as a transparent film (SPEC.md §7.10). */
+const GeneratedElementSchema = z.strictObject({
+  kind: z.literal("generated"),
+  version: elementVersion,
+  /** The film. */
+  assetId: z.uuid(),
+  /** The words that it was drawn to. */
+  wordIds: WordIdsSchema.max(16),
+  /** What the film was made for, see generated.ts. Only the server can work it out. */
+  timing: z.string().max(40),
+  /** Drawn whenever the film does not fit the video, or cannot be shown. */
+  instead: BuiltInElementSchema,
+});
+export const SceneElementSchema = z.discriminatedUnion("kind", [...BuiltInElementSchema.options, GeneratedElementSchema]);
+
+/** What the app draws itself of an element: the element, or what stands in for a film. */
+export const builtIn = (element: SceneElement): BuiltInElement => (element.kind === "generated" ? element.instead : element);
+
 /** The phrases of an element whose parts are phrases, in order. Each comes when it is said. */
-export const rowsOf = (element: SceneElement): string[][] | null => ("rows" in element ? element.rows.map(({ wordIds }) => wordIds) : null);
+export const rowsOf = (given: SceneElement): string[][] | null => {
+  const element = builtIn(given);
+  return "rows" in element ? element.rows.map(({ wordIds }) => wordIds) : null;
+};
 
 /** How many parts of an element can have a reveal of their own. */
-export function partsOf(element: SceneElement): number {
+export function partsOf(given: SceneElement): number {
+  const element = builtIn(given);
   if (element.kind === "comparison") return element.factIds.length + (element.result ? 1 : 0);
   // The pictures in order, then the mark of each.
   if (element.kind === "evidence") return element.pictures.length * 2;
   return rowsOf(element)?.length ?? 1;
 }
 
-/** The files that an element draws. */
+/** The files that an element may draw. */
 export function assetIdsOf(element: SceneElement): string[] {
+  if (element.kind === "generated") return [element.assetId, ...assetIdsOf(element.instead)];
   if (element.kind === "evidence") return element.pictures.map(({ assetId }) => assetId);
   return element.kind === "asset" || element.kind === "clip" ? [element.assetId] : [];
 }
 
 /** The phrases of spoken words that an element writes. */
 export function phrasesOfElement(element: SceneElement): string[][] {
+  if (element.kind === "generated") return [element.wordIds, ...phrasesOfElement(element.instead)];
   if (element.kind === "takeaway" || element.kind === "phrase" || element.kind === "giant" || element.kind === "chapter") return [element.wordIds];
   if (element.kind === "figure" || element.kind === "clip") return element.labelWordIds ? [element.labelWordIds] : [];
   if (element.kind === "card") return [element.wordIds, ...(element.detailWordIds ? [element.detailWordIds] : [])];
@@ -425,6 +455,14 @@ function checkScene(
 ): void {
   const refuse = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: "custom", path, message });
+  const drawing = scene.elements.findIndex(({ kind }) => kind === "generated");
+  if (drawing >= 0) {
+    if (scene.elements.length > 1 || !(GENERATED_LAYOUTS as readonly string[]).includes(scene.layout)) {
+      refuse(["elements", drawing], `a generated graphic stands alone in one of the layouts ${GENERATED_LAYOUTS.join(", ")}`);
+    }
+    // What stands in for it has to work in the same scene.
+    return checkScene({ ...scene, elements: scene.elements.map(builtIn) }, ctx);
+  }
   if (scene.layout === "speaker") {
     scene.elements.forEach(({ kind }, index) => {
       if (kind !== "takeaway" && kind !== "card" && kind !== "giant") {
@@ -509,7 +547,7 @@ export function sceneWordIds(scene: Omit<Scene, "id">): string[] {
 }
 
 export function sceneFactIds(scene: Omit<Scene, "id">): string[] {
-  return scene.elements.flatMap((element) => {
+  return scene.elements.map(builtIn).flatMap((element) => {
     if (element.kind === "figure") return [element.factId];
     if (element.kind !== "comparison") return [];
     return [...element.factIds, ...(element.result?.factId ? [element.result.factId] : [])];
@@ -554,10 +592,11 @@ function checkScenes(
           refuse([...path, "elements", position, "wordIds"], "words are out of order");
         }
       }
-      if (element.kind !== "comparison" || !element.result) return;
+      const drawn = builtIn(element);
+      if (drawn.kind !== "comparison" || !drawn.result) return;
       // A part without a reveal is there from the start.
       const reveals = scene.reveals.filter((reveal) => reveal.element === position);
-      const result = reveals.find(({ part }) => part === element.factIds.length);
+      const result = reveals.find(({ part }) => part === drawn.factIds.length);
       const shown = result ? at(result.wordId) : -1;
       if (reveals.some((reveal) => reveal !== result && at(reveal.wordId) > shown)) {
         refuse([...path, "reveals"], "the result comes before a bar");
@@ -882,6 +921,7 @@ export const ChatPatchResponseSchema = EdlPatchResponseSchema.extend({
 export type CaptionPreset = z.infer<typeof CaptionPresetSchema>;
 export type UserField = z.infer<typeof UserFieldSchema>;
 export type Fact = z.infer<typeof FactSchema>;
+export type BuiltInElement = z.infer<typeof BuiltInElementSchema>;
 export type SceneElement = z.infer<typeof SceneElementSchema>;
 export type Scene = z.infer<typeof SceneSchema>;
 export type Transition = (typeof TRANSITIONS)[number];

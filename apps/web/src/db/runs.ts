@@ -8,7 +8,7 @@ import { editRuns, projects } from "./schema";
 export type EditRun = typeof editRuns.$inferSelect;
 export type RunChoice = Pick<EditRun, "mode" | "model" | "pace" | "format" | "style" | "footage" | "wish" | "tag" | "referenceStyleId">;
 /** The steps in which the server has something to do. */
-const ACTIVE = ["waiting", "style", "pictures", "storyboard", "planning", "clips", "checking", "saving", "export"] as const;
+const ACTIVE = ["waiting", "style", "pictures", "storyboard", "planning", "clips", "graphics", "checking", "saving", "export"] as const;
 /**
  * How long a run stays with a process that gives no sign of life. After it,
  * another process may go on. A process that lives renews it all the time, so

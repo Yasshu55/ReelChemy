@@ -1,4 +1,4 @@
-import { type EdlOperation, EdlOperationSchema, type EdlPatchResponse, type Scene, type SceneElement } from "@reelchemy/edl";
+import { type EdlOperation, EdlOperationSchema, type EdlPatchResponse, MAX_GENERATED, type Scene, type SceneElement } from "@reelchemy/edl";
 import { z } from "zod";
 
 /*
@@ -72,11 +72,19 @@ export const FootageSchema = z.strictObject({
   named: z.boolean(),
 });
 export type Footage = z.infer<typeof FootageSchema>;
+/** A graphic that a scene shows and that a model still has to write. */
+export const GraphicSchema = z.strictObject({
+  /** The scene already names its film by this ID. */
+  assetId: z.uuid(),
+  shows: z.string().trim().min(10).max(400),
+});
+export type Graphic = z.infer<typeof GraphicSchema>;
 
 export const PlanSchema = z.strictObject({
   summary: SummarySchema,
   groups: z.array(GroupSchema).min(1).max(MAX_PLAN_GROUPS),
   footage: z.array(FootageSchema).max(MAX_VIDEO_FOOTAGE).optional(),
+  graphics: z.array(GraphicSchema).max(MAX_GENERATED).optional(),
   /** Ideas of the model that could not be shown and were left out. */
   dropped: z.int().min(0),
 });
@@ -162,6 +170,15 @@ export function keepClips(group: Group, isThere: (assetId: string) => boolean): 
   const elements = kept.map((index) => scene.elements[index]!);
   const reveals = scene.reveals.flatMap((reveal) => (kept.includes(reveal.element) ? [{ ...reveal, element: kept.indexOf(reveal.element) }] : []));
   return withScene(group, { ...scene, elements, reveals });
+}
+
+/** Puts the film of a generated graphic into its scene, or without one what stands in for it. */
+export function settleGraphic(group: Group, assetId: string, timing: string | null): Group {
+  const scene = sceneOf(group);
+  const elements = scene?.elements.map((element): SceneElement =>
+    element.kind !== "generated" || element.assetId !== assetId ? element : timing === null ? element.instead : { ...element, timing },
+  );
+  return scene && elements ? withScene(group, { ...scene, elements }) : group;
 }
 
 const withScene = (group: Group, scene: Omit<Scene, "id">): Group => ({

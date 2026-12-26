@@ -94,6 +94,7 @@ The model says what a line needs, as search words and one of two kinds. The serv
 - Of a long video, 4 seconds from its middle are taken. The still that the model saw is from there too.
 - **Not copied automatically:** clips from YouTube, Instagram, news sites or films. Whoever published them owns them, and using them can get the user's video taken down. PunchEdit does fetch such material, and tells its users to use other sources for ads. The user can upload such a clip and decide for themselves.
 - A line without a good match gets a graphic or the speaker, not a weak clip.
+- If none of our graphics fits what is said, the AI can draw one for that scene, at most 4 in a video (SPEC.md §7.10). If that fails, one of ours takes its place.
 - B-roll must not pass for evidence. A stock photo is never shown as the real person, event or result.
 - A chosen file is copied to the project, checked and converted by the worker like an upload, so a later render never depends on the web. Clips have no sound and last 1.5 to 4 seconds.
 - One switch turns B-roll off. Each clip can be replaced or removed afterwards.

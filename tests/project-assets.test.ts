@@ -8,10 +8,11 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { deflateSync } from "node:zlib";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { createStock } from "../apps/web/src/db/assets.ts";
+import { createFilm, createStock } from "../apps/web/src/db/assets.ts";
 import { projectAssets, projects } from "../apps/web/src/db/schema.ts";
 import {
   addAsset,
+  assetManifest,
   pictureKey,
   processAsset,
   receiveAssetEvent,
@@ -26,7 +27,7 @@ import { fakeEnv } from "../apps/web/tests/fixtures.ts";
 import { patchOf } from "../apps/web/tests/history.ts";
 import { createTestDb } from "../apps/web/tests/pglite.ts";
 import { renderTools } from "../apps/web/tests/render.ts";
-import type { EdlOperation } from "../packages/edl/src/index.ts";
+import { type EdlOperation, generatedPlans } from "../packages/edl/src/index.ts";
 import { createAssetHandler, normalizePicture, pictureKey as workerKey } from "../workers/media-worker/src/asset.ts";
 import { parseWorkerEnv } from "../workers/media-worker/src/env.ts";
 import { readPicture } from "../workers/media-worker/src/picture.ts";
@@ -575,6 +576,39 @@ it("stops with the project's files", async () => {
   expect(await call(project, "", { body: details(png) })).toMatchObject({ status: 410, error: "media_expired" });
   expect(await start(project, id)).toMatchObject({ status: 410, error: "media_expired" });
   expect(dispatched).toEqual([]);
+});
+
+it("keeps the film of a drawn graphic like any other file of its project", async () => {
+  const [project, other] = [await readyProject(), await readyProject()];
+  const [id, jobId] = [randomUUID(), randomUUID()];
+  const film = {
+    id, userId: project.user.id, projectId: project.id, jobId, description: "A bucket with a hole", key: `derived/${project.id}/${jobId}/graphic.webm`,
+    bytes: 900, width: 400, height: 300, durationMs: 1_000, timing: "",
+  };
+  // Not into the project of somebody else, and only once.
+  await expect(createFilm(db, { ...film, projectId: other.id })).rejects.toThrow();
+  expect([await createFilm(db, film), await createFilm(db, film)]).toEqual([true, false]);
+  expect(pictureKey(project.id, jobId, "video/webm")).toBe(film.key);
+  // It is not one of the eight pictures.
+  expect(await assetsOf(project)).toMatchObject([{ id, kind: "graphic", origin: "generated", status: "ready" }]);
+
+  const [keep, add] = sceneWith(id) as [EdlOperation, Extract<EdlOperation, { op: "add_scene" }>];
+  const element = { kind: "generated" as const, version: 1 as const, assetId: id, wordIds: ["w_0001"], timing: "", instead: { kind: "paper_stack" as const, version: 1 as const } };
+  const scene = { ...add.scene, elements: [element] };
+  expect(await edit(other, patchOf(keep, { ...add, scene }))).toMatchObject({ status: 422, error: "unknown_asset" });
+  expect(await edit(project, patchOf(keep, { ...add, scene }))).toMatchObject({ status: 200 });
+  const { edl } = (await show(project)).body.current!;
+  // The words do not fit yet, so the export needs no film.
+  expect(await tools.start(project, { versionId: await tools.head(project.id) })).toMatchObject({ status: 202 });
+  expect(tools.sent(project).at(-1)?.assets).toEqual([]);
+  // The document names it, so it stays, whether it is drawn or not.
+  expect(await remove(project, id)).toMatchObject({ status: 409 });
+
+  const { timing } = generatedPlans(edl)[0]!;
+  const fits = patchOf({ op: "update_scene", id: edl.scenes![0]!.id, patch: { elements: [{ ...element, timing }] } });
+  expect(await edit(project, fits)).toMatchObject({ status: 200 });
+  const manifest = await assetManifest({ env, db }, { userId: project.user.id, projectId: project.id, edl: (await show(project)).body.current!.edl }, 60);
+  expect(manifest).toMatchObject({ ok: true, assets: [{ assetId: id, contentType: "video/webm", bytes: 900, width: 400, height: 300, durationMs: 1_000 }] });
 });
 
 /* ---------------------------------- Music --------------------------------- */

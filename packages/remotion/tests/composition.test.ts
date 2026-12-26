@@ -194,8 +194,8 @@ describe("the Player", () => {
 describe("the export", () => {
   const [composition] = find(Root(), Composition)[0]!;
 
-  it("offers one composition", () => {
-    expect(find(Root(), Composition)).toHaveLength(1);
+  it("offers the video, and the page that draws one graphic", () => {
+    expect(find(Root(), Composition).map(([{ props }]) => (props as { id: string }).id)).toEqual(["TalkingHead", "Graphic"]);
     expect(composition.props).toMatchObject({
       id: "TalkingHead",
       component: TalkingHeadComp,

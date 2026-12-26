@@ -1,4 +1,4 @@
-import { buildSchedule, type EdlV1 } from "@reelchemy/edl";
+import { buildSchedule, drawnEdit, type EdlV1 } from "@reelchemy/edl";
 import { AbsoluteFill, Html5Audio, OffthreadVideo, Sequence } from "remotion";
 import { CaptionLayer } from "./captions/CaptionLayer.tsx";
 import { usesDesignFonts } from "./fonts.ts";
@@ -30,6 +30,8 @@ export type TalkingHeadProps = {
   assets?: AssetFiles;
   /** Where the people are, for giant words behind them. Without it the words are in front. */
   cutouts?: Cutouts;
+  /** False in a browser that cannot play transparent films. It draws what stands in for them. */
+  showsFilms?: boolean;
 };
 
 /** How long before a cut its next part starts loading in the Player. */
@@ -59,16 +61,27 @@ export function getVideoMetadata({ keepSegments, meta }: EdlV1) {
   };
 }
 
+const shown = { true: new WeakMap<EdlV1, EdlV1>(), false: new WeakMap<EdlV1, EdlV1>() };
+/** The same object for every frame, because others remember what they worked out from it. */
+function shownEdit(edl: EdlV1, showsFilms: boolean): EdlV1 {
+  const known = shown[`${showsFilms}`];
+  const drawn = known.get(edl) ?? drawnEdit(edl, showsFilms);
+  known.set(edl, drawn);
+  return drawn;
+}
+
 /** The one video that both the Player and the export draw (SPEC.md §7.4). */
 export function TalkingHeadComp({
-  edl,
+  edl: given,
   videoUrl,
   audioUrl,
   musicUrl,
   onVideoError,
   assets,
   cutouts,
+  showsFilms = true,
 }: TalkingHeadProps) {
+  const edl = shownEdit(given, showsFilms);
   const shots = getShots(edl);
   const depth = getDepth(edl, shots, cutouts);
   const play = (reels: readonly Reel[], src = videoUrl) =>

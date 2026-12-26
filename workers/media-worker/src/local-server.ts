@@ -52,7 +52,7 @@ export function createWorkerServer({ env, handlers, log = console.log }: {
   async function handle(request: IncomingMessage): Promise<[number, string]> {
     const { method = "", url = "" } = request;
     if (method === "GET" && url === "/health") return [200, "ok"];
-    if (!/^\/jobs\/(ingest|render|asset|cutout|stills|frames|reference)$/.test(url)) return [404, "not_found"];
+    if (!/^\/jobs\/(ingest|render|asset|cutout|stills|frames|reference|graphic)$/.test(url)) return [404, "not_found"];
     if (method !== "POST") return [405, "method_not_allowed"];
     const body = await readBody(request);
     if (!body) return [413, "body_too_large"];

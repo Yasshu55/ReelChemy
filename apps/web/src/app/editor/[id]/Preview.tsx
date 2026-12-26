@@ -1,6 +1,6 @@
 "use client";
 
-import { type EdlV1, formatOf, usedAssets, type VideoFormat } from "@reelchemy/edl";
+import { drawnEdit, type EdlV1, formatOf, usedAssets, type VideoFormat } from "@reelchemy/edl";
 import {
   buildAudioTrack,
   getVideoMetadata,
@@ -10,6 +10,7 @@ import {
 import { Player, type PlayerRef } from "@remotion/player";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { CutoutsView } from "@/lib/cutouts";
+import { countFilms, playsFilms } from "@/lib/films";
 import { formatFrame, movePlayhead } from "@/lib/playhead";
 import { button } from "./styles";
 import type { Assets } from "./useAssets";
@@ -110,7 +111,8 @@ export function Preview(props: PreviewProps) {
   const soundUrl = playable?.soundUrl;
 
   const { assets, pictures, sounds, failed } = images;
-  const wanted = useMemo(() => (shown ? usedAssets(shown).map(({ assetId }) => assetId) : []), [shown]);
+  const showsFilms = playsFilms();
+  const wanted = useMemo(() => (shown ? usedAssets(drawnEdit(shown, showsFilms)).map(({ assetId }) => assetId) : []), [shown, showsFilms]);
   const missing = wanted.filter(
     (id) => failed.has(id) || !assets.some((asset) => asset.id === id && asset.status === "ready"),
   );
@@ -125,9 +127,9 @@ export function Preview(props: PreviewProps) {
   const inputProps = useMemo(
     () =>
       shown && soundUrl && canStart
-        ? { edl: shown, videoUrl: masterUrl, audioUrl: soundUrl, musicUrl, onVideoError: onMediaError, assets: pictures, cutouts: outlines.cutouts }
+        ? { edl: shown, videoUrl: masterUrl, audioUrl: soundUrl, musicUrl, onVideoError: onMediaError, assets: pictures, cutouts: outlines.cutouts, showsFilms }
         : null,
-    [shown, soundUrl, musicUrl, canStart, masterUrl, onMediaError, pictures, outlines.cutouts],
+    [shown, soundUrl, musicUrl, canStart, masterUrl, onMediaError, pictures, outlines.cutouts, showsFilms],
   );
 
   // Stay on the same picture when a cut before it changes.
@@ -173,6 +175,7 @@ export function Preview(props: PreviewProps) {
     );
   }
   const metadata = getVideoMetadata(shown);
+  const films = countFilms(shown);
   return (
     <div className="flex flex-col gap-3">
       <Frame format={formatOf(metadata)}>
@@ -201,6 +204,12 @@ export function Preview(props: PreviewProps) {
       {outlines.isRunning && (
         <p role="status" className="text-sm text-muted">
           Cutting out the speaker, so that the giant words can stand behind them. Until then they are in front.
+        </p>
+      )}
+      {films > 0 && (
+        <p className="text-sm text-muted">
+          {films === 1 ? "One motion graphic in this video was drawn by AI." : `${films} motion graphics in this video were drawn by AI.`}
+          {!showsFilms && " This browser cannot play them, so you see a simpler graphic here. The exported video has the drawn one."}
         </p>
       )}
       {fonts.failed && (

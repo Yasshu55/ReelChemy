@@ -1,5 +1,5 @@
 // Reads what is needed for the report of automatic edits (SPEC.md §7.11).
-import { formatOf, FPS, buildSchedule, type EdlV1, sceneStatus } from "@reelchemy/edl";
+import { formatOf, FPS, buildSchedule, drawnEdit, type EdlV1, sceneStatus } from "@reelchemy/edl";
 import { and, desc, eq, inArray, type SQL } from "drizzle-orm";
 import { type ReportRow, type RunReport, summarize } from "../lib/run-report.ts";
 import type { Db } from "./client";
@@ -8,15 +8,15 @@ import { editRuns, edlVersions, pipelineRuns, projects, renderJobs } from "./sch
 /** What is in a finished edit. Hidden scenes are not in the video. */
 function factsOf(edl: EdlV1) {
   const status = sceneStatus(edl);
-  const scenes = (edl.scenes ?? []).filter(({ id }) => status.get(id)?.active);
+  const scenes = (drawnEdit(edl).scenes ?? []).filter(({ id }) => status.get(id)?.active);
   return {
     format: formatOf(edl.meta),
     ...(edl.style ? { style: edl.style.id } : {}),
     finalMs: Math.round((buildSchedule(edl.keepSegments).durationInFrames / FPS) * 1_000),
     scenes: scenes.length,
     clips: scenes.flatMap(({ elements }) => elements).filter(({ kind }) => kind === "clip").length,
-    // No scene can hold one before U.7, which counts its kind of element here.
-    graphics: 0,
+    // Only films that fit. The others are not in the video either.
+    graphics: scenes.flatMap(({ elements }) => elements).filter(({ kind }) => kind === "generated").length,
   };
 }
 

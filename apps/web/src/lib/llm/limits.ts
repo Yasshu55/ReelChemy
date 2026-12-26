@@ -23,6 +23,10 @@ export const CALLS = {
   /** Better versions of what the critic found weak. */
   better: PLANNING,
   clips: LOOKING,
+  /** The code of one graphic, and once a correction of it. */
+  graphic: THINKING,
+  /** A look at stills of it. */
+  graphic_look: LOOKING,
   check: THINKING,
   /** Another idea for a scene in which the check found a fault. */
   fix: PLANNING,
@@ -45,6 +49,9 @@ export const MIN_REPAIR_MS = 60_000;
 export const IMPROVE_TIME_MS = CALLS.critic.timeoutMs + CALLS.better.timeoutMs;
 /** All parts of a long video, without the critic. */
 export const PARTS_TIME_MS = 1_800_000;
+
+/** Writing, drawing and looking at all graphics of an edit. What is not done by then gives way to a usual element. */
+export const GRAPHICS_TIME_MS = 1_200_000;
 
 /** The look at the finished edit with everything it leads to. What is not done by then is left out. */
 export const CHECK_TIME_MS = 1_800_000;

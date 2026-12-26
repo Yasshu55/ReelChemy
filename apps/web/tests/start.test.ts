@@ -139,6 +139,8 @@ describe("the progress", () => {
     expect(now(at({ step: "planning" }))).toBe("Planning and improving the edit");
     expect(now(at({ step: "storyboard" }))).toBe("Understanding your speech");
     expect(now(at({ step: "clips" }))).toBe("Finding clips");
+    expect(now(at({ step: "graphics" }))).toBe("Drawing motion graphics");
+    expect(at({ step: "clips" }).steps.map(({ label }) => label)).not.toContain("Drawing motion graphics");
     expect(now(at({ step: "checking" }))).toBe("Looking at the result");
     expect(at({ footage: false }).steps.map(({ label }) => label)).not.toContain("Finding clips");
     expect(at({ mode: "captions" }).steps).toHaveLength(2);

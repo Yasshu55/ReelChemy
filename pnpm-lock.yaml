@@ -195,6 +195,12 @@ importers:
       '@remotion/renderer':
         specifier: 'catalog:'
         version: 4.0.551(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      acorn:
+        specifier: 8.19.2
+        version: 8.19.2
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
       react:
         specifier: 'catalog:'
         version: 19.3.1

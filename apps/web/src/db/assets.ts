@@ -167,6 +167,33 @@ export async function createStock(db: Db, { fileUrl, ...stock }: NewStock): Prom
   return created.length === 1;
 }
 
+export interface NewFilm {
+  /** The scene of the plan names it already. */
+  id: string;
+  userId: string;
+  projectId: string;
+  /** Of the job that drew it. */
+  jobId: string;
+  description: string;
+  key: string;
+  bytes: number;
+  width: number;
+  height: number;
+  durationMs: number;
+  /** What it fits, see generated.ts of the document. */
+  timing: string;
+}
+
+/** Notes a film that the worker has stored. The foreign key refuses the project of another user. */
+export async function createFilm(db: Db, { key, bytes, timing, ...film }: NewFilm): Promise<boolean> {
+  const created = await db
+    .insert(projectAssets)
+    .values({ ...film, requestId: film.id, origin: "generated", contentType: "video/webm", status: "ready", rawKey: key, normalizedKey: key, expectedBytes: bytes, normalizedBytes: bytes, rawEtag: timing, attempts: 1 })
+    .onConflictDoNothing()
+    .returning({ id: projectAssets.id });
+  return created.length === 1;
+}
+
 export async function saveSeen(db: Db, { userId, id }: { userId: string; id: string }, seen: Seen): Promise<void> {
   await db
     .update(projectAssets)

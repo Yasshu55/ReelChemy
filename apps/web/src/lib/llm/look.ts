@@ -2,7 +2,7 @@
 // whether the finished edit has a fault.
 // What is asked, and how the answers are checked, is in packages/editorial.
 import {
-  askToCheck, askToLook, askToPick, CHECK_SYSTEM, CHECK_WITH_REFERENCE_SYSTEM, type ClipChoice, type Fault, LOOK_SYSTEM, PICK_SYSTEM, type PlanImage, readFaults, readLook, readPicks, type Seen, type Still, stylePart,
+  askToCheck, askToLook, askToLookAtGraphic, askToPick, CHECK_SYSTEM, CHECK_WITH_REFERENCE_SYSTEM, type ClipChoice, type Fault, type Graphic, GRAPHIC_LOOK_SYSTEM, LOOK_SYSTEM, PICK_SYSTEM, type PlanImage, readFaults, readGraphicProblems, readLook, readPicks, type Seen, type Still, stylePart,
 } from "@reelchemy/editorial";
 import type { EdlV1 } from "@reelchemy/edl";
 import { CALLS } from "./limits";
@@ -47,6 +47,21 @@ export async function pickClips(
   return answer.ok ? answer.reading.picks : null;
 }
 
+/** What is wrong with a graphic, by its stills. Null if nobody could look. */
+export async function lookAtGraphic(llm: LlmProvider, run: ModelRun, about: { shows: string; says: string }, stills: LlmImage[], timeoutMs: number): Promise<string[] | null> {
+  if (!llm.canSee) return null;
+  const answer = await askModel(
+    llm,
+    run,
+    { step: "graphic_look", ...CALLS.graphic_look, timeoutMs: Math.min(CALLS.graphic_look.timeoutMs, timeoutMs), system: GRAPHIC_LOOK_SYSTEM, messages: [{ role: "user", content: askToLookAtGraphic(about), images: stills }] },
+    (text) => {
+      const problems = readGraphicProblems(text);
+      return { problems, isValid: problems !== null };
+    },
+  );
+  return answer.ok ? answer.reading.problems : null;
+}
+
 /**
  * The faults in stills of a finished edit. Null if nobody could look at any.
  * @param references stills of the video whose look is wanted. They go with every
@@ -56,7 +71,7 @@ export async function pickClips(
 export async function findFaults(
   llm: LlmProvider,
   run: ModelRun,
-  { stills, pictures, references = [], edl, images, guide }: { stills: readonly Still[]; pictures: readonly LlmImage[]; references?: readonly LlmImage[]; edl: EdlV1; images: readonly PlanImage[]; guide: string | undefined },
+  { stills, pictures, references = [], edl, images, graphics, guide }: { stills: readonly Still[]; pictures: readonly LlmImage[]; references?: readonly LlmImage[]; edl: EdlV1; images: readonly PlanImage[]; graphics?: readonly Graphic[] | undefined; guide: string | undefined },
 ): Promise<Fault[] | null> {
   const style = stylePart(edl.style, guide);
   const parts = Array.from({ length: Math.ceil(stills.length / STILLS_AT_ONCE) }, (_, index) => index * STILLS_AT_ONCE);
@@ -71,7 +86,7 @@ export async function findFaults(
           ...CALLS.check,
           system: references.length > 0 ? CHECK_WITH_REFERENCE_SYSTEM : CHECK_SYSTEM,
           style,
-          messages: [{ role: "user", content: askToCheck(own, edl, images, references.length), images: [...references, ...pictures.slice(from, from + STILLS_AT_ONCE)] }],
+          messages: [{ role: "user", content: askToCheck(own, edl, images, references.length, graphics), images: [...references, ...pictures.slice(from, from + STILLS_AT_ONCE)] }],
         },
         (text) => {
           const faults = readFaults(text, own, references.length);

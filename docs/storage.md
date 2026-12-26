@@ -54,6 +54,7 @@ The check uses Node, which sends the same requests a browser would but does not 
 | `raw/{userId}/{styleId}.{ext}` | Uploaded reference video. Only the worker reads it, once | 7 days |
 | `raw/{userId}/{projectId}/{assetId}.{ext}` | Uploaded picture or music | 7 days |
 | `derived/{projectId}/{jobId}/` | `picture.png`, `picture.jpg`, `clip.mp4` or `music.m4a`, made from one picture, clip or piece of music | 7 days |
+| `derived/{projectId}/{jobId}/` | `graphic.webm`, the see-through film of a graphic that a model drew, and `graphic.json`, the result of its job with three stills. The code of the graphic is not stored | 7 days |
 | `derived/{projectId}/{jobId}/` | `master.mp4` and `audio.wav`, made at ingest. Written once, never replaced | 7 days |
 | `derived/{projectId}/{jobId}/frames.json` | Pictures of the raw footage, or of a reference video, for the AI model | 7 days |
 | `styles/users/{userId}/{styleId}/{random}.jpg` | 4 to 6 stills of a private style | Until the user deletes the style |

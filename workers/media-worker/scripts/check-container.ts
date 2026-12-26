@@ -8,6 +8,7 @@ import path from "node:path";
 import { applyPatch, buildSchedule, compileInitialEdl } from "@reelchemy/edl";
 import { parseWorkerEnv } from "../src/env.ts";
 import { createMaster } from "../src/master.ts";
+import { drawGraphic } from "../src/graphic/job.ts";
 import { probeMedia } from "../src/probe.ts";
 import { withJobDirectory } from "../src/process.ts";
 import { BUNDLE_DIRECTORY, createRenderHandler, exportKey } from "../src/render.ts";
@@ -38,7 +39,7 @@ for (const language of Object.keys(scripts)) {
   need(run("fc-list", [`:lang=${language}`]) !== "", `no font for ${language}`);
 }
 
-for (const file of ["index.html", ...["Manrope", "Caveat", "Anton"].map((name) => `public/fonts/${name}.ttf`)]) {
+for (const file of ["index.html", "drawing-runtime.js", ...["Manrope", "Caveat", "Anton"].map((name) => `public/fonts/${name}.ttf`)]) {
   need(existsSync(path.join(BUNDLE_DIRECTORY, file)), `missing: ${path.relative(root, path.join(BUNDLE_DIRECTORY, file))}`);
 }
 for (const file of ["apps", "tests", "docs", "HANDOFF.md", ".git", ".env.local", "workers/media-worker/dev", "workers/media-worker/node_modules/@remotion/bundler"]) {
@@ -62,7 +63,6 @@ for (const name of Object.keys(process.env)) {
 const online = await fetch("https://example.com", { signal: AbortSignal.timeout(5_000) }).then(() => true, () => false);
 need(!online, "the network is not blocked, so the export below proves less");
 
-// One whole export with captions in every script.
 const [projectId, jobId] = [crypto.randomUUID(), crypto.randomUUID()];
 const env = parseWorkerEnv({
   RENDER_CONCURRENCY: process.env.RENDER_CONCURRENCY,
@@ -95,6 +95,24 @@ try {
   problems.push(`whisper: ${error instanceof Error ? error.message : "failed"}`);
 }
 
+// One graphic as a model would write it (SPEC.md §7.10), with everything that
+// compiles, checks and draws it. Its browser has no way out of the machine.
+let graphicMs = 0;
+try {
+  await withJobDirectory(async (directory) => {
+    const before = performance.now();
+    const source = 'import { useCurrentFrame } from "remotion";\nexport default function Drawing({ width, height }) { const frame = useCurrentFrame(); return <svg width={width} height={height}><circle cx={60 + frame} cy={60} r={40} fill="#D9480F" /></svg>; }';
+    const colors = { background: "#FFFFFF", text: "#111111", muted: "#666666", accent: "#D9480F", line: "#DDDDDD", card: "#FFFFFF", second: "#222222" };
+    const graphic = { width: 240, height: 120, durationInFrames: 10, colors, fonts: { main: "sans-serif", hand: "sans-serif", narrow: "sans-serif" }, words: [] };
+    const result = await drawGraphic(env, { source, graphic, wantsFilm: true }, directory, never);
+    need(result.ok && result.film !== null, `graphic: ${result.ok ? "no film" : `${result.code}, ${result.problems.join(" ")}`}`);
+    graphicMs = Math.round(performance.now() - before);
+  });
+} catch (error) {
+  problems.push(`graphic: ${error instanceof Error ? error.message : "failed"}`);
+}
+
+// One whole export with captions in every script.
 const events: Record<string, unknown>[] = [];
 let exported: Buffer | undefined;
 let picture = "";
@@ -166,5 +184,5 @@ const ending = events.at(-1);
 need(ending?.type === "succeeded" && ending.frames === frames, `export ended with ${JSON.stringify(ending)}`);
 
 console.log(
-  JSON.stringify({ problems, versions, fonts, speech, files: files.length, frames, renderMs, totalMs: Math.round(performance.now() - started), exportBytes: exported?.length ?? 0, picture }),
+  JSON.stringify({ problems, versions, fonts, speech, files: files.length, frames, renderMs, graphicMs, totalMs: Math.round(performance.now() - started), exportBytes: exported?.length ?? 0, picture }),
 );

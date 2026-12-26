@@ -1,6 +1,6 @@
-import { type EdlV1, endsSentence, FPS, placeWords } from "@reelchemy/edl";
-import { applyGroups, footageOf, ORDER, type PlanContext, type PlanReading, repetition } from "./check.ts";
-import { firstChoice, type Group, MAX_FOOTAGE, MAX_PLAN_GROUPS, MAX_REASON_LENGTH, MAX_VIDEO_FOOTAGE, sceneOf, withNeeds } from "./plan.ts";
+import { type EdlV1, endsSentence, FPS, MAX_GENERATED, placeWords } from "@reelchemy/edl";
+import { applyGroups, shownOf, ORDER, type PlanContext, type PlanReading, repetition } from "./check.ts";
+import { firstChoice, type Group, MAX_FOOTAGE, MAX_PLAN_GROUPS, MAX_REASON_LENGTH, MAX_VIDEO_FOOTAGE, sceneOf, settleGraphic, withNeeds } from "./plan.ts";
 
 /*
  * A long video is planned in parts of about a minute (SPEC.md §6.7), so every
@@ -17,6 +17,8 @@ export interface PartPlace {
   after: string;
   /** How many clips this part may ask for. */
   clips: number;
+  /** How many graphics it may have drawn for it. */
+  graphics: number;
 }
 
 const PART_SECONDS = 60;
@@ -56,6 +58,8 @@ export function divideVideo(context: PlanContext): PlanContext[] {
     return words.filter(({ id }) => isHeard.has(id)).map(({ text }) => text).join(" ");
   };
   const clips = Math.min(MAX_FOOTAGE, Math.floor(MAX_VIDEO_FOOTAGE / starts.length));
+  // Each part may ask for one at least. Beyond the limit of the video, joinParts takes what stands in.
+  const graphics = Math.max(1, Math.floor(MAX_GENERATED / starts.length));
   return starts.map((start, index) => {
     const end = starts[index + 1] ?? edl.words.length;
     const words = edl.words.slice(start, end);
@@ -78,7 +82,7 @@ export function divideVideo(context: PlanContext): PlanContext[] {
       ...context,
       edl: inner,
       analysis: { ...analysis, silences: analysis.silences.filter(({ startMs, endMs }) => endMs > fromMs && startMs < untilMs) },
-      place: { index, count: starts.length, before: textOf(edl.words.slice(0, start)), after: textOf(edl.words.slice(end)), clips },
+      place: { index, count: starts.length, before: textOf(edl.words.slice(0, start)), after: textOf(edl.words.slice(end)), clips, graphics },
     };
   });
 }
@@ -106,9 +110,11 @@ function renumber(groups: readonly Group[], from: number): Group[] {
 export function joinParts(context: PlanContext, readings: readonly PlanReading[]): PlanReading {
   const summary = readings.flatMap((reading) => reading.summary ?? []).join(" ");
   const footage = readings.flatMap((reading) => reading.footage);
+  const wanted = readings.flatMap((reading) => reading.graphics);
+  const graphics = wanted.slice(0, MAX_GENERATED);
   let count = 0;
   const all = readings.flatMap(({ groups }) => {
-    const named = renumber(groups, count);
+    const named = renumber(wanted.slice(MAX_GENERATED).reduce((list, { assetId }) => list.map((group) => settleGraphic(group, assetId, null)), groups), count);
     count += groups.length;
     return named;
   });
@@ -121,7 +127,7 @@ export function joinParts(context: PlanContext, readings: readonly PlanReading[]
     const sure = firstChoice(groups);
     const isDoubtful = group.uncertain || group.needs.some((need) => !sure.has(need));
     const together = withNeeds(next, isDoubtful ? new Set() : sure, group.id);
-    const result = isWhole ? applyGroups(context, { summary: "x", groups: next, footage }, together).result : null;
+    const result = isWhole ? applyGroups(context, { summary: "x", groups: next, footage, graphics }, together).result : null;
     // Where two parts meet, each may have shown the same without knowing of the other.
     const firstWordId = sceneOf(group)?.firstWordId;
     if (result?.ok && (firstWordId === undefined || repetition(result.edl, firstWordId) === null)) groups = next;
@@ -129,6 +135,6 @@ export function joinParts(context: PlanContext, readings: readonly PlanReading[]
   }
   return {
     summary: summary.length > MAX_REASON_LENGTH ? `${summary.slice(0, MAX_REASON_LENGTH - 1)}…` : summary || null,
-    groups, footage: footageOf(groups, footage), problems: [], dropped, refused: [], dull: [],
+    groups, footage: shownOf(groups, footage), graphics: shownOf(groups, graphics), problems: [], dropped, refused: [], dull: [],
   };
 }

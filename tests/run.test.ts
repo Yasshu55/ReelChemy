@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 import { finishAsset } from "../apps/web/src/db/assets.ts";
 import { listRunReports } from "../apps/web/src/db/run-reports.ts";
 import { editRuns, edlVersions, pipelineRuns, projectAssets, stockSearches } from "../apps/web/src/db/schema.ts";
+import { graphicKeys } from "../apps/web/src/lib/graphics.ts";
 import { respond } from "../apps/web/src/lib/http.ts";
 import type { LlmProvider, LlmRequest } from "../apps/web/src/lib/llm/types.ts";
 import { showProject } from "../apps/web/src/lib/project-view.ts";
@@ -17,10 +18,11 @@ import { ingestTools } from "../apps/web/tests/ingest.ts";
 import { createTestDb } from "../apps/web/tests/pglite.ts";
 import { failed, renderTools } from "../apps/web/tests/render.ts";
 import { findStyle } from "../apps/web/src/styles/index.ts";
-import { CHECK_SYSTEM, CHECK_WITH_REFERENCE_SYSTEM, CRITIC_SYSTEM, LOOK_SYSTEM, PICK_SYSTEM, STORY_SYSTEM, SYSTEM } from "../packages/editorial/src/index.ts";
-import { assetIdsOf, compileInitialEdl } from "../packages/edl/src/index.ts";
+import { CHECK_SYSTEM, CHECK_WITH_REFERENCE_SYSTEM, CRITIC_SYSTEM, GRAPHIC_LOOK_SYSTEM, GRAPHIC_SYSTEM, LOOK_SYSTEM, PICK_SYSTEM, STORY_SYSTEM, SYSTEM } from "../packages/editorial/src/index.ts";
+import { assetIdsOf, compileInitialEdl, drawnEdit, EdlV1Schema } from "../packages/edl/src/index.ts";
 import { STOCK_HOSTS as WORKER_HOSTS } from "../workers/media-worker/src/clip.ts";
 import { commonsVideo } from "./fixtures/commons.ts";
+import { graphicKeys as workerKeys } from "../workers/media-worker/src/graphic/job.ts";
 import { DURATION_MS, idsOf, words } from "./fixtures/invoices.ts";
 import { goodAnswer, usage } from "./fixtures/plan.ts";
 
@@ -47,10 +49,16 @@ let wikimedia: "up" | "down";
 /** One answer for each look at the finished edit, for the still of a scene. */
 let looks: ((question: string) => object)[];
 let stillsOutcome: "drawn" | "refused" | "broken";
+/** What the model writes for a graphic, what the worker says about the stills of it, and what somebody sees in them. */
+let drawings: string[];
+let drawn: object[];
+let seen: string[][];
+let filmOutcome: "ready" | "failed";
+const code = (name: string) => JSON.stringify({ code: `export default function ${name}() { return null; }` });
 let framesOutcome: typeof stillsOutcome;
 /** What storage holds of references, by the end of the key. */
 let references: Record<string, () => Response>;
-const NAMES = new Map([[LOOK_SYSTEM, "look"], [STORY_SYSTEM, "story"], [CRITIC_SYSTEM, "critic"], [PICK_SYSTEM, "pick"], [CHECK_SYSTEM, "check"], [CHECK_WITH_REFERENCE_SYSTEM, "check"]]);
+const NAMES = new Map([[GRAPHIC_SYSTEM, "graphic"], [GRAPHIC_LOOK_SYSTEM, "graphic_look"], [LOOK_SYSTEM, "look"], [STORY_SYSTEM, "story"], [CRITIC_SYSTEM, "critic"], [PICK_SYSTEM, "pick"], [CHECK_SYSTEM, "check"], [CHECK_WITH_REFERENCE_SYSTEM, "check"]]);
 const kindOf = ({ system }: LlmRequest) => NAMES.get(system) ?? "plan";
 const kinds = () => asked.map(kindOf);
 const plans = () => asked.filter((one) => kindOf(one) === "plan");
@@ -63,6 +71,8 @@ const llm: LlmProvider = {
       const marks = [{ what: "Total 40", x: 10, y: 10, width: 20, height: 5 }];
       return { text: JSON.stringify({ shows: "A pile of invoices", marks }), usage, latencyMs: 5 };
     }
+    if (request.system === GRAPHIC_SYSTEM) return { text: drawings.shift() ?? code("Drawing"), usage, latencyMs: 5 };
+    if (request.system === GRAPHIC_LOOK_SYSTEM) return { text: JSON.stringify({ problems: seen.shift() ?? [] }), usage, latencyMs: 5 };
     if (request.system === PICK_SYSTEM) return { text: JSON.stringify({ picks }), usage, latencyMs: 5 };
     if (request.system === STORY_SYSTEM) return { text: JSON.stringify(story()), usage, latencyMs: 5 };
     if (request.system === CRITIC_SYSTEM) return { text: JSON.stringify({ weak: [], missing: [] }), usage, latencyMs: 5 };
@@ -96,6 +106,13 @@ const send: typeof fetch = async (input, init) => {
     const job = tools.jobs.findLast(({ kind }) => kind === "stills") as unknown as { frames: number[] };
     return stillsOutcome === "broken" ? new Response("{}") : Response.json({ stills: job.frames.map(() => "AAAA") });
   }
+  if (url.pathname.endsWith("/graphic.json")) {
+    const job = tools.jobs.find(({ jobId }) => url.pathname.includes(jobId)) as unknown as GraphicJob;
+    if (!job.filmUrl) return Response.json(drawn.shift() ?? { ok: true, drawMs: 40, stills: ["AAAA", "AAAA", "AAAA"], film: null });
+    if (filmOutcome === "failed") return Response.json({ ok: false, drawMs: 60, code: "timeout", problems: ["too long"] });
+    const { width, height, durationInFrames } = job.graphic;
+    return Response.json({ ok: true, drawMs: 60, stills: [], film: { bytes: 900, width, height, durationMs: Math.round(((durationInFrames + 12) * 1_000) / 30) } });
+  }
   if (url.pathname === "/jobs/stills" && stillsOutcome === "refused") return new Response(null, { status: 503 });
   if (init?.method === "GET" || init?.method === undefined) return new Response(new Uint8Array([9]));
   const response = await tools.send(input, init);
@@ -108,6 +125,14 @@ const send: typeof fetch = async (input, init) => {
   }
   return response;
 };
+interface GraphicJob {
+  kind: string;
+  jobId: string;
+  source: string;
+  filmUrl: string | null;
+  graphic: { width: number; height: number; durationInFrames: number; words: { text: string; startFrame: number }[] };
+}
+const graphicJobs = ({ id }: { id: string }) => tools.jobs.filter(({ kind, projectId }) => kind === "graphic" && projectId === id) as unknown as GraphicJob[];
 const context: RunContext = { env, db, send, chooseLlm: () => llm };
 /** The models that a request may name. */
 const models = ["sonnet", "opus"].map((id) => ({ id, name: id, provider: "anthropic" as const, model: id, reasoning: "high" as const }));
@@ -161,7 +186,21 @@ const withClip = () => {
   return answer;
 };
 
+/** The good plan, and one graphic drawn for "Every single week.", with steps that can stand in for it. */
+const withGraphic = () => {
+  const answer = goodAnswer();
+  const wordIds = idsOf(1);
+  const scene = {
+    firstWordId: wordIds[0], lastWordId: wordIds.at(-1), purpose: "Show the work", layout: "split", framing: { move: "hold", wordId: null }, heading: null,
+    elements: [{ kind: "generated", version: 1, shows: "A calendar whose days fill up with paper.", wordIds, instead: { kind: "steps", version: 1, form: "loop", rows: [{ wordIds: [wordIds[0]] }, { wordIds: [wordIds[2]] }] } }],
+    reveals: [], returnsTo: null,
+  };
+  answer.groups[3] = { ...answer.groups[3]!, operations: [{ op: "add_scene", scene }] };
+  return answer;
+};
+
 beforeEach(() => {
+  [drawings, drawn, seen, filmOutcome] = [[], [], [], "ready"];
   [plan, picks, asked, searches, clipOutcome, wikimedia] = [goodAnswer(), [1], [], [], "ready", "up"];
   [another, looks, stillsOutcome, framesOutcome, references] = [{}, [], "drawn", "drawn", {}];
   vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -679,5 +718,115 @@ describe("the run", () => {
     expect(operation).toMatchObject({ op: "toggle_words_deleted", deleted: true });
     expect(current!.edl.words.find(({ id }) => id === idsOf(2)[0])).toMatchObject({ deleted: false });
     expect(await row(project.id)).toMatchObject({ status: "ready" });
+  });
+});
+
+describe("a graphic that a model draws", () => {
+  const headOf = async (project: Project) => (await versionsOf(project.id)).find(({ versionNumber }) => versionNumber === 2)!.edlJson;
+  const kindsIn = (edl: Awaited<ReturnType<typeof headOf>>) => edl.scenes!.flatMap(({ elements }) => elements.map(({ kind }) => kind));
+
+  it("agrees with the worker on where its files are", () => {
+    expect(graphicKeys("p", "j")).toEqual(workerKeys("p", "j"));
+  });
+
+  it("is written, drawn, looked at, filmed and exported", async () => {
+    plan = withGraphic();
+    const project = await processed();
+    await driveRun(context, project.id);
+    expect(await runOf(project)).toMatchObject({ step: "rendering", note: null, errorCode: null });
+    expect(kinds()).toEqual(["story", "plan", "critic", "graphic", "graphic_look", "check"]);
+
+    const [stills, film] = graphicJobs(project);
+    expect(graphicJobs(project)).toHaveLength(2);
+    expect([stills!.filmUrl, typeof film!.filmUrl]).toEqual([null, "string"]);
+    expect([film!.source, film!.graphic]).toEqual([stills!.source, stills!.graphic]);
+    // Frames from the start of the scene, and nothing of the source or its address.
+    expect(film!.graphic.words.map(({ text }) => text)).toEqual(["Every", "single", "week."]);
+    expect(film!.graphic.words[0]!.startFrame).toBe(0);
+    expect(JSON.stringify([film!.source, film!.graphic])).not.toMatch(/Ms"|https?:/);
+    const question = asked.find((one) => kindOf(one) === "graphic")!.messages[0]!.content;
+    expect(question).toContain("A calendar whose days fill up with paper.");
+    expect(question).not.toMatch(/Ms"|w_\d{4}|https?:/);
+
+    const edl = await headOf(project);
+    expect(kindsIn(drawnEdit(EdlV1Schema.parse(edl)))).toContain("generated");
+    const [asset] = await db.select().from(projectAssets).where(eq(projectAssets.projectId, project.id));
+    expect(asset).toMatchObject({ origin: "generated", contentType: "video/webm", status: "ready", description: "A calendar whose days fill up with paper.", normalizedKey: `derived/${project.id}/${film!.jobId}/graphic.webm` });
+    expect(JSON.stringify([asset, edl])).not.toContain("function Drawing");
+    const [render] = sent(project);
+    expect(render!.assets).toMatchObject([{ assetId: asset!.id, contentType: "video/webm", bytes: 900, width: film!.graphic.width }]);
+    expect((await viewOf(project)).assets).toMatchObject([{ kind: "graphic", origin: "generated" }]);
+
+    // The summary has what it cost, apart from everything else.
+    const [report] = await listRunReports(db, { owner: { userId: project.user.id } });
+    expect(report).toMatchObject({ graphics: 1, worker: { graphics: 100 }, stages: { graphics: { calls: 2, output: { missing: 0 } } } });
+    const rows = await db.select().from(pipelineRuns).where(eq(pipelineRuns.projectId, project.id));
+    expect(rows.filter(({ stage }) => stage === "graphic").map(({ latencyMs, status }) => [latencyMs, status]).sort()).toEqual([[40, "success"], [60, "success"]]);
+  });
+
+  it.each([
+    ["the code is refused", () => void drawn.push({ ok: false, drawMs: 1, code: "refused", problems: ['"fetch" is not allowed'] }), '"fetch\\" is not allowed'.replace('"', '\\"')],
+    ["somebody sees a fault", () => void seen.push(["The text is cut off."]), "The text is cut off."],
+    ["there is no code in the answer", () => void drawings.push("I cannot."), "no complete code"],
+  ])("is corrected once if %s", async (_, spoil, told) => {
+    plan = withGraphic();
+    spoil();
+    const project = await processed();
+    await driveRun(context, project.id);
+    const questions = asked.filter((one) => kindOf(one) === "graphic");
+    expect(questions).toHaveLength(2);
+    expect(questions[1]!.messages).toHaveLength(3);
+    expect(questions[1]!.messages[2]!.content).toContain(told);
+    expect(kindsIn(drawnEdit(await headOf(project)))).toContain("generated");
+    const rows = await db.select().from(pipelineRuns).where(eq(pipelineRuns.projectId, project.id));
+    expect(rows.filter(({ step }) => step === "graphic").map(({ retryCount }) => retryCount).sort()).toEqual([0, 1]);
+  });
+
+  it.each([
+    ["the second try is bad too", () => void seen.push(["Cut off."], ["Still cut off."])],
+    ["the film cannot be made", () => void (filmOutcome = "failed")],
+  ])("gives way to the usual element if %s, and the edit goes on", async (_, spoil) => {
+    plan = withGraphic();
+    spoil();
+    const project = await processed();
+    await driveRun(context, project.id);
+    expect(await runOf(project)).toMatchObject({ step: "rendering", note: null, errorCode: null });
+    const edl = await headOf(project);
+    expect(kindsIn(edl)).toContain("steps");
+    expect(JSON.stringify(edl.scenes)).not.toContain('"generated"');
+    expect(sent(project)[0]!.assets).toEqual([]);
+    expect(asked.filter((one) => kindOf(one) === "graphic").length).toBeLessThanOrEqual(2);
+    expect((await listRunReports(db, { owner: { userId: project.user.id } }))[0]).toMatchObject({ graphics: 0 });
+  });
+
+  it("is only checked by the worker if the model cannot see", async () => {
+    plan = withGraphic();
+    const project = await processed();
+    await driveRun({ ...context, chooseLlm: () => ({ ...llm, canSee: false }) }, project.id);
+    expect(kinds()).toEqual(["story", "plan", "critic", "graphic"]);
+    expect(kindsIn(drawnEdit(await headOf(project)))).toContain("generated");
+  });
+
+  it("is drawn in the colors of the style, also of a private one", async () => {
+    plan = withGraphic();
+    const project = await processed();
+    // As set_style leaves it in the document.
+    const [version] = await versionsOf(project.id);
+    const paper = findStyle("paper")!;
+    const style = { ...paper, id: `own-${"a".repeat(32)}`, name: "Mine", colors: { ...paper.colors, paper: "#102030", ink: "#F0E0D0" } };
+    await db.update(edlVersions).set({ edlJson: { ...version!.edlJson, style } }).where(eq(edlVersions.id, version!.id));
+    await driveRun(context, project.id);
+    expect(graphicJobs(project)[0]!.graphic).toMatchObject({ colors: { background: "#102030", text: "#F0E0D0" } });
+    expect(kindsIn(drawnEdit(await headOf(project)))).toContain("generated");
+  });
+
+  it("gives way if the model or the worker cannot be reached", async () => {
+    plan = withGraphic();
+    const project = await processed();
+    await driveRun({ ...context, send: async (input, init) => (new URL(String(input)).pathname === "/jobs/graphic" ? new Response(null, { status: 503 }) : send(input, init)) }, project.id);
+    expect(await runOf(project)).toMatchObject({ step: "rendering", errorCode: null });
+    expect(kindsIn(await headOf(project))).toContain("steps");
+    const rows = await db.select().from(pipelineRuns).where(eq(pipelineRuns.projectId, project.id));
+    expect(rows.filter(({ stage }) => stage === "graphic")).toMatchObject([{ status: "error" }]);
   });
 });

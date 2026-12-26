@@ -193,10 +193,10 @@ export async function requestStory(llm: LlmProvider, context: PlanContext, wish:
 async function improve(llm: LlmProvider, context: PlanContext, wish: string | null, question: string, reading: PlanReading, run: ModelRun): Promise<PlanReading> {
   const { edl, images, story } = context;
   const style = styleOf(context);
-  const { result } = applyGroups(context, { summary: "x", groups: reading.groups, footage: reading.footage }, firstChoice(reading.groups));
+  const { result } = applyGroups(context, { summary: "x", groups: reading.groups, footage: reading.footage, graphics: reading.graphics }, firstChoice(reading.groups));
   if (!result.ok) return reading;
   const side = newRun();
-  const plan = describePlan(result.edl, reading.groups, images);
+  const plan = describePlan(result.edl, reading.groups, images, reading.graphics);
   const criticism = await askModel(
     llm,
     side,
@@ -213,7 +213,7 @@ async function improve(llm: LlmProvider, context: PlanContext, wish: string | nu
     const shown = { summary: reading.summary, groups: reading.groups.map(({ id: _, ...group }) => group) };
     const messages: LlmMessage[] = [
       { role: "user", content: question },
-      { role: "assistant", content: JSON.stringify(withNames(shown, images)) },
+      { role: "assistant", content: JSON.stringify(withNames(shown, images, reading.graphics)) },
       { role: "user", content: askForBetter(named(wanted, reading.groups)) },
     ];
     if (estimateTokens(SYSTEM + style + messages.map(({ content }) => content).join("")) <= MAX_INPUT_TOKENS) {
@@ -249,7 +249,7 @@ interface PlanOptions {
 /** Plans the video, or one part of it. `onPlanned` comes before the critic. */
 async function planPart(llm: LlmProvider, context: PlanContext, wish: string | null, { thinks, shots }: Required<PlanOptions>, endsAt?: number, onPlanned?: () => void): ReturnType<typeof converse> {
   const { edl, analysis, images, place, story } = context;
-  const question = askForPlan(describeVideo(edl, analysis, images), wish, context.newClipId !== undefined, place, storyPart(story, edl));
+  const question = askForPlan(describeVideo(edl, analysis, images), wish, context.newClipId !== undefined, place, storyPart(story, edl), context.newGraphicId !== undefined);
   const result = await converse(llm, "plan", styleOf(context), question, (text) => readPlan(text, context), (text, first) => readCorrections(text, context, first), endsAt, showShots(context, shots, MAX_PART_SHOTS));
   onPlanned?.();
   if (!thinks || !result.ok) return result;
@@ -312,8 +312,8 @@ export async function requestPlan(
   const parts = divideVideo(context);
   const result = await (parts.length > 1 ? planParts(llm, context, parts, wish, { thinks, shots }) : planPart(llm, context, wish, { thinks, shots }));
   if (!result.ok) return result;
-  const { summary, groups, footage, dropped } = result.reading;
-  return { ok: true, run: result.run, value: { summary: summary ?? "", groups, dropped, ...(footage.length > 0 ? { footage } : {}) } };
+  const { summary, groups, footage, graphics, dropped } = result.reading;
+  return { ok: true, run: result.run, value: { summary: summary ?? "", groups, dropped, ...(footage.length > 0 ? { footage } : {}), ...(graphics.length > 0 ? { graphics } : {}) } };
 }
 
 /** Suggests another scene in place of one. The other ideas do not change. */
@@ -335,7 +335,7 @@ export async function requestAnotherIdea(
   };
   const near = plan.groups.filter(isNear);
   const shown = near.map(({ id, kind, reason, operations }) => ({ id, kind, reason, operations }));
-  const question = askForAnotherIdea(describeVideo(edl, analysis, images), withNames(shown, images), group.id, wish);
+  const question = askForAnotherIdea(describeVideo(edl, analysis, images), withNames(shown, images, plan.graphics), group.id, wish);
   const others = near.filter(({ id }) => id !== group.id);
   const result = await converse(llm, step, styleOf(context), question, (text) => {
     const reading = readPlan(text, context, others);

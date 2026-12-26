@@ -7,6 +7,8 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { bundle } from "@remotion/bundler";
+import { build, version } from "esbuild";
+import { RUNTIME_FILE } from "../src/graphic/gate.ts";
 import { BUNDLE_DIRECTORY } from "../src/render.ts";
 
 const packages = path.resolve(import.meta.dirname, "../../../packages");
@@ -16,7 +18,7 @@ const stamp = path.join(BUNDLE_DIRECTORY, "source-hash.txt");
 /** Changes with any file, or with Remotion itself. */
 function sourceHash() {
   const hash = createHash("sha256");
-  hash.update(createRequire(import.meta.url)("@remotion/bundler/package.json").version);
+  hash.update(createRequire(import.meta.url)("@remotion/bundler/package.json").version).update(version);
   for (const folder of ["remotion/src", "remotion/public", "edl/src"]) {
     const files = readdirSync(path.join(packages, folder), { recursive: true, withFileTypes: true });
     const names = files
@@ -53,6 +55,13 @@ if (isCurrent()) {
     outDir: next,
     publicDir: path.join(composition, "public"),
     enableCaching: false,
+  });
+  // What runs the drawings of a model, in a page of its own.
+  await build({
+    entryPoints: [path.join(composition, "src/graphic/runtime.tsx")],
+    outfile: path.join(next, RUNTIME_FILE),
+    bundle: true, minify: true, format: "iife", platform: "browser", target: "es2022", jsx: "automatic", legalComments: "none", logLevel: "warning",
+    define: { "process.env.NODE_ENV": '"production"' },
   });
   await writeFile(path.join(next, path.basename(stamp)), wanted);
   await rm(BUNDLE_DIRECTORY, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });

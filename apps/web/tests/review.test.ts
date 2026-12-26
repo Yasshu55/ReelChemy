@@ -1,7 +1,7 @@
 // What the review of a suggested edit shows, on the invoice clip.
 import { describe, expect, it } from "vitest";
 import { firstChoice, type Plan, type PlanContext, readPlan, sceneOf } from "@reelchemy/editorial";
-import { buildSchedule, compileInitialEdl, mapOutputFrameToSourceFrame } from "@reelchemy/edl";
+import { buildSchedule, type BuiltInElement, compileInitialEdl, mapOutputFrameToSourceFrame } from "@reelchemy/edl";
 import { DURATION_MS, decisions, idsOf, words } from "../../../tests/fixtures/invoices.ts";
 import { goodAnswer } from "../../../tests/fixtures/plan.ts";
 import {
@@ -61,6 +61,15 @@ describe("choosing ideas", () => {
     expect(tryIdeas(context, broken, all)).toMatchObject({ edl: null, faultyId: chart!.id });
     expect(tryIdeas(context, broken, new Set([...all].filter((id) => id !== cut!.id))).faultyId).toBeNull();
   });
+});
+
+it("says that a graphic was drawn by AI, and what takes its place", () => {
+  const scene = sceneOf(chart!)!;
+  const drawn = { ...scene, elements: [{ kind: "generated" as const, version: 1 as const, assetId: context.proposalId, wordIds: idsOf(1), timing: "v1", instead: scene.elements[0] as BuiltInElement }] };
+  const [first, ...rest] = describeScene(drawn, edited, nameOf);
+  expect(first).toMatchObject({ label: "Drawn by AI" });
+  const usual = describeScene({ ...scene, elements: [scene.elements[0]!] }, edited, nameOf);
+  expect(rest).toEqual(usual);
 });
 
 describe("listening to a cut", () => {

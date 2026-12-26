@@ -24,7 +24,9 @@ Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for ea
   - Schema: `showCredits` in the document, with `set_credits`. Migration `0015_commons`: the table `stock_searches`. Apply it before the web app that uses it. No column is dropped.
   - Env: `COVERR_API_KEY` is gone. `WIKIMEDIA_CONTACT` (web) is new and optional, but without it nothing is searched. The worker gets it with each job, so deploy the worker first.
   - Status: one real answer of the API (30 videos) went through the search and the licence check. Real downloads were not possible, because Wikimedia refused the address of the build machine (429, wait 600 s). WebM and OGV were converted from files made with FFmpeg. **One edit with real clips is the owner's test.**
-- [ ] **U.7 Generated graphics.** SPEC.md §7.10.
+- [x] **U.7 Generated graphics.** SPEC.md §7.10.
+  - Schema: element kind `generated` in a scene. Old documents are unchanged. Migration `0018_generated_graphics` only widens four checks: asset type `video/webm`, asset origin `generated`, run step `graphics`, stage `graphic`. Apply it before the web app that uses it, and deploy the worker first. No env change. New packages of the worker: `esbuild`, `acorn`. Instructions `director-15`.
+  - Still open: `scripts/check-container.ts` on Modal itself (it draws one graphic, and passed in the image on this machine), Safari on a real device, and one automatic edit of a real clip that asks for a graphic.
 - [x] **U.8 Reference video.** Private styles, SPEC.md §6.10, and the offline script for our own.
   - Schema: `0017_user_styles` adds the table `user_styles`, `edit_runs.reference_style_id`, the step `style` and the stage `reference`. Env: none. Deploy the worker too: it has a new kind of job, `reference`. Without it a reference fails and the edit uses the chosen style. Instructions `director-13`.
   - Still open, for the owner: run `pnpm styles:reference` with `--store` for our own styles, because their reference videos are not in the repository.

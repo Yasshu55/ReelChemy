@@ -1,7 +1,8 @@
 import { type EdlV1, FPS, type Scene, type SceneElement, type SceneStatus, sceneStatus, placeWords } from "@reelchemy/edl";
 import { z } from "zod";
+import { findGraphic } from "./graphic.ts";
 import { parseJson } from "./json.ts";
-import { type Group, sceneOf } from "./plan.ts";
+import { type Graphic, type Group, sceneOf } from "./plan.ts";
 import { imageName, type PlanImage } from "./video.ts";
 
 /*
@@ -130,8 +131,11 @@ const MAX_MISSING = 3;
 const QUIET_SECONDS = 12;
 
 /** An element with its words in place of their IDs. */
-function inWords(value: SceneElement | Scene["reveals"], textOf: ReadonlyMap<string, string>, images: readonly PlanImage[]): unknown {
-  return JSON.parse(JSON.stringify(value), (key, item: unknown) => {
+function inWords(value: SceneElement | Scene["reveals"], textOf: ReadonlyMap<string, string>, images: readonly PlanImage[], graphics: readonly Graphic[] = []): unknown {
+  const shown = !Array.isArray(value) && value.kind === "generated"
+    ? { kind: value.kind, shows: findGraphic(graphics, value.assetId)?.shows ?? "motion graphics made for this scene", wordIds: value.wordIds }
+    : value;
+  return JSON.parse(JSON.stringify(shown), (key, item: unknown) => {
     if (key === "version") return undefined;
     if (key === "assetId" && typeof item === "string") {
       const index = images.findIndex(({ id }) => id === item);
@@ -171,7 +175,7 @@ function quietStretches(edl: EdlV1): { startFrame: number; endFrame: number }[] 
 }
 
 /** The plan as a table of what a viewer will see, second by second. */
-export function describePlan(edl: EdlV1, groups: readonly Group[], images: readonly PlanImage[]) {
+export function describePlan(edl: EdlV1, groups: readonly Group[], images: readonly PlanImage[], graphics: readonly Graphic[] = []) {
   const textOf = new Map(edl.words.map(({ id, text: said }) => [id, said]));
   return {
     seconds: seconds(placeWords(edl).at(-1)?.endFrame ?? 0),
@@ -184,7 +188,7 @@ export function describePlan(edl: EdlV1, groups: readonly Group[], images: reado
       ...(scene.heading ? { heading: scene.heading } : {}),
       ...(scene.framing.move === "hold" ? {} : { movement: scene.framing.move }),
       ...(scene.transition ? { transition: scene.transition } : {}),
-      shows: scene.elements.map((element) => inWords(element, textOf, images)),
+      shows: scene.elements.map((element) => inWords(element, textOf, images, graphics)),
     })),
     onlyTheSpeaker: quietStretches(edl)
       .filter(({ startFrame, endFrame }) => endFrame - startFrame >= QUIET_SECONDS * FPS)
@@ -206,6 +210,7 @@ A scene is weak if
 - it covers a line that is personal and belongs to the face.
 - the opening gives no reason to stay, or the payoff gets nothing.
 - it shows nearly the same as another scene.
+- it is "generated", which is drawn anew for this video, and a usual kind of element would show the thought as well.
 - it breaks a rule of the style.
 Leave good scenes alone. Name at most ${MAX_WEAK}, the worst first, and none if the plan is good. "why" says in one sentence what is wrong and what would be better, so that somebody can act on it. "remove" is true if the speaker alone would be better.
 "missing" is for at most ${MAX_MISSING} thoughts within "onlyTheSpeaker" that really need a picture, with their first and last word. Calm is not a fault, and most videos miss nothing.
@@ -322,7 +327,7 @@ Before the stills of the video you get a few stills of the reference: another vi
 - If a still has another fault as well, name the other one.`;
 
 /** The stills are sent with it, in this order, after those of the reference. */
-export function askToCheck(stills: readonly Still[], edl: EdlV1, images: readonly PlanImage[], references = 0): string {
+export function askToCheck(stills: readonly Still[], edl: EdlV1, images: readonly PlanImage[], references = 0, graphics: readonly Graphic[] = []): string {
   const textOf = new Map(edl.words.map(({ id, text: said }) => [id, said]));
   const scenes = activeScenes(edl);
   const described = stills.map(({ frame, firstWordId }, index) => {
@@ -333,7 +338,7 @@ export function askToCheck(stills: readonly Still[], edl: EdlV1, images: readonl
       second: seconds(frame),
       says: saidBetween(edl, from, to).map(({ word }) => word.text).join(" "),
       ...(found
-        ? { layout: found.scene.layout, ...(found.scene.heading ? { heading: found.scene.heading } : {}), shows: found.scene.elements.map((element) => inWords(element, textOf, images)) }
+        ? { layout: found.scene.layout, ...(found.scene.heading ? { heading: found.scene.heading } : {}), shows: found.scene.elements.map((element) => inWords(element, textOf, images, graphics)) }
         : { shows: "only the speaker, with the caption" }),
     };
   });

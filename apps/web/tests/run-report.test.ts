@@ -72,13 +72,13 @@ describe("the summary of a run", () => {
   it("puts each call where it belongs, and leaves out what was asked for by hand", () => {
     const result = summarize(facts, [
       row({ step: "picture", images: 1 }), row({ step: "storyboard" }), row({}), row({ status: "error" }), row({ step: "critic" }), row({ step: "better" }),
-      row({ step: "clips", images: 4 }), row({ step: "check", images: 12 }), row({ step: "fix" }),
+      row({ step: "clips", images: 4 }), row({ step: "graphic" }), row({ step: "graphic_look", images: 3 }), row({ step: "check", images: 12 }), row({ step: "fix" }),
       row({ stage: "ai_patch", step: "chat", runId: null }), row({ stage: "ai_patch", step: "scene", runId: null }),
       row({ step: "idea", runId: null }), row({ runId: null }),
     ]);
     const counts = Object.fromEntries(Object.entries(result.stages).map(([name, stage]) => [name, stage?.calls ?? 0]));
-    expect(counts).toEqual({ style: 0, pictures: 1, storyboard: 1, plan: 2, critic: 1, better: 1, clips: 1, check: 2, chat: 2, other: 2 });
-    expect(result.total).toMatchObject({ calls: 9, failed: 1, images: 17, cost: { known: expect.closeTo(0.09, 9), missing: 0 }, uncachedInput: { known: 900, missing: 0 } });
+    expect(counts).toEqual({ style: 0, pictures: 1, storyboard: 1, plan: 2, critic: 1, better: 1, clips: 1, graphics: 2, check: 2, chat: 2, other: 2 });
+    expect(result.total).toMatchObject({ calls: 11, failed: 1, images: 20, cost: { known: expect.closeTo(0.11, 9), missing: 0 }, uncachedInput: { known: 1_100, missing: 0 } });
   });
 
   it("keeps the times of the worker apart, and takes the attempt that worked", () => {
@@ -91,13 +91,16 @@ describe("the summary of a run", () => {
       row({ ...other, stage: "keyframes", runId: "r1", latencyMs: 2_000, createdAt: at(43) }),
       row({ ...other, stage: "stills", runId: "r1", latencyMs: 5_000, createdAt: at(50) }),
       row({ ...other, stage: "stills", runId: "r1", latencyMs: 4_000, createdAt: at(60) }),
+      row({ ...other, stage: "graphic", runId: "r1", latencyMs: 3_000, createdAt: at(55) }),
+      row({ ...other, stage: "graphic", runId: "r1", status: "error", latencyMs: 20_000, createdAt: at(58) }),
       row({ ...other, stage: "render", attemptId: "e1", latencyMs: 99_000, createdAt: at(200) }),
       row({ ...other, stage: "render", attemptId: "e2", latencyMs: 70_000, createdAt: at(300) }),
     ]);
-    expect(worker).toEqual({ ingest: 30_000, transcription: 12_000, reference: null, keyframes: 2_000, stills: 9_000, export: 70_000 });
+    expect(worker).toEqual({ ingest: 30_000, transcription: 12_000, reference: null, keyframes: 2_000, stills: 9_000, graphics: 23_000, export: 70_000 });
     expect(total.calls).toBe(0);
     // The transcription is a part of the ingest.
-    expect(workedMs).toBe(111_000);
+    // One graphic was begun before it ended here, next to the keyframes, and no second counts twice.
+    expect(workedMs).toBe(120_000);
   });
 
   it("never lets a sum look complete if a call did not say what it used", () => {

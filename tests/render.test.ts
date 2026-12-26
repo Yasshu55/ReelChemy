@@ -14,6 +14,7 @@ import {
   type EdlV1,
   mapOutputFrameToSourceFrame,
 } from "../packages/edl/src/index.ts";
+import { BAR, filmFor, withDrawing } from "./fixtures/graphic-film.ts";
 import { planMusic } from "../packages/remotion/src/music-plan.ts";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
 import { framesKey as webFramesKey } from "../apps/web/src/lib/keyframes.ts";
@@ -62,6 +63,7 @@ let pictured: EdlV1;
 let picture: Buffer;
 let person: Buffer;
 let song: Buffer;
+let film: Buffer;
 const assetId = randomUUID();
 beforeAll(async () => {
   home = await mkdtemp(path.join(os.tmpdir(), "reelchemy-render-test-"));
@@ -155,7 +157,7 @@ beforeEach(async () => {
       return new Response(null, { status });
     }
     const status = onRead();
-    return new Response(status === 200 ? new Uint8Array(url.includes("person/master.mp4") ? person : url.includes("master.mp4") ? media.master : url.includes("picture.png") ? picture : url.includes("music.m4a") ? song : media.audio) : null, { status });
+    return new Response(status === 200 ? new Uint8Array(url.includes("person/master.mp4") ? person : url.includes("master.mp4") ? media.master : url.includes("picture.png") ? picture : url.includes("music.m4a") ? song : url.includes("graphic.webm") ? film : media.audio) : null, { status });
   });
 });
 afterEach(() => {
@@ -280,6 +282,52 @@ it("draws the pictures of the edit, and never leaves one out", async () => {
   await run({ ...short, assets: [{ ...asset, bytes: picture.length + 1, url: short.media.masterUrl.replace("master.mp4", "picture.png") }] } as typeof short);
   expect(endings().at(-1)).toMatchObject({ errorCode: "download_size_mismatch" });
   expect(stored.size).toBe(0);
+});
+
+it("lays a film that a model drew over the page, see-through, and only while it fits", { timeout: 300_000 }, async () => {
+  // Short, because every frame of it is drawn three times.
+  const start: EdlV1 = { ...long, overlays: [], keepSegments: [{ id: "seg_a", startMs: 0, endMs: 1_900 }] };
+  const edl = withDrawing(start, { assetId, firstWordId: "w_0001", lastWordId: "w_0001" }, { sourceDurationMs: media.durationMs, silences: [] });
+  const made = await filmFor(env, edl, path.join(home, "graphic-job"));
+  film = made.bytes;
+  // The same edit after somebody changed the colors: the film was drawn for others.
+  const recolored: EdlV1 = { ...edl, captionStyle: { ...edl.captionStyle, highlightColor: "#00FFFF" } };
+  const [job, other] = [makeJob(edl), makeJob(recolored)];
+  const asset = { assetId, contentType: "video/webm", width: made.width, height: made.height, durationMs: made.durationMs, bytes: film.length, url: job.media.masterUrl.replace("master.mp4", "graphic.webm") };
+  await run({ ...job, assets: [asset] } as typeof job);
+  await run(other);
+  // One without its film is refused, and the other does not ask for it.
+  await run(makeJob(edl));
+  expect(endings()).toMatchObject([{ type: "succeeded" }, { type: "succeeded" }, { errorCode: "render_asset_missing" }]);
+
+  const framesOf = async ({ projectId, jobId }: typeof job, name: string) => {
+    const [file, raw] = [path.join(home, `${name}.mp4`), path.join(home, `${name}.rgb`)];
+    await writeFile(file, stored.get(exportKey(projectId, jobId))!);
+    await ffmpeg(["-i", file, "-f", "rawvideo", "-pix_fmt", "rgb24", raw]);
+    return readFile(raw);
+  };
+  const [withFilm, without] = [await framesOf(job, "drawn"), await framesOf(other, "stand-in")];
+  const { x, y, width, height, startFrame, endFrame } = made.place;
+  const pixel = (frames: Buffer, frame: number, left: number, top: number) => {
+    const at = (frame * 1080 * 1920 + Math.round(y + top * height) * 1080 + Math.round(x + left * width)) * 3;
+    return [...frames.subarray(at, at + 3)] as [number, number, number];
+  };
+  const near = (a: readonly number[], b: readonly number[], far = 14) => a.every((value, i) => Math.abs(value - b[i]!) <= far);
+  const paper = pixel(withFilm, startFrame + 30, 0.02, 0.97);
+  expect(near(paper, [250, 247, 241], 20), `${paper}`).toBe(true);
+  for (let frame = startFrame + 12; frame < endFrame - 1; frame += 1) {
+    // Solid blue on the left, half red over the paper in the middle, and nothing at the bottom.
+    const [solid, half, empty] = [pixel(withFilm, frame, 0.02, 0.1), pixel(withFilm, frame, 0.5, 0.5), pixel(withFilm, frame, 0.02, 0.97)];
+    expect(near(solid, [0, 0, 255], 24), `frame ${frame}: solid ${solid}`).toBe(true);
+    expect(near(half, [(255 + paper[0]) / 2, paper[1] / 2, paper[2] / 2], 24), `frame ${frame}: half ${half}`).toBe(true);
+    expect(near(empty, paper), `frame ${frame}: empty ${empty}`).toBe(true);
+    // The bar grows with the scene, so this also says which frame of the film it is.
+    let end = 0;
+    for (let column = 0; column < 1; column += 0.0025) if (near(pixel(withFilm, frame, column, 0.1), [0, 0, 255], 60)) end = column;
+    expect(Math.abs(end - BAR(frame - startFrame, endFrame - startFrame)), `frame ${frame}: bar ${end}`).toBeLessThan(0.007);
+  }
+  // Nothing of the film is in the other one.
+  expect(near(pixel(without, startFrame + 30, 0.02, 0.1), [0, 0, 255], 60)).toBe(false);
 });
 
 it("plays the music of the user under the speech, quieter while somebody speaks", { timeout: 240_000 }, async () => {

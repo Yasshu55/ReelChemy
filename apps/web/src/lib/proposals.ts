@@ -153,11 +153,13 @@ export async function recordRun(
 export async function makePlan(
   context: PlanningContext & { llm: LlmProvider },
   { userId, projectId, runId }: Payer,
-  { requestId, versionId, wish, findsClips, thinks = false, story, shots }: {
+  { requestId, versionId, wish, findsClips, drawsGraphics = false, thinks = false, story, shots }: {
     requestId: string;
     versionId: string;
     wish: string | null;
     findsClips: boolean;
+    /** The same for graphics that a model still has to write. */
+    drawsGraphics?: boolean;
     /** Whether a critic reads the plan. Nobody waits in front of an automatic edit, so it has the time. */
     thinks?: boolean;
     story?: Storyboard;
@@ -187,7 +189,7 @@ export async function makePlan(
       ]);
       await recordRun(context, payer, llm, looked.run, null);
       const sees = { ...base, images: planImagesOf(looked.assets), ...(story ? { story } : {}) };
-      const result = await requestPlan(llm, findsClips ? { ...sees, newClipId: () => crypto.randomUUID() } : sees, wish, { thinks, shots: seen });
+      const result = await requestPlan(llm, { ...sees, ...(findsClips ? { newClipId: () => crypto.randomUUID() } : {}), ...(drawsGraphics ? { newGraphicId: () => crypto.randomUUID() } : {}) }, wish, { thinks, shots: seen });
       const errorCode = result.ok ? null : result.code;
       if (errorCode) console.warn(`AI plan failed: ${errorCode}`);
       await finishPlan(db, owned, result.ok ? { plan: result.value } : { errorCode: result.code });

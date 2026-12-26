@@ -16,7 +16,7 @@ MAX_BODY_BYTES = 2_000_000
 MAX_CLOCK_SKEW_SECONDS = 300
 MAX_JOB_SECONDS = 60 * 60
 UUID = re.compile(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
-PATH = re.compile(r"/jobs/(ingest|render|asset|cutout|stills|frames|reference)")
+PATH = re.compile(r"/jobs/(ingest|render|asset|cutout|stills|frames|reference|graphic)")
 
 
 def is_signed(key, method, path, headers, body, now):

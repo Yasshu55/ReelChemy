@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type LoadedPicture, loadPicture, loadSound } from "@/lib/asset-client";
+import { playsFilms } from "@/lib/films";
 import { type ProjectAsset, readProject } from "@/lib/project-client";
 import { sessionClient } from "@/lib/session-client";
 
@@ -36,6 +37,7 @@ export function useAssets(projectId: string, first: ProjectAsset[]) {
     for (const asset of assets) {
       const { id, kind } = asset;
       if (asset.status !== "ready" || started.current.has(id)) continue;
+      if (kind === "graphic" && !playsFilms()) continue;
       started.current.add(id);
       const signal = AbortSignal.timeout(30_000);
       const loading =

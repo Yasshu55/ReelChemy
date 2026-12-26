@@ -9,10 +9,9 @@ import { type IngestContext, URL_MARGIN_SECONDS } from "./ingest";
 import type { LlmImage } from "./llm";
 import { presign } from "./r2";
 import { DispatchError, dispatchJob } from "./worker";
+import { readStored, waitForFile } from "./worker-file";
 
 const DEADLINE_SECONDS = 270;
-const POLL_MS = 2_500;
-const DOWNLOAD_TIMEOUT_MS = 30_000;
 /** 36 pictures with a side of 960. Models refuse more than 5 MB for one. */
 const MAX_FILE_BYTES = 60_000_000;
 const MAX_STILL_LENGTH = 5_000_000;
@@ -68,38 +67,14 @@ export async function awaitPictures({ env, send = fetch }: Pick<IngestContext, "
     if (error instanceof DispatchError) return null;
     throw error;
   }
-  while (Date.now() < deadline.getTime()) {
-    const file = await read(send, readUrl);
-    if (file !== "missing") return file?.length === count ? toImages(file) : null;
-    await new Promise((resolve) => setTimeout(resolve, POLL_MS));
-  }
-  return null;
+  const file = await waitForFile(send, readUrl, FileSchema, { endsAt: deadline.getTime(), maxBytes: MAX_FILE_BYTES });
+  return file?.stills.length === count ? toImages(file.stills) : null;
 }
 
-/** Null if the file is there and holds something else. */
 const toImages = (file: readonly string[]) => file.map((base64): LlmImage => ({ type: "image/jpeg", base64 }));
 
 /** The pictures of such a file that is there already. Null if it is not. */
 export async function readPictures(send: typeof fetch, url: string): Promise<LlmImage[] | null> {
-  const file = await read(send, url);
-  return file === "missing" || file === null ? null : toImages(file);
-}
-
-async function read(send: typeof fetch, url: string): Promise<string[] | "missing" | null> {
-  try {
-    const response = await send(url, { redirect: "manual", signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS) });
-    if (response.status !== 200 || Number(response.headers.get("content-length") ?? 0) > MAX_FILE_BYTES) {
-      await response.body?.cancel();
-      return response.status === 200 ? null : "missing";
-    }
-    const text = await response.text();
-    try {
-      return FileSchema.safeParse(JSON.parse(text)).data?.stills ?? null;
-    } catch {
-      return null;
-    }
-  } catch {
-    // A lost connection. The original error can contain the signed URL.
-    return "missing";
-  }
+  const file = await readStored(send, url, FileSchema, MAX_FILE_BYTES);
+  return file === "missing" || file === null ? null : toImages(file.stills);
 }

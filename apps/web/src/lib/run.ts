@@ -18,6 +18,7 @@ import { checkEdit, settle } from "./check";
 import { fetchFootage, findFootage, type Found, waitForAssets } from "./footage";
 import { drawKeyframes } from "./keyframes";
 import { HttpError, readJson } from "./http";
+import { makeGraphics } from "./graphics";
 import { type IngestContext, parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH, MAX_TAG_LENGTH } from "./limits";
 import { listModels, type LlmProvider } from "./llm";
@@ -241,6 +242,7 @@ async function makeEdit(
       wish: run.wish,
       // Without a contact for Wikimedia nothing can be found, and the plan should know.
       findsClips: run.footage && context.env.WIKIMEDIA_CONTACT !== undefined,
+      drawsGraphics: true,
       thinks: true,
       shots,
       ...(story ? { story } : {}),
@@ -270,12 +272,19 @@ async function makeEdit(
   const assets = await listAssets(db, userId, projectId);
 
   const sees = { ...base, images: planImagesOf(assets) };
-  const first = settle(sees, plan);
+  const planned = settle(sees, plan);
+  if (!planned) return "no_ideas";
+  if (plan.graphics) await move({ step: "graphics" });
+  const drawn = await makeGraphics(context, owner, { plan, edl: planned.edl, llm }, {
+    asked: (used) => recordRun(planning, payer, llm, used, null),
+    drew: (latencyMs, errorCode) => recordWorkerTime(db, { ...payer, stage: "graphic", attemptId: crypto.randomUUID(), provider: "worker", latencyMs, errorCode }),
+  });
+  const first = drawn === plan ? planned : settle(sees, drawn);
   if (!first) return "no_ideas";
   await move({ step: "checking" });
   const looking = newRun();
   const references = llm.canSee ? await readReferences(context, userId, first.edl.style?.id) : [];
-  const { settled, checks, plan: checked } = await checkEdit(llm, looking, sees, { plan, settled: first }, {
+  const { settled, checks, plan: checked } = await checkEdit(llm, looking, sees, { plan: drawn, settled: first }, {
     references,
     draw: async (edl, frames, endsAt) => {
       const startedAt = Date.now();

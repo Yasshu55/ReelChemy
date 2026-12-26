@@ -3,6 +3,7 @@ export * from "./cutouts.ts";
 export { endsSentence } from "./emphasis.ts";
 export * from "./facts.ts";
 export * from "./format.ts";
+export * from "./generated.ts";
 export * from "./normalize.ts";
 export * from "./patcher.ts";
 export * from "./reference.ts";

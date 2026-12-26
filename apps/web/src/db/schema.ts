@@ -63,17 +63,17 @@ const STT_MODES = [
 const EDL_SOURCES = ["initial_auto", "manual_ui", "ai_prompt", "ai_director"] as const;
 const RENDER_STATUSES = ["queued", "rendering", "completed", "failed"] as const;
 /** "transcription" is a part of the ingest with the same attempt, so their times must not be added. */
-const PIPELINE_STAGES = ["ingest", "transcription", "ai_patch", "render", "ai_plan", "asset", "stills", "keyframes", "reference"] as const;
+const PIPELINE_STAGES = ["ingest", "transcription", "ai_patch", "render", "ai_plan", "asset", "stills", "keyframes", "reference", "graphic"] as const;
 const ASSET_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
 const CUTOUT_STATUSES = ["processing", "ready", "failed"] as const;
-const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4", "audio/mpeg", "audio/mp4", "audio/wav"] as const;
-const ASSET_ORIGINS = ["upload", "stock"] as const;
+const ASSET_TYPES = ["image/png", "image/jpeg", "video/mp4", "video/webm", "audio/mpeg", "audio/mp4", "audio/wav"] as const;
+const ASSET_ORIGINS = ["upload", "stock", "generated"] as const;
 export const RUN_MODES = ["full", "captions"] as const;
 export const RUN_PACES = ["gentle", "tight"] as const;
 /** "auto" takes the format that is nearest to the shape of the upload. */
 export const RUN_FORMATS = ["auto", "vertical", "horizontal"] as const;
 /** In this order. A captions run goes from "waiting" to "export". */
-const RUN_STEPS = ["waiting", "style", "pictures", "storyboard", "planning", "clips", "checking", "saving", "export", "rendering", "failed"] as const;
+const RUN_STEPS = ["waiting", "style", "pictures", "storyboard", "planning", "clips", "graphics", "checking", "saving", "export", "rendering", "failed"] as const;
 const USER_STYLE_STATUSES = ["uploading", "processing", "ready", "failed"] as const;
 const PROPOSAL_STATUSES = ["planning", "ready", "failed", "approved", "dismissed"] as const;
 const PIPELINE_STATUSES = ["success", "error"] as const;
@@ -242,7 +242,7 @@ export const projectAssets = pgTable(
     /** What the picture shows, in the words of the user. */
     description: text().notNull(),
     contentType: text({ enum: ASSET_TYPES }).notNull(),
-    /** "stock" comes from a public library, and never proves a claim. */
+    /** "stock" comes from a public library, and never proves a claim. "generated" is a film that a model drew for one scene. */
     origin: text({ enum: ASSET_ORIGINS }).notNull().default("upload"),
     /** The key of the upload, or the public address of a stock file. */
     rawKey: text().notNull(),
@@ -250,7 +250,7 @@ export const projectAssets = pgTable(
     /** Who made a stock file, and where it can be found. */
     credit: text(),
     sourceUrl: text(),
-    // Set when it is processed.
+    /** Set when it is processed. Of a generated film it is the timing that it was drawn for. */
     rawEtag: text(),
     jobId: uuid().unique(),
     deadline: timestamptz(),

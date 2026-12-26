@@ -11,6 +11,8 @@
     "@reelchemy/edl": "workspace:*",
     "@reelchemy/remotion": "workspace:*",
     "@remotion/renderer": "catalog:",
+    "acorn": "8.19.2",
+    "esbuild": "0.28.2",
     "react": "catalog:",
     "react-dom": "catalog:",
     "zod": "catalog:"

@@ -1,5 +1,6 @@
 import { extractFacts } from "./facts.ts";
-import { assetIdsOf, type EdlV1, type Fact, type Scene, type SceneElement, sceneFactIds, sceneWordIds } from "./schema.ts";
+import { drawnEdit } from "./generated.ts";
+import { assetIdsOf, builtIn, type EdlV1, type Fact, type Scene, type SceneElement, sceneFactIds, sceneWordIds } from "./schema.ts";
 import { buildSchedule, placeWords } from "./timeline.ts";
 
 /*
@@ -90,15 +91,14 @@ export type SceneStatus =
     };
 
 /** The files that the edit really uses, with the first scene of each. The music belongs to no scene. */
-export function usedAssets(
-  edl: Pick<EdlV1, "keepSegments" | "words" | "facts" | "scenes" | "music">,
-): { assetId: string; sceneId: string | null }[] {
+export function usedAssets(edl: EdlV1): { assetId: string; sceneId: string | null }[] {
   const status = sceneStatus(edl);
   const used = new Map<string, string | null>();
-  for (const { id, elements } of edl.scenes ?? []) {
+  for (const { id, elements } of drawnEdit(edl).scenes ?? []) {
     if (!status.get(id)?.active) continue;
     for (const element of elements) {
-      for (const assetId of assetIdsOf(element)) if (!used.has(assetId)) used.set(assetId, id);
+      // Next to a film that fits, what stands in for it is not needed.
+      for (const assetId of element.kind === "generated" ? [element.assetId] : assetIdsOf(element)) if (!used.has(assetId)) used.set(assetId, id);
     }
   }
   if (edl.music) used.set(edl.music.assetId, null);
@@ -135,7 +135,7 @@ export function sceneStatus(
         return inactive("figure_changed", id);
       }
     }
-    for (const element of scene.elements) {
+    for (const element of scene.elements.map(builtIn)) {
       if (element.kind === "figure" && element.grid) {
         const fact = stored.get(element.factId);
         // A hundred squares can show nothing else.

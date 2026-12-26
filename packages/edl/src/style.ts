@@ -8,7 +8,7 @@ import { INITIAL_PLACE, type VideoFormat } from "./format.ts";
  */
 
 export const STYLE_LAYOUTS = ["speaker", "split", "corner", "graphic", "band", "cover"] as const;
-export const STYLE_GRAPHICS = ["asset", "paper_stack", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "icons", "chat", "giant", "chapter"] as const;
+export const STYLE_GRAPHICS = ["asset", "paper_stack", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "curve", "icons", "chat", "giant", "chapter", "generated"] as const;
 const PANEL_LAYOUTS = ["split", "corner", "graphic", "band"] as const;
 
 const Color = z.string().regex(/^#[0-9A-Fa-f]{6}$/);

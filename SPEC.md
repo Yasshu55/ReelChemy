@@ -290,7 +290,7 @@ export const SceneElementSchema = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("chapter"), version: z.literal(1), // A part begins. Alone, in the layout graphic
     wordIds: WordIds.max(6), unit: z.enum(CHAPTER_UNITS).nullable() }), // "step", "tip", … The app counts
   z.strictObject({ kind: z.literal("generated"), version: z.literal(1), // Drawn by code of a model, §7.10
-    assetId: Uuid, wordIds: WordIds.max(16), timing: z.string(), // Fingerprint of the frames it was drawn for
+    assetId: Uuid, wordIds: WordIds.max(16), timing: z.string().max(40), // Fingerprint of what it was drawn for
     instead: BuiltInElementSchema }),       // Drawn if the video does not fit the words anymore
 ]);
 
@@ -441,7 +441,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 
 6. **`pipeline_runs`** (Unit economics & engineering telemetry)
    - `id` (uuid PK), `projectId` (uuid FK), `userId` (uuid FK)
-   - `stage` (`ingest | transcription | ai_patch | render | ai_plan | asset | stills | keyframes | reference`), `promptVersion` (text nullable). `transcription` is a part of the ingest with the same `attemptId`
+   - `stage` (`ingest | transcription | ai_patch | render | ai_plan | asset | stills | keyframes | reference | graphic`), `promptVersion` (text nullable). `transcription` is a part of the ingest with the same `attemptId`
    - `provider` (text), `model` (text nullable)
    - `latencyMs` (int), `inputTokens` (int nullable), `outputTokens` (int nullable), `thinkingTokens` (int nullable)
    - `step` (text nullable — which call of a run, §7.11), `effort` (text nullable), `uncachedInputTokens`, `cacheWriteTokens` (5 minutes), `cacheWriteHourTokens` (one hour), `cacheReadTokens` and `images` (int nullable), `reportedCostUsd` (numeric nullable — what Claude Code itself says). `inputTokens` is the sum of all input, cached or not. `runId` (uuid nullable) is set for what an automatic edit did itself, and is null for what the user asked for by hand
@@ -459,7 +459,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
    - `id` (uuid PK), `projectId` and `userId` (uuid), `requestId` (uuid)
    - `status` (`uploading | processing | ready | failed`), `description` (text, up to 200 characters, written by the user)
    - `rawKey`, `contentType`, `expectedBytes`, `rawEtag`, `normalizedKey`, `normalizedBytes`, `width`, `height`
-   - `origin` (`upload | stock`). A stock file comes from a public library (§6.8), with `credit` and `sourceUrl`. Its `rawKey` is its public address, and only it may be `video/mp4`. Clips and music have a `durationMs`
+   - `origin` (`upload | stock | generated`). A stock file comes from a public library (§6.8), with `credit` and `sourceUrl`. Its `rawKey` is its public address, and only it may be `video/mp4`. A `generated` one is a film of §7.10 (`video/webm`), whose `rawEtag` holds the `timing` that it was drawn for. Clips and music have a `durationMs`
    - `rightsConfirmedAt` (timestamptz): when the user confirmed the right to use this music. A constraint asks for it on every audio type. Music has no `width` and `height`
    - `seenJson` (jsonb nullable — what a model saw in it, §7.8)
    - `jobId` (uuid unique), `deadline` (timestamptz), `attempts` (int), `errorCode` (text nullable), `hiddenAt` (timestamptz nullable), `createdAt`
@@ -491,7 +491,7 @@ All `userId` columns are UUID foreign keys to `users.id`. Measured fields and re
 16. **`user_styles`** (Private styles made from a reference video, §6.10)
    - `id` (uuid PK), `userId` (uuid), `projectId` (uuid nullable — the project it was uploaded with, which carries its costs. Composite FK), `status` (`uploading | processing | ready | failed`), `name`, `rightsConfirmedAt` (timestamptz), `rawKey`, `rawEtag`, `expectedBytes`, `styleJson`, `guide`, `beatsJson`, `measuresJson`, `stillKeys` (text[]), `jobId` (unique), `deadline`, `errorCode`, `createdAt`
 
-Assets of a project also hold graphics drawn from generated code (`origin` `generated`) and music (`origin` `upload`, an audio type, `rightsConfirmedAt`). The tickets U.4 to U.12 of PLAN.md add these in their own migrations. No migration drops a column.
+Assets of a project also hold music (`origin` `upload`, an audio type, `rightsConfirmedAt`). The tickets U.4 to U.12 of PLAN.md add these in their own migrations. No migration drops a column.
 
 ### Database constraints
 
@@ -743,7 +743,7 @@ Modal container pre-bundles the Remotion project at Docker build time (`npx remo
 
 **Effort.** `LLM_REASONING` and `reasoning` are sent as they are set, to Claude Code too. The default is `high`. Claude takes `low`, `medium`, `high`, `xhigh` and `max`, OpenAI all levels from `none` to `max`, and Gemini all but `max`. The settings refuse others. `max` is never a default.
 
-**Limits.** One file holds the most tokens and the longest time of every kind of call. Tokens: 32,000 for a plan and for better ideas; 16,000 for the storyboard, the critic, the check for faults and chat edits; 8,000 for looking at a picture and picking a clip. Never more than the model allows. Thinking counts. The times fit `high` effort at these sizes: 12, 6 and 3 minutes. An answer and its repair together get 3 minutes more than one answer. Answers of Claude are streamed, so a long one does not time out on the way, and no request is ever repeated in secret. A stream that ends early or reports an error is no answer. OpenAI and Gemini answer in one piece and get at most 290 s, because Node.js stops waiting after 300 s. Claude Code goes on by itself after an answer that reached its limit, so it is stopped at that moment. An answer that reached its limit is recorded as `llm_truncated`, with the call it belongs to.
+**Limits.** One file holds the most tokens and the longest time of every kind of call. Tokens: 32,000 for a plan and for better ideas; 16,000 for the storyboard, the critic, the check for faults, chat edits and the code of a graphic; 8,000 for looking at a picture or a graphic and picking a clip. Never more than the model allows. Thinking counts. The times fit `high` effort at these sizes: 12, 6 and 3 minutes. An answer and its repair together get 3 minutes more than one answer. Answers of Claude are streamed, so a long one does not time out on the way, and no request is ever repeated in secret. A stream that ends early or reports an error is no answer. OpenAI and Gemini answer in one piece and get at most 290 s, because Node.js stops waiting after 300 s. Claude Code goes on by itself after an answer that reached its limit, so it is stopped at that moment. An answer that reached its limit is recorded as `llm_truncated`, with the call it belongs to.
 
 **Prompt caching.** Every system prompt is one cached block. The rules and beats of the style are a second one, the same for every call of a run. Both are the same byte for byte during a run: no date, no ID, no random order. The style is never repeated in a question. The marks are `cache_control: {"type": "ephemeral"}`, which lasts 5 minutes. Of a long video, the first part is asked alone, and the others after its plan or after 60 s, whichever is first, so they read what it stored before that ends. OpenAI and Gemini cache on their own. What they report is recorded. Claude Code caches the system prompt by itself, for an hour. `FORCE_PROMPT_CACHING_5M` sets it to 5 minutes, so its cost can be compared with that of the API.
 
@@ -768,15 +768,18 @@ There are no sound effects. The user can upload one piece of music for a video a
 
 ### 7.10 Graphics written by a model
 
-If no built-in kind fits a scene, the plan can ask for a `generated` one. It says what the graphic should show, names its words, and gives the closest built-in element for `instead`. All built-ins stay.
+If no built-in kind fits a scene, the plan of an automatic edit can ask for a `generated` one. It says what the graphic should show in at most 400 characters, names its words, and gives the closest built-in element for `instead`. All built-ins stay. It stands alone in its scene, without a heading, in the layouts `graphic`, `split` and `corner`, for at most 450 frames. Suggestions and chat edits cannot ask for one.
 
-1. **Write.** A further question asks for one self-contained TSX component that draws with SVG and CSS. It gets only props: `width`, `height`, `durationInFrames`, the colors and fonts of the style, and `words`, each with its text and its frame counted from the start of the scene. It never sees or writes a time of the source.
-2. **Check.** The worker compiles it with esbuild and walks the syntax tree. Only `react` and `remotion` may be imported, and of these only names that draw or calculate. Refused are `fetch`, `eval`, `Function`, dynamic `import`, `require`, timers, `Math.random`, `Date`, `window`, `document`, `globalThis`, storage, workers, every kind of network, addresses of files, and the ways around these, such as `constructor`, `__proto__` and computed names that are not numbers.
-3. **Draw.** The worker's headless browser draws three test stills, with the network blocked and under a time limit. The code never runs in Node and never in the browser of a user. No secret is in reach of the page.
-4. **Look.** A model that can see checks the stills. If the compiling, a check or the look fails, the model is asked once for a repair. After that the scene shows `instead`.
-5. **Keep.** The graphic is rendered to a WebM video with transparency and stored as an asset of the project. The Player and the export show it as a layer. It stays the same video whatever happens to the code. If a later edit changes the frames of its words, `timing` does not match anymore, and `instead` is drawn.
+1. **Write.** A further question (`graphic`) asks for one self-contained TSX component that draws with SVG and CSS. It gets only props: `width`, `height`, `durationInFrames`, the colors and fonts of the style, and `words`, each with its text, its first frame and its last, counted from the start of the scene. It never sees or writes a time of the source.
+2. **Check.** The code counts as hostile. The worker compiles it with esbuild, which reads no other file, and walks the syntax tree of what comes out, because that is what runs. The tree is held against lists of what is allowed: kinds of syntax, imports (`react` and `remotion`, by name, and only names that draw or calculate), global names, properties, SVG and HTML elements and their attributes. So `fetch`, `eval`, `Function`, dynamic `import`, timers, `Math.random`, `Date`, `window`, `document`, storage and the ways around these, such as `constructor`, `__proto__`, refs and handlers, are refused wherever they stand. A name in square brackets that is not a plain number is checked again when it runs. `url()` and `href` may only name an ID in the drawing. At most 24,000 letters.
+3. **Draw.** Three more walls hold if the check has a hole. Every element is checked again in the page before React sees it. The drawing runs in a sandboxed frame of another origin, with a policy that allows no connection. The browser reaches the network only through a small program of the worker that hands out the files of the page and refuses everything else. It is a process of its own, without secrets or signed addresses, with a folder of its own, 12 s for a step of a frame, and a limit for the whole job. The code never runs in Node and never in the browser of a user, and it is not stored.
+4. **Look.** The job gives back three stills. A model that can see checks them (`graphic_look`). For a model that cannot see only this step is left out. If the compiling, a check, the drawing or the look fails, the model is asked once for a repair. After that the scene shows `instead`, and so it does if no answer comes. All graphics of an edit are made at the same time and get 20 minutes together. They never stop an edit.
+5. **Keep.** A second job renders the film: WebM (VP8) with transparency, as large as the graphic part of the layout, with 12 frames more than the scene for the change to the next one. It is an asset of the project with its retention. The Player and the export show it as a layer.
+6. **Fit.** `timing` is a fingerprint of the length, the words with their frames, the layout, the size of the video, and its colors. If a later edit changes one of them, `instead` is drawn, in the preview and the export, and the film is not even loaded. If the edit is undone, the film is back.
 
-The tokens, the time to draw and the result of every graphic are recorded (§7.11). A video has at most 4 of them.
+Safari, and every browser on an iPhone or iPad, plays WebM without the transparency. There the editor shows `instead` and says so. The export is the same for everybody. The editor says how many graphics of a video were drawn by AI.
+
+The tokens, the time to draw and the result of every graphic are recorded (§7.11), also of one that came to nothing: stage `graphic` for each job of the worker. A video has at most 4 of them.
 
 ### 7.11 What a run costs
 
@@ -784,7 +787,7 @@ Every call to a model is a row of its own in `pipeline_runs`, also one that fail
 
 Prices on 2026-12-26, in USD for a million tokens: `claude-sonnet-5-6` input 2, cache write (5 min) 2.50, cache read 0.10, output 10. `claude-opus-5-6` input 4, cache write 5, cache read 0.20, output 20. Writing to the cache for an hour costs 4 and 8. OpenAI and Gemini rows come only from their own price pages.
 
-A **run summary** adds up one automatic edit: source and final length, format, style, model, effort, tokens, cost and time of every stage (style of the reference, pictures, storyboard, plan, critic, better ideas, clips, graphics, check and fixes, chat edits), the times of the worker for ingest, transcription, a reference, stills and export, and the numbers of scenes, clips, generated graphics and faults fixed. A `tag` of up to 40 characters, given at the start, puts runs of the same raw clip side by side. The worker reports the time of its transcription, and the time of stills is how long the edit waited for them. Time that two calls share counts once. A run that was tried again counts all its tries. `pnpm runs:report` prints them as a table and writes a CSV, and a page of the dashboard shows the same to the owner of the runs.
+A **run summary** adds up one automatic edit: source and final length, format, style, model, effort, tokens, cost and time of every stage (style of the reference, pictures, storyboard, plan, critic, better ideas, clips, graphics, check and fixes, chat edits), the times of the worker for ingest, transcription, a reference, stills, graphics and export, and the numbers of scenes, clips, generated graphics and faults fixed. A `tag` of up to 40 characters, given at the start, puts runs of the same raw clip side by side. The worker reports the time of its transcription, and the time of stills is how long the edit waited for them. Time that two calls share counts once. A run that was tried again counts all its tries. `pnpm runs:report` prints them as a table and writes a CSV, and a page of the dashboard shows the same to the owner of the runs.
 
 ---
 

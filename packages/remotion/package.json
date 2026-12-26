@@ -6,6 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./audio-track": "./src/audio-track.ts",
+    "./graphic-look": "./src/scenes/film-box.ts",
+    "./graphic": "./src/graphic/index.ts",
     "./face-check": "./src/face-check.ts",
     "./style-check": "./src/style-check.ts",
     "./entry": "./src/entry.ts"

@@ -187,6 +187,7 @@ async function carryOut(
   run: ModelRun,
 ): Promise<PatchResult> {
   const { edl: before, analysis, images } = context;
+  const drawnFilms = (before.scenes ?? []).flatMap(({ elements }) => elements).flatMap((one) => (one.kind === "generated" ? [one.assetId] : []));
   const endsAt = Date.now() + DESIGN_TIME_MS;
   let operations = edits;
   let edl = before;
@@ -195,7 +196,8 @@ async function carryOut(
     const result = applyPatch(before, { summary, operations: all }, analysis, requestId, {
       requestedBy: "user",
       styles,
-      assetIds: images.map(({ id }) => id),
+      // A film that was drawn for a scene is no picture to choose, but its scene can still change.
+      assetIds: [...images.map(({ id }) => id), ...drawnFilms],
     });
     if (!result.ok) return result.error.code;
     [operations, edl] = [all, result.edl];

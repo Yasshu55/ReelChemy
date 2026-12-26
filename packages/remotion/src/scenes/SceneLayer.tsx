@@ -11,6 +11,7 @@ import { Clip, type ClipLabel } from "./Clip.tsx";
 import { comparisonUnits, Comparison } from "./Comparison.tsx";
 import { Contrast } from "./Contrast.tsx";
 import { Curve } from "./Curve.tsx";
+import { GeneratedFilm } from "./GeneratedFilm.tsx";
 import type { ElementProps } from "./element.ts";
 import { Evidence } from "./Evidence.tsx";
 import { Figure } from "./Figure.tsx";
@@ -90,7 +91,7 @@ function Elements({ shot, shots, scene, edl, assets, frame, leavesAt }: ScenePro
     });
   const own = chapters.find((chapter) => chapter.shot.scene === scene);
   /** The part of the video that this scene belongs to, if its title stays. */
-  const part = theme.graphics.chapter === "stays" && !panel && ["graphic", "split", "corner"].includes(shot.layout) ? chapters.findLast((chapter) => chapter.shot.startFrame < shot.startFrame) : undefined;
+  const part = theme.graphics.chapter === "stays" && !panel && !scene.elements.some(({ kind }) => kind === "generated") && ["graphic", "split", "corner"].includes(shot.layout) ? chapters.findLast((chapter) => chapter.shot.startFrame < shot.startFrame) : undefined;
   const label = scene.heading === null && part && !own ? writeCount(part) : "";
   const heading = scene.heading ?? (part && !own ? writeLine(wordsOf(part.wordIds)) : null);
   if (heading !== null) {
@@ -156,6 +157,8 @@ function Elements({ shot, shots, scene, edl, assets, frame, leavesAt }: ScenePro
         switch (element.kind) {
           case "chapter":
             return own && <Chapter key={index} {...props} chapter={own} words={wordsOf(element.wordIds)} uppercase={edl.captionStyle.uppercase || theme.captions.focus.uppercase} />;
+          case "generated":
+            return <GeneratedFilm key={index} file={assets?.[element.assetId]} box={stage.layouts[shot.layout].graphic} startFrame={shot.startFrame} endFrame={shot.endFrame} />;
           case "phrase": {
             const big = new Set(element.wordIds.flatMap((id, position) => (element.bigWordIds.includes(id) ? [position] : [])));
             return <Phrase key={index} {...props} words={wordsOf(element.wordIds)} big={big} />;

@@ -3,6 +3,7 @@
 import { applyGroups, fitsCorner, type Group, groupAt, isSwappable, type Plan, type PlanContext, sceneOf, withNeeds } from "@reelchemy/editorial";
 import {
   assetIdsOf,
+  builtIn,
   buildSchedule,
   type EdlV1,
   extractFacts,
@@ -126,7 +127,8 @@ export function describeScene(
   const lines: Line[] = [];
   const add = (label: string, text: string) => lines.push({ label, text });
 
-  for (const element of scene.elements) {
+  if (scene.elements.some(({ kind }) => kind === "generated")) add("Drawn by AI", "Motion graphics made only for this scene. If the words or the look change later, this takes their place:");
+  for (const element of scene.elements.map(builtIn)) {
     if (element.kind === "asset") add("Picture", `“${imageOf(element.assetId)}”${element.treatment === "stack" ? ", as a pile" : ""}`);
     if (element.kind === "paper_stack") add("Picture", "A drawn pile of paper. It stands for paperwork and shows none of yours.");
     if (element.kind === "takeaway") add("Large text", said(element.wordIds));

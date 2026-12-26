@@ -398,7 +398,7 @@ describe("reading an answer", () => {
       expect(reading.summary, text).toBeNull();
       expect(reading.problems, text).toHaveLength(1);
     }
-    expect(read([])).toEqual({ summary: "An edit", groups: [], footage: [], problems: [], dropped: 0, refused: [], dull: [] });
+    expect(read([])).toEqual({ summary: "An edit", groups: [], footage: [], graphics: [], problems: [], dropped: 0, refused: [], dull: [] });
   });
 
   it("never holds more than the limits of one patch", () => {

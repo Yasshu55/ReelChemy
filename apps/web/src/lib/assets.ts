@@ -57,19 +57,21 @@ const ENDINGS: Record<Asset["contentType"], string> = {
   "image/png": "png",
   "image/jpeg": "jpg",
   "video/mp4": "mp4",
+  "video/webm": "webm",
   "audio/mpeg": "mp3",
   "audio/mp4": "m4a",
   "audio/wav": "wav",
 };
 
-type AssetKind = "picture" | "clip" | "music";
-export const kindOf = (type: Asset["contentType"]): AssetKind => (isMusicType(type) ? "music" : type === "video/mp4" ? "clip" : "picture");
+/** A "graphic" is a see-through film that a model drew. */
+type AssetKind = "picture" | "clip" | "music" | "graphic";
+export const kindOf = (type: Asset["contentType"]): AssetKind => (isMusicType(type) ? "music" : type === "video/mp4" ? "clip" : type === "video/webm" ? "graphic" : "picture");
 /** What the worker makes. All music gets one form. */
 const madeType = (type: Asset["contentType"]) => (isMusicType(type) ? "audio/mp4" : type);
 
 /** Must match pictureKey in the worker's asset.ts. A test compares them. */
 export function pictureKey(projectId: string, jobId: string, type: Asset["contentType"]): string {
-  const name = { picture: `picture.${ENDINGS[type]}`, clip: "clip.mp4", music: "music.m4a" }[kindOf(type)];
+  const name = { picture: `picture.${ENDINGS[type]}`, clip: "clip.mp4", music: "music.m4a", graphic: "graphic.webm" }[kindOf(type)];
   return `derived/${projectId}/${jobId}/${name}`;
 }
 

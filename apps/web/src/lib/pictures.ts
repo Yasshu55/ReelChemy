@@ -12,10 +12,10 @@ import { presign } from "./r2";
 const MAX_LOOK_BYTES = 3_700_000;
 const DOWNLOAD_TIMEOUT_MS = 20_000;
 
-/** Those that are finished and that the user did not remove. */
+/** Those that are finished and that the user did not remove. A film that was drawn for one scene fits no other. */
 export function planImagesOf(assets: readonly Asset[]): PlanImage[] {
   return assets.flatMap(({ id, description, status, hiddenAt, width, height, seenJson, origin }) =>
-    status === "ready" && !hiddenAt && width && height
+    status === "ready" && origin !== "generated" && !hiddenAt && width && height
       ? [{ id, description, width, height, seen: seenJson, isStock: origin === "stock" }]
       : [],
   );
@@ -50,7 +50,7 @@ export async function lookAtPictures(
     assets.map(async (asset): Promise<Asset> => {
       const { origin, status, hiddenAt, seenJson, normalizedKey, normalizedBytes, contentType, userId, id } = asset;
       const isNew = origin === "upload" && status === "ready" && !hiddenAt && !seenJson && normalizedKey;
-      if (!llm.canSee || !isNew || contentType === "video/mp4" || isMusicType(contentType) || (normalizedBytes ?? 0) > MAX_LOOK_BYTES) return asset;
+      if (!llm.canSee || !isNew || contentType === "video/mp4" || contentType === "video/webm" || isMusicType(contentType) || (normalizedBytes ?? 0) > MAX_LOOK_BYTES) return asset;
       const base64 = await download(context, normalizedKey);
       const image: LlmImage | null = base64 === null ? null : { type: contentType, base64 };
       const seen = image && (await lookAtPicture(llm, run, image, asset.description));

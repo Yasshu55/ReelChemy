@@ -1,4 +1,4 @@
-import { EdlOperationSchema, STYLE_GRAPHICS, STYLE_LAYOUTS, type Style, type Scene, type SceneElement, type Transition } from "@reelchemy/edl";
+import { EdlOperationSchema, MAX_GENERATED, STYLE_GRAPHICS, STYLE_LAYOUTS, type Style, type Scene, type SceneElement, type Transition } from "@reelchemy/edl";
 import { z } from "zod";
 import {
   GROUP_OPERATIONS,
@@ -18,7 +18,7 @@ import type { PartPlace } from "./parts.ts";
  * each pipeline run stores the version it was made with.
  */
 
-export const EDITORIAL_VERSION = "director-14";
+export const EDITORIAL_VERSION = "director-15";
 
 /** Typed by the schema, so a new layout or element cannot go undescribed. */
 const LAYOUTS: Record<Scene["layout"], string> = {
@@ -46,6 +46,7 @@ const ELEMENTS: Record<SceneElement["kind"], string> = {
   chat: 'what people say to each other or to themselves, as message bubbles: 1 to 4 rows with up to 16 words, exactly as spoken. "side" is "left" for others and "right" for the speaker. Not for what the speaker explains to the viewer. The caption leaves these words out.',
   giant: '1 to 3 spoken words that follow each other, together at most 14 letters, across the whole picture and BEHIND the head of the speaker, while the room gets darker. For the one word that a thought turns on, never for a figure. Alone in the layout "speaker", for 1.5 to 4 seconds. The caption leaves these words out.',
   chapter: 'the title of a new part of the video, alone in the layout "graphic", for 1.5 to 4 seconds. "wordIds" are the 1 to 6 spoken words that name the part, without its number. "unit" is what the speaker counts, "step", "part", "tip", "reason", "rule", "skill", "mistake", "question", "lesson" or "myth", and null if the speaker counts nothing or does not speak English. The app writes the number, so never give one. Only for a video that really has parts, two or more: then give each of them a chapter, on the words that open it. The caption leaves these words out.',
+  generated: 'motion graphics that another artist draws just for this scene, from "shows" and the words. Only where no other kind can show what the words do: how a thing works, something that is hidden inside another, a picture in the speaker\'s own words such as "a leaking bucket". "shows" describes one simple drawing in 1 to 3 sentences: what is in it, what moves, and on which words. No faces, no logos, no figures that are not said. "wordIds" are the 3 to 16 spoken words that it is drawn to. It takes as long as another whole call and it can fail, so "instead" is a complete element of another kind, with its own "version" and words, that shows the same thought. It stands alone, without a heading, in the layout "split", "corner" or "graphic", for 3 to 12 seconds. Its parts are those of "instead", and so are its reveals.',
   takeaway: "1 to 6 spoken words that follow each other, written large. For a phrase that makes sense alone, usually 2 to 5 words. It has one part. Alone it uses the layout \"speaker\". The other layouts need something to look at.",
 };
 const MOVES: Record<Scene["framing"]["move"], string> = {
@@ -121,6 +122,10 @@ function answerSchema() {
       const { kind, version } = jsonSchema.properties ?? {};
       if (version && typeof kind === "object" && kind.const === "clip") {
         jsonSchema.properties = { kind, version, assetId: { type: ["string", "null"] }, search: { type: ["string", "null"] }, named: { type: "boolean" }, labelSays: { type: ["string", "null"] }, labelWordIds: { type: ["array", "null"], items: { type: "string" }, maxItems: 4 } };
+        jsonSchema.required = Object.keys(jsonSchema.properties);
+      }
+      if (version && typeof kind === "object" && kind.const === "generated") {
+        jsonSchema.properties = { kind, version, shows: { type: "string" }, says: { type: "string" }, wordIds: { type: "array", items: { type: "string" }, maxItems: 16 }, instead: { type: "object", description: "One element of another kind, as described in this schema." } };
         jsonSchema.required = Object.keys(jsonSchema.properties);
       }
       if (jsonSchema.maximum === Number.MAX_SAFE_INTEGER) delete jsonSchema.maximum;
@@ -348,6 +353,7 @@ Read the whole speech. Find the promise, the support and the payoff. Decide what
   - it repeats what somebody said, asked or thought: chat. A question to the viewer is a phrase.
   - it names a few things: icons. It counts off a list: list.
   - it can be filmed: a clip. It names two or three things that can be filmed, or sets two such things against each other: that many clips in the layout cover, each with its words.
+  - it explains something that none of these can draw: generated. Most videos need none or one.
   - it opens the next of several parts: chapter.
   - it turns on one single word: giant. It is one strong phrase: takeaway. It is personal: only the speaker, perhaps with a movement.
 - Variety is checked, and what breaks it is refused: never the same kind of element in two scenes that follow each other, except clips and evidence, of which two may follow each other. At most one list in a minute, and at least 15 seconds from one scene with giant words to the next. A minute of video has at least four kinds of elements if the words allow it.
@@ -362,7 +368,7 @@ ${list(LAYOUTS)}
 ${list(ELEMENTS)}
 - Use a figure only through a fact ID. Never write a number, a quotation or a claim that the speaker does not make. Compare facts only if they measure the same thing.
 - Use an image only where what is seen in it fits the words. If the words say 500K, mark the spot that reads 500K and no other. Prefer the user's image to a clip, and a clip to a drawing.
-- At most ${MAX_FOOTAGE} searches for clips in a video.
+- At most ${MAX_FOOTAGE} searches for clips in a video, and at most ${MAX_GENERATED} elements of kind "generated".
 - "reveals" let a part appear on the word that names it. A part without one is there from the start. The words of a reveal lie inside its scene. The result comes last.
 - Movement of the picture of the speaker:
 ${list(MOVES)}
@@ -404,11 +410,12 @@ ${JSON.stringify(answerSchema())}`;
 const wishPart = (wish: string | null) => (wish ? `\n\nThe user's wish for this edit:\n${wish}` : "");
 
 /** Rules out what this video cannot have. Models invent an image otherwise. */
-const limitsOf = ({ facts, images }: { facts: readonly unknown[]; images: readonly unknown[] }, canSearch: boolean) =>
+const limitsOf = ({ facts, images }: { facts: readonly unknown[]; images: readonly unknown[] }, canSearch: boolean, canDraw = false) =>
   [
     images.length === 0 ? ' There are no images, so use no element of kind "asset" or "evidence".' : "",
     facts.length === 0 ? ' There are no facts, so use no element of kind "comparison" or "figure".' : "",
     canSearch ? "" : ' No library can be searched for this video, so "search" is always null.' + (images.length === 0 ? ' Use no element of kind "clip", and neither the layout "cover" nor "band".' : ""),
+    canDraw ? "" : ' Nobody can draw for this video, so use no element of kind "generated".',
   ].join("");
 
 type Video = Parameters<typeof limitsOf>[0];
@@ -433,11 +440,11 @@ export function stylePart(style: Style | undefined, guide: string | undefined): 
 }
 
 /** Tells the model that it sees only a part, and what is said around it. */
-const placePart = ({ index, count, before, after, clips }: PartPlace) =>
-  `\n\nThis is part ${index + 1} of ${count} of one longer video. The other parts are planned separately, so use only the words of this part. The first and the last scene must also fit next to them.${index > 0 ? ' The video opened earlier, so use no "hook" here.' : ""}${index < count - 1 ? " The video goes on after this part, so do not end it like a video." : ""} At most ${clips} searches for clips in this part. For understanding only, what is said around it:\n${JSON.stringify({ before, after })}`;
+const placePart = ({ index, count, before, after, clips, graphics }: PartPlace) =>
+  `\n\nThis is part ${index + 1} of ${count} of one longer video. The other parts are planned separately, so use only the words of this part. The first and the last scene must also fit next to them.${index > 0 ? ' The video opened earlier, so use no "hook" here.' : ""}${index < count - 1 ? " The video goes on after this part, so do not end it like a video." : ""} At most ${clips} searches for clips in this part, and at most ${graphics} of kind "generated". For understanding only, what is said around it:\n${JSON.stringify({ before, after })}`;
 
-export const askForPlan = (video: Video, wish: string | null, canSearch = false, place?: PartPlace, story = "") =>
-  `The video:\n${JSON.stringify(video)}\n\nSuggest the edit. Write the JSON on one line, without indentation.${limitsOf(video, canSearch)}${place ? placePart(place) : ""}${story}${wishPart(wish)}`;
+export const askForPlan = (video: Video, wish: string | null, canSearch = false, place?: PartPlace, story = "", canDraw = false) =>
+  `The video:\n${JSON.stringify(video)}\n\nSuggest the edit. Write the JSON on one line, without indentation.${limitsOf(video, canSearch, canDraw)}${place ? placePart(place) : ""}${story}${wishPart(wish)}`;
 
 /** Asks for one other scene in place of the group with this ID. */
 export const askForAnotherIdea = (video: Video, plan: object, groupId: string, wish: string | null) =>

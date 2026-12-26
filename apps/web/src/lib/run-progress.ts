@@ -28,7 +28,7 @@ export interface RunProgress {
 }
 
 /** The number of the step that goes on. A run in the wrong order cannot happen. */
-const POSITION = { waiting: 0, style: 0.5, pictures: 1, storyboard: 2, planning: 3, clips: 4, checking: 5, saving: 6, export: 7, rendering: 7, failed: 0 } as const;
+const POSITION = { waiting: 0, style: 0.5, pictures: 1, storyboard: 2, planning: 3, clips: 4, graphics: 5, checking: 6, saving: 7, export: 8, rendering: 8, failed: 0 } as const;
 
 export function describeRun({ status, errorCode, run }: Pick<Project, "status" | "errorCode" | "run">, render: ExportState | null): RunProgress {
   const isDone = render?.status === "completed" && render.downloadUrl !== null;
@@ -43,11 +43,13 @@ export function describeRun({ status, errorCode, run }: Pick<Project, "status" |
           { at: 2, label: "Understanding your speech" },
           { at: 3, label: "Planning and improving the edit" },
           ...(run.footage ? [{ at: 4, label: "Finding clips" }] : []),
-          { at: 5, label: "Looking at the result" },
-          { at: 6, label: "Putting it together" },
+          // Most edits have none.
+          ...(run.step === "graphics" ? [{ at: 5, label: "Drawing motion graphics" }] : []),
+          { at: 6, label: "Looking at the result" },
+          { at: 7, label: "Putting it together" },
         ]
       : []),
-    { at: 7, label: "Making the MP4" },
+    { at: 8, label: "Making the MP4" },
   ];
   // Between ingest and the first step nothing else is shown as going on.
   const steps = all.map(({ at: own, label }): Step => ({ label, state: isDone || own < at ? "done" : own === at && !wasFailed ? "now" : "later" }));

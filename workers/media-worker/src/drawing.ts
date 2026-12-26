@@ -36,7 +36,7 @@ export const DrawingSchema = z.object({
       z.union([
         z.object({
           ...assetFields,
-          contentType: z.enum(["image/png", "image/jpeg", "video/mp4"]),
+          contentType: z.enum(["image/png", "image/jpeg", "video/mp4", "video/webm"]),
           width: z.int().positive(),
           height: z.int().positive(),
           /** Only for clips. */
@@ -189,14 +189,19 @@ async function withFileServer<T>(
   }
 }
 
-/** Draws the video into a file. Settles only after the drawing process ended. */
-function draw(
-  job: DrawJob,
-  { directory, signal, onProgress }: { directory: string; signal: AbortSignal; onProgress: (share: number) => void },
+/** Draws the video into a file. */
+const draw = (job: DrawJob, { onProgress, ...options }: { directory: string; signal: AbortSignal; onProgress: (share: number) => void }) =>
+  drawInProcess(path.join(import.meta.dirname, "draw.ts"), job, { ...options, onMessage: (share) => onProgress(Number(share)) });
+
+/** Runs one of our drawing programs. Settles only after its process ended. */
+export function drawInProcess(
+  program: string,
+  job: object,
+  { directory, signal, onMessage }: { directory: string; signal: AbortSignal; onMessage: (message: unknown) => void },
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
-    const child = spawn(process.execPath, [path.join(import.meta.dirname, "draw.ts")], {
+    const child = spawn(process.execPath, [program], {
       env: { ...childEnvironment(), TEMP: directory, TMP: directory, TMPDIR: directory },
       shell: false,
       stdio: ["ignore", "ignore", "ignore", "ipc"],
@@ -216,10 +221,9 @@ function draw(
       else if (code === 0) resolve();
       else reject(new JobError("render", "draw_failed"));
     };
-    child.on("message", (share) => onProgress(Number(share)));
+    child.on("message", onMessage);
     child.on("error", () => child.pid === undefined && settle(null));
     child.on("exit", settle);
     child.send(job, () => {});
   });
 }
-

@@ -39,7 +39,7 @@ export function settle(context: PlanContext, plan: Plan): Settled | null {
   for (;;) {
     const accepted = firstChoice(groups);
     if (accepted.size === 0) return null;
-    const { patch, result } = applyGroups(context, { summary: plan.summary, groups }, accepted);
+    const { patch, result } = applyGroups(context, { summary: plan.summary, groups, ...(plan.graphics ? { graphics: plan.graphics } : {}) }, accepted);
     if (result.ok) return { patch, edl: result.edl, accepted: [...accepted] };
     const faulty = groupAt(groups, result.error.operationIndex);
     if (!faulty) return null;
@@ -73,7 +73,7 @@ export async function checkEdit(
   const look = async (edl: EdlV1, stills: readonly Still[]): Promise<Fault[] | "no_stills" | "no_answer"> => {
     const pictures = await draw(edl, stills.map(({ frame }) => frame), endsAt);
     if (!pictures) return "no_stills";
-    return (await findFaults(llm, run, { stills, pictures, references, edl, images: context.images, guide: context.guide })) ?? "no_answer";
+    return (await findFaults(llm, run, { stills, pictures, references, edl, images: context.images, graphics: plan.graphics, guide: context.guide })) ?? "no_answer";
   };
 
   const stills = chooseStills(settled.edl);

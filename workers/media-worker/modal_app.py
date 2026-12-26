@@ -105,7 +105,7 @@ def web():
                 return JSONResponse({"result": "already_accepted"}, 202)
             try:
                 # A picture takes a second, so it shares the containers of ingest.
-                await {"ingest": ingest, "asset": ingest, "cutout": ingest, "frames": ingest, "reference": ingest, "render": render, "stills": render}[kind].spawn.aio(body)
+                await {"ingest": ingest, "asset": ingest, "cutout": ingest, "frames": ingest, "reference": ingest, "render": render, "stills": render, "graphic": render}[kind].spawn.aio(body)
             except Exception:
                 await accepted.pop.aio(job_id, None)
                 return JSONResponse({"result": "not_started"}, 503)

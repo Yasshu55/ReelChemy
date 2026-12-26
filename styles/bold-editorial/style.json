@@ -52,7 +52,7 @@
   },
   "uses": {
     "layouts": ["speaker", "split", "graphic", "band", "cover"],
-    "graphics": ["asset", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "icons", "giant", "chapter"],
+    "graphics": ["asset", "comparison", "takeaway", "evidence", "figure", "list", "card", "clip", "phrase", "contrast", "steps", "icons", "giant", "chapter", "generated"],
     "handwriting": false,
     "scenesPerMinute": 16
   }
