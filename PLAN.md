@@ -4,6 +4,25 @@
 - The code of AE.1 to AE.6 is written. AE.6 is not ticked, because it still needs the real clip and model named in its status. The code of Layer 4 is written. 4.4, 4.5 and 4.6 are not ticked, because each still needs a live step named in its status. Do those before release. Ticket 1.5 is skipped for v1, per CLAUDE.md.
 - On 2026-12-24 all 42 `.mjs` files became strict TypeScript at the user's request, without a change in behavior. The names in this plan are the new ones. Node 22 runs them directly, so nothing is compiled first.
 
+## Upgrade of 2026-12-26
+
+Asked for by the owner. The decisions are in SPEC.md §§1–8, the rules for each ticket are here. One commit for each ticket, after `pnpm typecheck && pnpm test`. Migrations are written and tested on PGlite, and the owner applies them.
+
+- [x] **U.0 Decisions.** SPEC.md, AGENTS.md and this list. Documentation only.
+- [ ] **U.1 Providers.** Only `anthropic`, `openai` and `google`, and `local-cli` for development. Remove cerebras, groq, sarvam, openrouter and server from the LLM code, settings, docs and tests. Sarvam speech-to-text stays. A local Codex client only if its isolation and token counts can be proven with the installed version.
+- [ ] **U.2 Effort and limits.** Effort from the settings, default `high`, up to `max` for Claude, and for Claude Code too. Token and time limits of every call in one file. Streamed answers of Claude. `llm_truncated` recorded for each call.
+- [ ] **U.3 Prompt caching.** Cached system prompts, the style as a second cached block, the first part of a long video alone, and cache tokens recorded on their own. Caching proven on for Claude Code too.
+- [ ] **U.4 Cost and time.** Migration for `pipeline_runs`, the price table, the run summary, the comparison tag, `pnpm runs:report` and the page in the dashboard.
+- [ ] **U.5 No sound effects.** Remove the files, the script, the component, the operations and the prompt. Old documents still load and play.
+- [ ] **U.6 Wikimedia Commons only.** Remove Coverr. Photos and video files, licences, etiquette, a cache of 24 hours in the database, and credits in the video only if the user wants them.
+- [ ] **U.7 Generated graphics.** SPEC.md §7.10.
+- [ ] **U.8 Reference video.** Private styles, SPEC.md §6.10, and the offline script for our own.
+- [ ] **U.9 Keyframes.** Up to 20 for the storyboard and 6 for each part of the plan.
+- [ ] **U.10 Compare with the reference.** The stills of the style in the check for faults. Limits unchanged: 36 stills, 6 fixes, two looks.
+- [ ] **U.11 Whisper on Modal.** In the image, checked by `scripts/check-container.ts`. Selectable for each project.
+- [ ] **U.12 Music and transitions.** One uploaded piece of music, lowered under speech, and the four named transitions.
+- [ ] **U.13 Measure.** By the owner: the same raw clips with Sonnet 5.6 and Opus 5.6, compared with `pnpm runs:report`.
+
 ## Auto Edit
 
 - [x] **AE.0 Reference review and plan.** Reviewed the tutorial and both vertical reels in `References/`, the local Simcraft video skills and the current caption, prompt and composition paths. Read the [creative and engineering plan](docs/auto-edit.md) and [four-frame concept](docs/auto-edit-storyboard.png). Files changed for this planning ticket only — PLAN.md, docs/auto-edit.md and docs/auto-edit-storyboard.png. No schema, environment, dependency or app changes.
