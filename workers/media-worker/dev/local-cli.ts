@@ -4,6 +4,7 @@
 import { existsSync, statSync } from "node:fs";
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 import { z } from "zod";
 import {
   ProcessError,
@@ -12,9 +13,11 @@ import {
   type ProcessErrorCode,
 } from "../src/process.ts";
 
-const TIMEOUT_MS = 180_000;
-const MAX_STDOUT_BYTES = 2_000_000;
-const MAX_OUTPUT_TOKENS = 8_192;
+/** An answer of 32,000 tokens arrives in as many small events. */
+const MAX_STDOUT_BYTES = 40_000_000;
+/** The levels of `claude --help`. Claude Code sends them on as they are. */
+export const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type Effort = (typeof EFFORTS)[number];
 /** Never starts with a dash, so it cannot become an option. */
 const MODEL = /^[a-z0-9][\w.[\]-]{0,99}$/i;
 
@@ -45,6 +48,10 @@ interface CliRequest {
   model: string;
   system: string;
   messages: Message[];
+  effort: Effort;
+  /** With the thoughts. */
+  maxOutputTokens: number;
+  timeoutMs: number;
   signal?: AbortSignal;
 }
 
@@ -119,15 +126,17 @@ export function resolveCli(
 }
 
 /**
- * Every argument is fixed except the model name and a file made here. The
- * prompt goes through stdin.
+ * Every argument is fixed except the model name, the effort and a file made
+ * here. The prompt goes through stdin.
  */
-function argumentsFor(model: string, systemFile: string, hasImages: boolean) {
+function argumentsFor({ model, effort }: Pick<CliRequest, "model" | "effort">, systemFile: string, hasImages: boolean) {
   return [
     "-p",
     // Pictures travel in the message itself, so no file has to be readable.
     ...(hasImages ? ["--input-format", "stream-json"] : []),
     "--output-format", "stream-json",
+    // Says at once when an answer reached its limit. See readStream.
+    "--include-partial-messages",
     "--verbose",
     "--model", model,
     "--system-prompt-file", systemFile,
@@ -144,17 +153,21 @@ function argumentsFor(model: string, systemFile: string, hasImages: boolean) {
     "--disable-slash-commands",
     "--no-session-persistence",
     "--max-turns", "1",
-    "--effort", "low",
+    "--effort", effort,
   ];
 }
 
 /** Only what the program needs to find its own sign-in. No key is passed on. */
-function cliEnvironment() {
+function cliEnvironment(maxOutputTokens: number) {
   const env: Record<string, string> = {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(MAX_OUTPUT_TOKENS),
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(maxOutputTokens),
+    // One request for one question. Otherwise it repeats a failed or refused
+    // one by itself, also with another model.
     CLAUDE_CODE_MAX_RETRIES: "0",
-    MAX_THINKING_TOKENS: "0",
+    CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK: "1",
+    CLAUDE_CODE_DISABLE_REFUSAL_FALLBACK: "1",
+    CLAUDE_CODE_DISABLE_REFUSAL_RETRY: "1",
   };
   for (const name of ["USERPROFILE", "USER", "CLAUDE_CONFIG_DIR"]) {
     const value = process.env[name];
@@ -183,6 +196,26 @@ export function encodeWithImages(messages: Message[]) {
 }
 
 const count = z.number().int().nonnegative().catch(0);
+const maybe = z.number().int().nonnegative().nullish().catch(null);
+/** The counts of one answer, as Anthropic's API sends them. */
+const StartSchema = z.object({
+  type: z.literal("stream_event"),
+  event: z.object({
+    type: z.literal("message_start"),
+    message: z.object({
+      usage: z.object({ input_tokens: maybe, cache_creation_input_tokens: maybe, cache_read_input_tokens: maybe }),
+    }),
+  }),
+});
+const EndSchema = z.object({
+  type: z.literal("stream_event"),
+  event: z.object({
+    type: z.literal("message_delta"),
+    delta: z.object({ stop_reason: z.string().nullish() }),
+    usage: z.object({ output_tokens: maybe, output_tokens_details: z.object({ thinking_tokens: maybe }).nullish().catch(null) }).nullish().catch(null),
+  }),
+});
+const CUT_OFF = ["max_tokens", "model_context_window_exceeded"];
 const InitSchema = z.object({
   type: z.literal("system"),
   subtype: z.literal("init"),
@@ -225,17 +258,65 @@ const CATEGORIES: Record<string, LocalCliErrorCode> = {
   invalid_request: "llm_rejected",
 };
 
-/** @param stdout one JSON event per line */
-export function readOutput(stdout: string): { text: string; usage: Usage } {
-  const events = stdout.split(/\r?\n/).flatMap((line) => {
+/**
+ * Reads the events of the program, one JSON object per line, while it runs.
+ * After an answer that reached its limit the program asks the model by itself
+ * to go on, up to three times, and then gives only the last piece. So
+ * `onCutOff` has to end it at that moment.
+ */
+function readStream(onCutOff: () => void) {
+  const decoder = new StringDecoder("utf8");
+  const events: unknown[] = [];
+  let rest = "";
+  let size = 0;
+  const read = (line: string) => {
+    let event: unknown;
     try {
-      return line.trim() ? [JSON.parse(line) as unknown] : [];
+      event = JSON.parse(line);
     } catch {
-      return [];
+      return;
     }
-  });
-  const all = <T>(schema: z.ZodType<T>): T[] =>
-    events.flatMap((event) => schema.safeParse(event).data ?? []);
+    const end = EndSchema.safeParse(event).data;
+    // The pieces of the answer come again in the result, so they are not kept.
+    const isPiece = z.object({ type: z.literal("stream_event") }).safeParse(event).success;
+    if (!isPiece || end || StartSchema.safeParse(event).success) events.push(event);
+    if (end && CUT_OFF.includes(end.event.delta.stop_reason ?? "")) onCutOff();
+  };
+  return {
+    events,
+    /** False if this is more than any answer needs. */
+    take(chunk: Buffer): boolean {
+      size += chunk.length;
+      if (size > MAX_STDOUT_BYTES) return false;
+      const lines = (rest + decoder.write(chunk)).split("\n");
+      rest = lines.pop() ?? "";
+      lines.forEach(read);
+      return true;
+    },
+    finish: () => read(rest),
+  };
+}
+
+const reader = (events: readonly unknown[]) => <T>(schema: z.ZodType<T>): T[] =>
+  events.flatMap((event) => schema.safeParse(event).data ?? []);
+
+/** What is known about an answer without a result. Null if it never began. */
+function usageSoFar(events: readonly unknown[]): Usage | null {
+  const all = reader(events);
+  const start = all(StartSchema).at(-1)?.event.message.usage;
+  if (!start) return null;
+  const end = all(EndSchema).at(-1)?.event.usage;
+  const { input_tokens: input, cache_creation_input_tokens: written, cache_read_input_tokens: read } = start;
+  return {
+    inputTokens: input == null ? null : input + (written ?? 0) + (read ?? 0),
+    outputTokens: end?.output_tokens ?? null,
+    thinkingTokens: end?.output_tokens_details?.thinking_tokens ?? null,
+    costUsd: null,
+  };
+}
+
+export function readOutput(events: readonly unknown[]): { text: string; usage: Usage } {
+  const all = reader(events);
 
   // The program says what it switched on. Anything but nothing is a refusal.
   const starts = all(InitSchema);
@@ -257,11 +338,14 @@ export function readOutput(stdout: string): { text: string; usage: Usage } {
   if (category && Object.hasOwn(CATEGORIES, category)) {
     throw new LocalCliError(CATEGORIES[category] ?? "llm_unavailable", category, usage);
   }
-  if (result.stop_reason === "max_tokens") throw new LocalCliError("llm_truncated", "", usage);
+  // More than one answer means that it went on after a limit. See readStream.
+  if (CUT_OFF.includes(result.stop_reason ?? "") || all(StartSchema).length > 1) throw new LocalCliError("llm_truncated", "", usage);
   if (result.stop_reason === "refusal") throw new LocalCliError("llm_filtered", "", usage);
   if (result.is_error || result.subtype !== "success") {
     throw new LocalCliError("llm_unavailable", "failed", usage);
   }
+  // Without this word the answer has no real end.
+  if (result.stop_reason !== "end_turn") throw new LocalCliError("llm_bad_answer", "no_end", usage);
   // There is no JSON mode here, so models like to wrap JSON in a code block.
   const text = result.result.trim().replace(/^```(?:json)?\s*\n([\s\S]*)\n```$/, "$1");
   if (text === "") throw new LocalCliError("llm_bad_answer", "empty", usage);
@@ -283,13 +367,12 @@ const PROCESS_CODES: Record<ProcessErrorCode, LocalCliErrorCode> = {
  */
 export function createLocalCliProvider(
   env: CliEnv,
-  replace: { command?: [string, ...string[]]; timeoutMs?: number } = {},
+  replace: { command?: [string, ...string[]] } = {},
 ): LocalCliProvider {
   assertLocalCliAllowed(env);
   const [file, ...first] = replace.command ?? [resolveCli(env.LOCAL_CLI_PATH)];
-  const { timeoutMs = TIMEOUT_MS } = replace;
   return {
-    async generate({ model, system, messages, signal }) {
+    async generate({ model, system, messages, effort, maxOutputTokens, timeoutMs, signal }) {
       if (!MODEL.test(model)) throw new LocalCliError("llm_rejected", "invalid_model");
       return withJobDirectory(async (directory) => {
         const systemFile = path.join(directory, "system.txt");
@@ -298,25 +381,35 @@ export function createLocalCliProvider(
         const cwd = path.join(directory, "empty");
         await mkdir(cwd);
         const hasImages = messages.some(({ images }) => images !== undefined && images.length > 0);
-        let stdout: string;
+        const stopper = new AbortController();
+        let ending: LocalCliErrorCode | null = null;
+        const stop = (code: LocalCliErrorCode) => {
+          ending ??= code;
+          stopper.abort();
+        };
+        const stream = readStream(() => stop("llm_truncated"));
         try {
-          stdout = await runProcess(file, [...first, ...argumentsFor(model, systemFile, hasImages)], {
+          await runProcess(file, [...first, ...argumentsFor({ model, effort }, systemFile, hasImages)], {
             timeoutMs,
-            maxOutputBytes: MAX_STDOUT_BYTES,
+            onOutput: async (chunk) => {
+              if (!stream.take(chunk)) stop("llm_bad_answer");
+            },
             input: hasImages ? encodeWithImages(messages) : encodePrompt(messages),
             cwd,
-            env: cliEnvironment(),
-            ...(signal ? { signal } : {}),
+            env: cliEnvironment(maxOutputTokens),
+            signal: signal ? AbortSignal.any([signal, stopper.signal]) : stopper.signal,
           });
         } catch (error) {
           if (!(error instanceof ProcessError)) throw new LocalCliError("llm_unavailable");
+          stream.finish();
+          const { events } = stream;
+          if (ending) throw new LocalCliError(ending, "stopped", usageSoFar(events));
           // It also ends with an error code after reporting a normal failure.
-          if (error.code === "failed" && error.stdout.includes('"type":"result"')) {
-            readOutput(error.stdout);
-          }
-          throw new LocalCliError(PROCESS_CODES[error.code], error.code);
+          if (error.code === "failed" && reader(events)(ResultSchema).length > 0) readOutput(events);
+          throw new LocalCliError(PROCESS_CODES[error.code], error.code, usageSoFar(events));
         }
-        return readOutput(stdout);
+        stream.finish();
+        return readOutput(stream.events);
       });
     },
   };

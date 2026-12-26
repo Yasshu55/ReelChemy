@@ -19,19 +19,17 @@ import { z } from "zod";
 import { MAX_RULE_LENGTH } from "../limits";
 import { getTranscriptRows } from "../transcript";
 import { type PlanFailureCode, requestScene } from "./director";
+import { CALLS, DESIGN_TIME_MS } from "./limits";
 import { addCalls, askModel, type ModelRun, newRun } from "./run";
 import type { LlmErrorCode, LlmMessage, LlmProvider } from "./types";
 
 /** One repair after an answer that breaks the format, then it is refused. */
 const MAX_REPAIRS = 1;
-/** Models that always think need more than a moment. */
-const TIMEOUT_MS = 100_000;
 /** Of a broken answer, for the repair. */
 const MAX_REPEATED_LENGTH = 8_000;
 
 /** Each new scene costs a call of its own, while the user waits. */
 const MAX_DESIGNS = 3;
-const DESIGN_TIME_MS = 180_000;
 
 const DesignSchema = z.strictObject({
   op: z.literal("design_scene"),
@@ -240,7 +238,7 @@ export async function requestPatch(asked: PatchRequest): Promise<PatchResult> {
   ];
   for (;;) {
     let text = "";
-    const request = { system: SYSTEM, messages, timeoutMs: TIMEOUT_MS, ...(signal ? { signal } : {}) };
+    const request = { step: "chat" as const, ...CALLS.chat, system: SYSTEM, messages, ...(signal ? { signal } : {}) };
     const answer = await askModel(llm, run, request, (answered) => read((text = answered)));
     if (!answer.ok) return { ok: false, code: answer.code, run };
     const { reading } = answer;

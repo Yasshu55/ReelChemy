@@ -3,10 +3,11 @@
 import { z } from "zod";
 import type { WebEnv } from "../env";
 import { signedHeaders } from "../webhook";
+import { claudeEffort, type ReasoningLevel } from "./effort";
 import { LlmError, type LlmErrorCode, type LlmProvider, NO_USAGE } from "./types";
 
-/** Longer than the server's own limit, which gives the better answer. */
-const TIMEOUT_MS = 190_000;
+/** The server ends a call by itself, and then says what it used. */
+const EXTRA_TIME_MS = 5_000;
 
 const count = z.number().int().nonnegative().nullable();
 const UsageSchema = z.object({
@@ -30,21 +31,23 @@ const FailureSchema = z.object({ error: z.enum(CODES), usage: UsageSchema.option
 
 export function createLocalClient(
   env: WebEnv,
-  { fetch: send = fetch, timeoutMs = TIMEOUT_MS, model = env.LLM_MODEL ?? "" }: { fetch?: typeof fetch; timeoutMs?: number; model?: string } = {},
+  { model, reasoning, fetch: send = fetch }: { model: string; reasoning: ReasoningLevel; fetch?: typeof fetch },
 ): LlmProvider {
   if (env.NODE_ENV !== "development" || env.ALLOW_LOCAL_CLI_LLM !== "true") {
     throw new Error("The local AI tool is for development only");
   }
+  const effort = claudeEffort(reasoning);
   return {
     name: "local-cli",
     model,
+    effort,
     canSee: true,
-    async generate({ system, messages, signal, ...limits }) {
+    async generate({ system, messages, signal, maxOutputTokens, timeoutMs }) {
       const start = performance.now();
       const elapsed = () => Math.round(performance.now() - start);
-      const timeout = AbortSignal.timeout(limits.timeoutMs ?? timeoutMs);
+      const timeout = AbortSignal.timeout(timeoutMs + EXTRA_TIME_MS);
       const jobId = crypto.randomUUID();
-      const body = Buffer.from(JSON.stringify({ jobId, model, system, messages }));
+      const body = Buffer.from(JSON.stringify({ jobId, model, effort, maxOutputTokens, timeoutMs: Math.ceil(timeoutMs), system, messages }));
       let status: number;
       let value: unknown;
       try {
@@ -66,13 +69,11 @@ export function createLocalClient(
         if (signal?.aborted) throw new LlmError("llm_cancelled", elapsed());
         throw new LlmError(timeout.aborted ? "llm_timeout" : "llm_unavailable", elapsed());
       }
-      if (status === 200) {
-        const answer = AnswerSchema.safeParse(value).data;
-        if (!answer) throw new LlmError("llm_bad_answer", elapsed());
-        return { ...answer, latencyMs: elapsed() };
-      }
+      // The server says 200 as soon as it starts, so a failure can come with it.
+      const answer = status === 200 ? AnswerSchema.safeParse(value).data : undefined;
+      if (answer) return { ...answer, latencyMs: elapsed() };
       const failure = FailureSchema.safeParse(value).data;
-      if (!failure) throw new LlmError("llm_rejected", elapsed(), { status });
+      if (!failure) throw status === 200 ? new LlmError("llm_bad_answer", elapsed()) : new LlmError("llm_rejected", elapsed(), { status });
       throw new LlmError(failure.error, elapsed(), { usage: failure.usage ?? NO_USAGE });
     },
   };

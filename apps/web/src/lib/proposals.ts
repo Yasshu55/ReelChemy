@@ -31,6 +31,7 @@ import { HttpError, readJson } from "./http";
 import { type IngestContext, parseProjectId } from "./ingest";
 import { MAX_PROMPT_LENGTH } from "./limits";
 import type { LlmProvider } from "./llm";
+import { CALLS } from "./llm/limits";
 import type { ModelRun } from "./llm/run";
 import { planTime, requestAnotherIdea, requestPlan } from "./llm/director";
 import type { Tracer } from "./llm/tracing";
@@ -44,7 +45,7 @@ import { recordModelRun } from "./telemetry";
 /** Plans and other ideas per user in ten minutes. */
 const MAX_PLANS = 10;
 /** Added to the time of the plan, for a look at new pictures and all around it. */
-const DEADLINE_MARGIN_MS = 110_000;
+const DEADLINE_MARGIN_MS = CALLS.picture.timeoutMs + 60_000;
 
 const WishSchema = z.string().trim().max(MAX_PROMPT_LENGTH).optional();
 const StartSchema = z.strictObject({ requestId: z.uuid(), expectedVersionId: z.uuid(), instruction: WishSchema });

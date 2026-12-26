@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { createAnthropicProvider } from "../apps/web/src/lib/llm/anthropic-provider.ts";
-import type { ReasoningLevel } from "../apps/web/src/lib/llm/api-provider.ts";
+import { CLAUDE_EFFORTS, type ReasoningLevel } from "../apps/web/src/lib/llm/effort.ts";
 import { LlmError } from "../apps/web/src/lib/llm/index.ts";
-import { ANSWER, ANTHROPIC_ANSWER } from "./fixtures/llm.ts";
+import { ANSWER, claudeEvents, claudeStream } from "./fixtures/llm.ts";
 
 const KEY = "key-that-must-not-print";
 const PROMPT = "prompt-that-must-not-print";
 const request = {
+  step: "chat" as const,
+  maxOutputTokens: 16_000,
+  timeoutMs: 5_000,
   system: "Answer with JSON.",
   messages: [
     { role: "user" as const, content: PROMPT },
@@ -16,15 +19,14 @@ const request = {
 };
 type Answer = () => Response | Promise<Response>;
 
-function setUp(answer: Answer, { reasoning = "none" as ReasoningLevel, timeoutMs = 5_000 } = {}) {
+function setUp(answer: Answer, { reasoning = "high" as ReasoningLevel } = {}) {
   const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => answer());
-  const llm = createAnthropicProvider({ model: "claude-sonnet-5-6", apiKey: KEY, reasoning, fetch, timeoutMs });
+  const llm = createAnthropicProvider({ model: "claude-sonnet-5-6", apiKey: KEY, reasoning, fetch });
   return { fetch, llm };
 }
 const sent = (fetch: ReturnType<typeof setUp>["fetch"]) => JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
-const good = () => Response.json(ANTHROPIC_ANSWER);
-const answered = (changes: object) => () => Response.json({ ...ANTHROPIC_ANSWER, ...changes });
-const text = (value: string) => [{ type: "text", text: value }];
+const good = () => claudeStream(claudeEvents());
+const answered = (...changes: Parameters<typeof claudeEvents>) => () => claudeStream(claudeEvents(...changes));
 const failure = async (promise: Promise<unknown>): Promise<LlmError> => {
   const error = await promise.then(
     () => null,
@@ -49,9 +51,10 @@ describe("what Claude receives", () => {
     expect(sent(fetch)).toStrictEqual({
       model: "claude-sonnet-5-6",
       max_tokens: 16_000,
+      stream: true,
       system: request.system,
       messages: request.messages,
-      output_config: { effort: "low" },
+      output_config: { effort: "high" },
     });
 
     expect(answer.text).toBe(ANSWER);
@@ -60,19 +63,18 @@ describe("what Claude receives", () => {
     expect(answer.usage).toEqual({ inputTokens: 900, outputTokens: 40, thinkingTokens: null, costUsd: null });
   });
 
-  it.each<[ReasoningLevel, string]>([
-    ["none", "low"],
-    ["minimal", "low"],
-    ["low", "low"],
-    ["medium", "medium"],
-    ["high", "high"],
-  ])("gets for %s the effort %s", async (reasoning, effort) => {
+  it.each(CLAUDE_EFFORTS)("gets the effort %s as it was set", async (reasoning) => {
     const { fetch, llm } = setUp(good, { reasoning });
     await llm.generate(request);
-    expect(sent(fetch).output_config).toEqual({ effort });
+    expect(sent(fetch).output_config).toEqual({ effort: reasoning });
+    expect(llm.effort).toBe(reasoning);
   });
 
-  it("gets more room than that if a request asks for it", async () => {
+  it("cannot be asked not to think", () => {
+    expect(() => setUp(good, { reasoning: "none" })).toThrow('no effort "none"');
+  });
+
+  it("gets the room that a request asks for", async () => {
     const { fetch, llm } = setUp(good);
     await llm.generate({ ...request, maxOutputTokens: 32_000 });
     expect(sent(fetch).max_tokens).toBe(32_000);
@@ -81,7 +83,7 @@ describe("what Claude receives", () => {
   it("gets pictures before the text", async () => {
     const { fetch, llm } = setUp(good);
     await llm.generate({
-      system: request.system,
+      ...request,
       messages: [{ role: "user", content: PROMPT, images: [{ type: "image/png", base64: "iVBORw0KGgo=" }] }],
     });
     expect(sent(fetch).messages).toStrictEqual([
@@ -98,18 +100,27 @@ describe("what Claude receives", () => {
 
 describe("answers", () => {
   it("joins the text blocks and takes off a code block", async () => {
-    const { llm } = setUp(answered({ content: [...text("```json\n" + ANSWER.slice(0, 5)), ...text(ANSWER.slice(5) + "\n```")] }));
+    const { llm } = setUp(answered({ text: ["```json\n" + ANSWER.slice(0, 5), ANSWER.slice(5) + "\n```"] }));
     expect((await llm.generate(request)).text).toBe(ANSWER);
   });
 
+  it("puts letters and lines together again, however the stream is cut", async () => {
+    const words = '{"summary":"नमस्ते 🎬 \\n data: x"}';
+    for (const options of [{ size: 1 }, { size: 5, newline: "\r\n" }, { size: 1e6 }]) {
+      const { llm } = setUp(() => claudeStream(claudeEvents({ text: [words] }), options));
+      expect((await llm.generate(request)).text).toBe(words);
+    }
+  });
+
   it.each([
-    ["cut off", "llm_truncated", { stop_reason: "max_tokens" }],
-    ["all thinking", "llm_truncated", { stop_reason: "max_tokens", content: [{ type: "thinking", thinking: ANSWER }] }],
-    ["refused", "llm_filtered", { stop_reason: "refusal", content: [] }],
-    ["empty", "llm_bad_answer", { content: text(" ") }],
-    ["only thoughts", "llm_bad_answer", { content: [{ type: "thinking", thinking: ANSWER }] }],
-    ["paused", "llm_bad_answer", { stop_reason: "pause_turn" }],
-    ["without an ending", "llm_bad_answer", { stop_reason: null }],
+    ["cut off", "llm_truncated", { stop: "max_tokens" }],
+    ["too long for the model", "llm_truncated", { stop: "model_context_window_exceeded" }],
+    ["all thinking", "llm_truncated", { stop: "max_tokens", text: [] }],
+    ["refused", "llm_filtered", { stop: "refusal", text: [] }],
+    ["empty", "llm_bad_answer", { text: [" "] }],
+    ["only thoughts", "llm_bad_answer", { text: [] }],
+    ["paused", "llm_bad_answer", { stop: "pause_turn" }],
+    ["without an ending", "llm_bad_answer", { stop: null }],
   ])("refuses one that is %s, and keeps what it cost", async (_name, code, changes) => {
     const { fetch, llm } = setUp(answered(changes));
     const error = await failure(llm.generate(request));
@@ -118,9 +129,84 @@ describe("answers", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it("reads the total from the end, and the thinking if it is named", async () => {
+    const end = { input_tokens: 700, output_tokens: 90, output_tokens_details: { thinking_tokens: 50 } };
+    const { llm } = setUp(answered({ end }));
+    expect((await llm.generate(request)).usage).toEqual({ inputTokens: 1_000, outputTokens: 90, thinkingTokens: 50, costUsd: null });
+  });
+
   it("accepts one without usage", async () => {
-    const { llm } = setUp(answered({ usage: undefined }));
+    const { llm } = setUp(answered({ start: null, end: null }));
     expect((await llm.generate(request)).usage).toEqual({ inputTokens: null, outputTokens: null, thinkingTokens: null, costUsd: null });
+  });
+});
+
+describe("streams that break", () => {
+  const events = claudeEvents();
+  // The output is not known, and one token would be a wrong number.
+  const begun = { inputTokens: 900, outputTokens: null, thinkingTokens: null, costUsd: null };
+
+  it("never takes a stream without its end for an answer", async () => {
+    // Every place where the connection can end. The text is complete long before.
+    for (let count = 0; count < events.length; count += 1) {
+      const { fetch, llm } = setUp(() => claudeStream(events.slice(0, count)));
+      const error = await failure(llm.generate(request));
+      expect(error.code, String(count)).toBe(count === 0 ? "llm_bad_answer" : "llm_unavailable");
+      if (count > 0 && count < events.length - 1) expect(error.usage).toEqual(begun);
+      expect(fetch).toHaveBeenCalledOnce();
+    }
+    // The last event is there, but not the empty line that ends it.
+    const { llm } = setUp(async () => new Response((await claudeStream(events).text()).trimEnd()));
+    expect((await failure(llm.generate(request))).code).toBe("llm_unavailable");
+  });
+
+  it.each([
+    ["overloaded_error", "llm_unavailable"],
+    ["api_error", "llm_unavailable"],
+    ["rate_limit_error", "llm_limited"],
+    ["invalid_request_error", "llm_rejected"],
+    ["something_new", "llm_unavailable"],
+  ])("reports %s in the middle as %s, and repeats nothing private", async (type, code) => {
+    const { fetch, llm } = setUp(() => claudeStream([...events.slice(0, 8), { type: "error", error: { type, message: `for ${PROMPT}` } }, ...events.slice(8)]));
+    const error = await failure(llm.generate(request));
+    expect(error).toMatchObject({ code, usage: begun });
+    expect([error.stack, String(error.cause), JSON.stringify(error)].join()).not.toContain(PROMPT);
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
+  it("refuses events in another form", async () => {
+    for (const bad of [{ type: "message_delta" }, { type: "content_block_delta", delta: 3 }]) {
+      const { llm } = setUp(() => claudeStream([...events.slice(0, 8), bad, ...events.slice(8)]));
+      expect((await failure(llm.generate(request))).code).toBe("llm_bad_answer");
+    }
+    const { llm } = setUp(() => new Response("data: {half\n\n"));
+    expect((await failure(llm.generate(request))).code).toBe("llm_bad_answer");
+  });
+
+  it("keeps what is known of an answer that takes too long", async () => {
+    const stall = async (_url: unknown, init?: RequestInit) => {
+      const first = new Uint8Array(await claudeStream(events.slice(0, 8)).arrayBuffer());
+      return new Response(new ReadableStream({
+        start(controller) {
+          controller.enqueue(first);
+          init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
+        },
+      }));
+    };
+    const llm = createAnthropicProvider({ model: "m", apiKey: KEY, reasoning: "high", fetch: stall as typeof fetch });
+    const error = await failure(llm.generate({ ...request, timeoutMs: 60 }));
+    expect(error).toMatchObject({ code: "llm_timeout", usage: begun });
+  });
+
+  it("ends the connection once the answer is there", async () => {
+    let isClosed = false;
+    const all = new Uint8Array(await claudeStream(events).arrayBuffer());
+    const { llm } = setUp(() => new Response(new ReadableStream({
+      start: (controller) => controller.enqueue(all),
+      cancel: () => void (isClosed = true),
+    })));
+    expect((await llm.generate(request)).text).toBe(ANSWER);
+    expect(isClosed).toBe(true);
   });
 });
 
@@ -161,11 +247,11 @@ describe("failed calls", () => {
   /** Fails as real fetch does when its signal aborts. */
   const hang = (_url: unknown, init?: RequestInit) =>
     new Promise<never>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal?.reason as Error)));
-  const slow = (timeoutMs: number) =>
-    createAnthropicProvider({ model: "m", apiKey: KEY, reasoning: "none", timeoutMs, fetch: hang as typeof fetch });
+  const slow = (timeoutMs: number, signal?: AbortSignal) =>
+    createAnthropicProvider({ model: "m", apiKey: KEY, reasoning: "high", fetch: hang as typeof fetch }).generate({ ...request, timeoutMs, ...(signal ? { signal } : {}) });
 
   it("gives up on a call that hangs", async () => {
-    const error = await failure(slow(60).generate(request));
+    const error = await failure(slow(60));
     expect(error.code).toBe("llm_timeout");
     expect(error.latencyMs).toBeGreaterThanOrEqual(50);
     expect(error.latencyMs).toBeLessThan(2_000);
@@ -174,7 +260,7 @@ describe("failed calls", () => {
   it("stops when the caller does", async () => {
     const caller = new AbortController();
     setTimeout(() => caller.abort(), 20);
-    const error = await failure(slow(5_000).generate({ ...request, signal: caller.signal }));
+    const error = await failure(slow(5_000, caller.signal));
     expect(error.code).toBe("llm_cancelled");
   });
 });

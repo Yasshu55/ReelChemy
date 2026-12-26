@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { API_PROVIDERS, createApiProvider } from "../apps/web/src/lib/llm/api-provider.ts";
 import { planTime, requestAnotherIdea, requestPlan } from "../apps/web/src/lib/llm/director.ts";
+import { CALLS, MIN_REPAIR_MS, talkTime } from "../apps/web/src/lib/llm/limits.ts";
 import { LlmError, type LlmProvider } from "../apps/web/src/lib/llm/types.ts";
 import { applyGroups, estimateTokens, type Plan, type PlanContext, sceneOf, SYSTEM } from "../packages/editorial/src/index.ts";
 import { compileInitialEdl, normalizeWords, sceneStatus } from "../packages/edl/src/index.ts";
@@ -48,7 +49,7 @@ describe("every vendor", () => {
 
     expect(sent).toHaveLength(1);
     const limit = sent[0]!.max_tokens ?? sent[0]!.max_completion_tokens;
-    expect(limit).toBe(8_000);
+    expect(limit).toBe(32_000);
   });
 });
 
@@ -65,8 +66,8 @@ describe("what the model is asked", () => {
     expect(text).toContain('"image_1"');
     expect(system + text).not.toMatch(new RegExp(`${IMAGE.id}|https?://|startMs`));
     expect(estimateTokens(system + text)).toBeLessThan(16_000);
-    expect(maxOutputTokens).toBe(8_000);
-    expect(timeoutMs).toBeLessThanOrEqual(180_000);
+    expect(maxOutputTokens).toBe(32_000);
+    expect(timeoutMs).toBe(CALLS.plan.timeoutMs);
   });
 
   it("does not follow instructions that hide in the speech or a description", async () => {
@@ -135,9 +136,13 @@ describe("answers with faults", () => {
     expect(partly.calls).toHaveLength(2);
 
     const twice = standInModel(cutOff, cutOff);
-    expect(await requestPlan(twice.llm, context, null)).toMatchObject({
-      ok: false, code: "llm_truncated", run: { repairs: 1, usage: { inputTokens: 10, outputTokens: 12 } },
-    });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const failed = await requestPlan(twice.llm, context, null);
+    expect(failed).toMatchObject({ ok: false, code: "llm_truncated", run: { repairs: 1, usage: { inputTokens: 10, outputTokens: 12 } } });
+    // Each call says for itself which limit was too small.
+    expect(failed.run.calls.map(({ step, errorCode }) => [step, errorCode])).toEqual([["plan", "llm_truncated"], ["plan", "llm_truncated"]]);
+    expect(warn).toHaveBeenCalledWith("AI answer cut off: plan reached 32000 tokens");
+    warn.mockRestore();
     expect(twice.calls).toHaveLength(2);
   });
 
@@ -150,7 +155,7 @@ describe("answers with faults", () => {
   it("does not start a repair that cannot end in time", async () => {
     vi.useFakeTimers({ now: 0 });
     const { llm, calls } = standInModel(async () => {
-      vi.setSystemTime(161_000);
+      vi.setSystemTime(talkTime("plan") - MIN_REPAIR_MS + 1);
       return JSON.stringify({ ...goodAnswer(), groups: [badIdea, ...goodAnswer().groups] });
     });
     expect(await requestPlan(llm, context, null)).toMatchObject({ ok: true, value: { dropped: 1 }, run: { repairs: 0 } });
@@ -223,7 +228,7 @@ describe("a video of several minutes", () => {
     let [running, most, call] = [0, 0, 0];
     const asked: string[] = [];
     const llm: LlmProvider = {
-      name: "stand-in", model: "m",
+      name: "stand-in", model: "m", effort: "high",
       async generate({ messages }) {
         const text = messages[0]!.content;
         asked.push(text);

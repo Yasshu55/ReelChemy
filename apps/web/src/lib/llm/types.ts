@@ -1,4 +1,6 @@
 // The one contract for every model. Callers never see a vendor's format.
+import type { ReasoningLevel } from "./effort";
+import type { CallStep } from "./limits";
 
 export interface LlmMessage {
   role: "user" | "assistant";
@@ -13,12 +15,14 @@ export interface LlmImage {
 }
 
 export interface LlmRequest {
+  /** What the call is for. */
+  step: CallStep;
   /** Must ask for JSON in words, or some vendors refuse JSON mode. */
   system: string;
   messages: LlmMessage[];
-  /** For a longer answer than an edit by chat. A vendor may allow less. */
-  maxOutputTokens?: number;
-  timeoutMs?: number;
+  /** With the thoughts. See limits.ts, also for the time. */
+  maxOutputTokens: number;
+  timeoutMs: number;
   /** Ends the call early, for example when the browser has gone. */
   signal?: AbortSignal;
 }
@@ -42,6 +46,8 @@ export interface LlmAnswer {
 export interface LlmProvider {
   readonly name: string;
   readonly model: string;
+  /** How hard it thinks. */
+  readonly effort: ReasoningLevel;
   /** Whether messages may hold images. */
   readonly canSee?: boolean;
   /** Throws only LlmError. */

@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db } from "./client";
 import { editRuns, projects } from "./schema";
 
@@ -9,8 +9,13 @@ export type EditRun = typeof editRuns.$inferSelect;
 export type RunChoice = Pick<EditRun, "mode" | "model" | "pace" | "format" | "style" | "footage" | "wish">;
 /** The steps in which the server has something to do. */
 const ACTIVE = ["waiting", "pictures", "storyboard", "planning", "clips", "checking", "saving", "export"] as const;
-/** Longer than any step may take. After it, another process may go on. */
+/**
+ * How long a run stays with a process that gives no sign of life. After it,
+ * another process may go on. A process that lives renews it all the time, so
+ * no step can outlive it.
+ */
 const LEASE_MS = 900_000;
+export const LEASE_RENEWAL_MS = 60_000;
 
 /**
  * Notes what the user asked for. It can be changed until the video has been
@@ -60,6 +65,14 @@ export async function claimRun(db: Db, projectId: string): Promise<EditRun | nul
     )
     .returning();
   return claimed ?? null;
+}
+
+/** Shows that the process that works on a run is still there. */
+export async function keepRun(db: Db, { id, attempts }: Pick<EditRun, "id" | "attempts">): Promise<void> {
+  await db
+    .update(editRuns)
+    .set({ leaseUntil: new Date(Date.now() + LEASE_MS) })
+    .where(and(eq(editRuns.id, id), eq(editRuns.attempts, attempts), isNotNull(editRuns.leaseUntil)));
 }
 
 /** Notes how far a run is. False if another process has taken it over. */

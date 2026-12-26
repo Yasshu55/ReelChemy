@@ -32,6 +32,7 @@ export function standInModel(...replies: Reply[]) {
   const llm: LlmProvider = {
     name: "stand-in",
     model: "m-1",
+    effort: "high",
     async generate(request) {
       calls.push(request);
       const reply = replies[calls.length - 1];

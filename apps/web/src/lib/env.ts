@@ -1,4 +1,6 @@
 import { z } from "zod";
+// With its ending, because scripts/doctor.ts loads this file without a bundler.
+import { DEFAULT_REASONING, EFFORTS_OF, REASONING_LEVELS, type ReasoningLevel } from "./llm/effort.ts";
 
 /** Accepts only a bare origin, so it can be compared exactly with `Origin`. */
 const OriginSchema = z.string().refine(
@@ -78,8 +80,8 @@ const providerSchema = z.enum(PROVIDERS, {
 const modelSchema = z
   .string()
   .regex(/^[\w./:~-]{1,100}$/, "must be a model name without spaces");
-const reasoningSchema = z.enum(["none", "minimal", "low", "medium", "high"], {
-  error: "must be none, minimal, low, medium or high",
+const reasoningSchema = z.enum(REASONING_LEVELS, {
+  error: "must be none, minimal, low, medium, high, xhigh or max",
 });
 
 const ModelEntrySchema = z.strictObject({
@@ -88,7 +90,7 @@ const ModelEntrySchema = z.strictObject({
   provider: providerSchema,
   model: modelSchema,
   vision: z.boolean().optional(),
-  reasoning: reasoningSchema.default("none"),
+  reasoning: reasoningSchema.default(DEFAULT_REASONING),
 });
 export type ModelEntry = z.infer<typeof ModelEntrySchema>;
 
@@ -99,7 +101,7 @@ const ENTRY_RULES: Record<string, string> = {
   provider: "must be anthropic, openai, google or local-cli",
   model: "must be a model name without spaces",
   vision: "must be true or false",
-  reasoning: "must be none, minimal, low, medium or high",
+  reasoning: "must be none, minimal, low, medium, high, xhigh or max",
 };
 
 const ModelListSchema = z.string().transform((text, ctx): ModelEntry[] => {
@@ -209,7 +211,7 @@ export const WebEnvSchema = z
     LLM_PROVIDER: providerSchema.optional(),
     /** Without it, anthropic and local-cli offer Sonnet and Opus. */
     LLM_MODEL: modelSchema.optional(),
-    LLM_REASONING: reasoningSchema.default("none"),
+    LLM_REASONING: reasoningSchema.default(DEFAULT_REASONING),
     /** Whether the one model above can see pictures. */
     LLM_VISION: z.enum(["true", "false"], { error: "must be true or false" }).optional(),
     /** Several models to choose from. It wins over LLM_PROVIDER and LLM_MODEL. */
@@ -256,21 +258,24 @@ export const WebEnvSchema = z
     }
 
     /** The rules for one model, whichever way it was set. `at` names what is wrong. */
-    const problems = (provider: Provider) => {
-      const found: { at: "provider" | (typeof LLM_KEYS)[keyof typeof LLM_KEYS]; message?: string }[] = [];
+    const problems = (provider: Provider, reasoning: ReasoningLevel) => {
+      const found: { at: "provider" | "reasoning" | (typeof LLM_KEYS)[keyof typeof LLM_KEYS]; message?: string }[] = [];
       if (provider === "local-cli") {
         if (env.NODE_ENV !== "development") found.push({ at: "provider", message: "may be local-cli only in development" });
         if (env.ALLOW_LOCAL_CLI_LLM !== "true") found.push({ at: "provider", message: "local-cli needs ALLOW_LOCAL_CLI_LLM=true" });
       } else if (env[LLM_KEYS[provider]] === undefined) {
         found.push({ at: LLM_KEYS[provider] });
       }
+      if (!EFFORTS_OF[provider].includes(reasoning)) {
+        found.push({ at: "reasoning", message: `must be one of ${EFFORTS_OF[provider].join(", ")} for ${provider}` });
+      }
       return found;
     };
     const add = (name: string, message: string) => ctx.addIssue({ code: "custom", path: [name], message });
     if (env.LLM_MODELS) {
-      env.LLM_MODELS.forEach(({ provider }, index) => {
+      env.LLM_MODELS.forEach(({ provider, reasoning }, index) => {
         const entry = `entry ${index + 1}`;
-        for (const { at, message } of problems(provider)) {
+        for (const { at, message } of problems(provider, reasoning)) {
           // A missing setting is named itself.
           if (message === undefined) add(at, `needed for LLM_MODELS ${entry}`);
           else add("LLM_MODELS", `${entry} ${at}: ${message}`);
@@ -280,7 +285,9 @@ export const WebEnvSchema = z
       const needed = `needed for LLM_PROVIDER=${env.LLM_PROVIDER}`;
       // The Claude providers have two models of their own to offer.
       if (env.LLM_MODEL === undefined && ["openai", "google"].includes(env.LLM_PROVIDER)) add("LLM_MODEL", needed);
-      for (const { at, message } of problems(env.LLM_PROVIDER)) add(at === "provider" ? "LLM_PROVIDER" : at, message ?? needed);
+      for (const { at, message } of problems(env.LLM_PROVIDER, env.LLM_REASONING)) {
+        add(at === "provider" ? "LLM_PROVIDER" : at === "reasoning" ? "LLM_REASONING" : at, message ?? needed);
+      }
     }
 
     const missing = LANGFUSE.filter((name) => env[name] === undefined);

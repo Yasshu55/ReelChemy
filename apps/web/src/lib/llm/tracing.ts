@@ -10,7 +10,7 @@ export interface ModelReport {
   /** The attempt ID in pipeline_runs. The trace has the same one, without dashes. */
   attemptId: string;
   projectId: string;
-  llm: { name: string; model: string };
+  llm: { name: string; model: string; effort: string };
   /** Of the instructions, where they have one. */
   promptVersion?: string;
   run: ModelRun;
@@ -87,6 +87,8 @@ export function buildTrace(
         call.errorCode,
         {
           "langfuse.observation.type": "generation",
+          "langfuse.observation.metadata.step": call.step,
+          "langfuse.observation.metadata.effort": llm.effort,
           "langfuse.observation.model.name": llm.model,
           "langfuse.observation.metadata.provider": llm.name,
           "langfuse.observation.usage_details": JSON.stringify(usage),

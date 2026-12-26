@@ -5,13 +5,10 @@ import {
   askToCheck, askToLook, askToPick, CHECK_SYSTEM, type ClipChoice, type Fault, LOOK_SYSTEM, PICK_SYSTEM, type PlanImage, readFaults, readLook, readPicks, type Seen, type Still,
 } from "@reelchemy/editorial";
 import type { EdlV1 } from "@reelchemy/edl";
+import { CALLS } from "./limits";
 import { askModel, type ModelRun } from "./run";
 import type { LlmImage, LlmProvider } from "./types";
 
-const TIMEOUT_MS = 60_000;
-const MAX_OUTPUT_TOKENS = 1_500;
-const CHECK_TIMEOUT_MS = 120_000;
-const MAX_CHECK_TOKENS = 4_000;
 /** With more in one question, models overlook faults. */
 const STILLS_AT_ONCE = 12;
 
@@ -21,7 +18,7 @@ export async function lookAtPicture(llm: LlmProvider, run: ModelRun, image: LlmI
   const answer = await askModel(
     llm,
     run,
-    { system: LOOK_SYSTEM, messages: [{ role: "user", content: askToLook(note), images: [image] }], maxOutputTokens: MAX_OUTPUT_TOKENS, timeoutMs: TIMEOUT_MS },
+    { step: "picture", ...CALLS.picture, system: LOOK_SYSTEM, messages: [{ role: "user", content: askToLook(note), images: [image] }] },
     (text) => {
       const seen = readLook(text);
       return { seen, isValid: seen !== null };
@@ -41,7 +38,7 @@ export async function pickClips(
   const answer = await askModel(
     llm,
     run,
-    { system: PICK_SYSTEM, messages: [{ role: "user", content: askToPick(clips), images: stills }], maxOutputTokens: MAX_OUTPUT_TOKENS, timeoutMs: TIMEOUT_MS },
+    { step: "clips", ...CALLS.clips, system: PICK_SYSTEM, messages: [{ role: "user", content: askToPick(clips), images: stills }] },
     (text) => {
       const picks = readPicks(text, clips);
       return { picks, isValid: picks !== null };
@@ -64,10 +61,10 @@ export async function findFaults(
         llm,
         run,
         {
+          step: "check",
+          ...CALLS.check,
           system: CHECK_SYSTEM,
           messages: [{ role: "user", content: askToCheck(own, edl, images, guide), images: pictures.slice(from, from + STILLS_AT_ONCE) }],
-          maxOutputTokens: MAX_CHECK_TOKENS,
-          timeoutMs: CHECK_TIMEOUT_MS,
         },
         (text) => {
           const faults = readFaults(text, own);

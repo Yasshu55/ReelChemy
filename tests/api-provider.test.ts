@@ -5,14 +5,18 @@ import {
   API_PROVIDERS,
   type ApiProviderName,
   createApiProvider,
-  type ReasoningLevel,
 } from "../apps/web/src/lib/llm/api-provider.ts";
+import { REASONING_LEVELS, type ReasoningLevel } from "../apps/web/src/lib/llm/effort.ts";
+import { CALLS, UNSTREAMED_TIME_MS, within } from "../apps/web/src/lib/llm/limits.ts";
 import { getLlmProvider, listModels, LlmError } from "../apps/web/src/lib/llm/index.ts";
 import { ANSWER, ANSWERS } from "./fixtures/llm.ts";
 
 const KEY = "key-that-must-not-print";
 const PROMPT = "prompt-that-must-not-print";
 const request = {
+  step: "plan" as const,
+  maxOutputTokens: 32_000,
+  timeoutMs: 5_000,
   system: "Answer with JSON.",
   messages: [
     { role: "user" as const, content: PROMPT },
@@ -28,11 +32,10 @@ function setUp(
     provider = "openai" as ApiProviderName,
     model = "gpt-test",
     reasoning = "none" as ReasoningLevel,
-    timeoutMs = 5_000,
   } = {},
 ) {
   const fetch = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => answer());
-  const llm = createApiProvider({ provider, model, apiKey: KEY, reasoning, fetch, timeoutMs });
+  const llm = createApiProvider({ provider, model, apiKey: KEY, reasoning, fetch });
   return { fetch, llm };
 }
 const failure = async (promise: Promise<unknown>): Promise<LlmError> => {
@@ -48,8 +51,8 @@ const chat = (choice: object, usage?: object) => () =>
 
 describe("what each vendor receives", () => {
   const off = {
-    google: { max_tokens: 4_096, reasoning_effort: "none" },
-    openai: { max_completion_tokens: 4_096, reasoning_effort: "none" },
+    google: { max_tokens: 32_000, reasoning_effort: "none" },
+    openai: { max_completion_tokens: 32_000, reasoning_effort: "none" },
   };
   const urls = {
     google: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
@@ -58,7 +61,7 @@ describe("what each vendor receives", () => {
 
   it.each(API_PROVIDERS)("sends %s the exact request, with thinking off", async (provider) => {
     const { fetch, llm } = setUp(() => Response.json(ANSWERS[provider]), { provider, model: "a/b" });
-    expect(llm).toMatchObject({ name: provider, model: "a/b" });
+    expect(llm).toMatchObject({ name: provider, model: "a/b", effort: "none" });
     const answer = await llm.generate(request);
 
     expect(fetch).toHaveBeenCalledOnce();
@@ -91,7 +94,7 @@ describe("what each vendor receives", () => {
   it("sends pictures as data URLs, before the text", async () => {
     const { fetch, llm } = setUp(() => Response.json(ANSWERS.openai), { provider: "openai" });
     await llm.generate({
-      system: request.system,
+      ...request,
       messages: [
         {
           role: "user",
@@ -126,14 +129,21 @@ describe("what each vendor receives", () => {
     expect(createApiProvider({ provider: "google", model: "m", apiKey: KEY, reasoning: "none", vision: true }).canSee).toBe(true);
   });
 
-  it.each(API_PROVIDERS)("sends %s a low level for a model that always thinks", async (provider) => {
-    const { fetch, llm } = setUp(() => Response.json(ANSWERS[provider]), {
-      provider,
-      reasoning: "low",
-    });
+  it.each(API_PROVIDERS)("sends %s the level as it was set", async (provider) => {
+    for (const reasoning of REASONING_LEVELS) {
+      const { fetch, llm } = setUp(() => Response.json(ANSWERS[provider]), { provider, reasoning });
+      await llm.generate(request);
+      const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as { reasoning_effort?: string };
+      expect(body.reasoning_effort).toBe(reasoning);
+    }
+  });
+
+  it("never asks for more than the model can write", async () => {
+    const { fetch, llm } = setUp(() => Response.json(ANSWERS.openai), { model: "gpt-4o-mini" });
     await llm.generate(request);
-    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)) as { reasoning_effort?: string };
-    expect(body.reasoning_effort).toBe("low");
+    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body))).toMatchObject({ max_completion_tokens: 16_384 });
+    expect(within("gpt-4o", 8_000)).toBe(8_000);
+    expect(within("gemini-2.5-pro", 32_000)).toBe(32_000);
   });
 });
 
@@ -219,27 +229,35 @@ describe("failed calls", () => {
     });
     return Promise.resolve(new Response(body, { headers: { "content-type": "application/json" } }));
   };
-  const slow = (when: "before" | "during", timeoutMs: number) =>
+  const slow = (when: "before" | "during", timeoutMs: number, signal?: AbortSignal) =>
     createApiProvider({
       provider: "openai",
       model: "gpt-test",
       apiKey: KEY,
       reasoning: "none",
-      timeoutMs,
       fetch: hang(when) as typeof fetch,
-    });
+    }).generate({ ...request, timeoutMs, ...(signal ? { signal } : {}) });
 
   it.each(["before", "during"] as const)("gives up on a call that hangs %s the answer", async (when) => {
-    const error = await failure(slow(when, 60).generate(request));
+    const error = await failure(slow(when, 60));
     expect(error.code).toBe("llm_timeout");
     expect(error.latencyMs).toBeGreaterThanOrEqual(50);
     expect(error.latencyMs).toBeLessThan(2_000);
   });
 
+  it("ends an answer in one piece before Node.js gives up on it", async () => {
+    const timeout = vi.spyOn(AbortSignal, "timeout");
+    const { llm } = setUp(() => Response.json(ANSWERS.openai));
+    await llm.generate({ ...request, ...CALLS.plan });
+    expect(timeout.mock.calls).toEqual([[UNSTREAMED_TIME_MS]]);
+    expect(UNSTREAMED_TIME_MS).toBeLessThan(300_000);
+    timeout.mockRestore();
+  });
+
   it("stops when the caller does", async () => {
     const caller = new AbortController();
     setTimeout(() => caller.abort(), 20);
-    const error = await failure(slow("before", 5_000).generate({ ...request, signal: caller.signal }));
+    const error = await failure(slow("before", 5_000, caller.signal));
     expect(error.code).toBe("llm_cancelled");
   });
 });
@@ -321,6 +339,25 @@ describe("model settings", () => {
     expect(spaced).toThrow("OPENAI_API_KEY: must be");
     expect(spaced).not.toThrow("secret with");
     expect(() => parse({ LLM_VISION: "yes" })).toThrow("LLM_VISION: must be true or false");
+  });
+
+  it("thinks with high effort unless told otherwise, and never with max by itself", () => {
+    const claude = { LLM_PROVIDER: "anthropic", ANTHROPIC_API_KEY: KEY };
+    for (const id of ["claude-sonnet-5-6", "claude-opus-5-6"]) expect(getLlmProvider(parse(claude), id)).toMatchObject({ model: id, effort: "high" });
+    expect(getLlmProvider(parse({ LLM_PROVIDER: "local-cli", ALLOW_LOCAL_CLI_LLM: "true" }))?.effort).toBe("high");
+    expect(getLlmProvider(parse({ LLM_PROVIDER: "openai", LLM_MODEL: "m", OPENAI_API_KEY: KEY }))?.effort).toBe("high");
+    for (const level of ["low", "medium", "high", "xhigh", "max"]) {
+      expect(getLlmProvider(parse({ ...claude, LLM_REASONING: level }))?.effort).toBe(level);
+    }
+  });
+
+  it("refuses a level that the vendor does not have", () => {
+    for (const [provider, level] of [["anthropic", "none"], ["anthropic", "minimal"], ["local-cli", "none"], ["google", "max"]] as const) {
+      const keys = { ANTHROPIC_API_KEY: KEY, GEMINI_API_KEY: KEY, ALLOW_LOCAL_CLI_LLM: "true" };
+      expect(() => parse({ ...keys, LLM_PROVIDER: provider, LLM_MODEL: "m", LLM_REASONING: level })).toThrow("LLM_REASONING: must be one of ");
+      const LLM_MODELS = JSON.stringify([{ id: "a", name: "A", provider, model: "m", reasoning: level }]);
+      expect(() => parse({ ...keys, LLM_MODELS })).toThrow("LLM_MODELS: entry 1 reasoning: must be one of ");
+    }
   });
 
   it("says who can see", () => {

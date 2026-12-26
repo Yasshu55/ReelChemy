@@ -6,7 +6,7 @@ import { z } from "zod";
 import { listAssets } from "../db/assets";
 import { findProject } from "../db/projects";
 import { approveProposal, dismissProposal, findProposal, finishPlan, savePlan } from "../db/proposals";
-import { claimRun, type EditRun, findRun, isIdle, moveRun, restartRun, saveRun } from "../db/runs";
+import { claimRun, type EditRun, findRun, isIdle, keepRun, LEASE_RENEWAL_MS, moveRun, restartRun, saveRun } from "../db/runs";
 import { RUN_FORMATS, RUN_MODES, RUN_PACES } from "../db/schema";
 import { DEFAULT_STYLE, findStyle } from "../styles";
 import { requireAuth } from "./auth";
@@ -111,6 +111,8 @@ export async function driveRun(context: RunContext, projectId: string): Promise<
   const move = async (change: Parameters<typeof moveRun>[2]) => {
     if (!(await moveRun(db, run, change))) throw new TakenOver();
   };
+  // Planning a long video takes far longer than the lease.
+  const alive = setInterval(() => void keepRun(db, run).catch(() => undefined), LEASE_RENEWAL_MS);
   try {
     if (run.mode === "full" && run.step !== "export") {
       const note = await makeEdit(context, run, move).catch((error: unknown) => {
@@ -133,6 +135,8 @@ export async function driveRun(context: RunContext, projectId: string): Promise<
     const errorCode = error instanceof HttpError ? error.code : "run_failed";
     console.error(`automatic edit failed: ${errorCode} (${error instanceof Error ? error.name : "unknown"})`);
     await moveRun(db, run, { step: "failed", errorCode });
+  } finally {
+    clearInterval(alive);
   }
 }
 

@@ -41,6 +41,8 @@ If a tool is installed but not on `PATH`, set its full path in `FFMPEG_PATH` or 
 
 Install dependencies separately in Windows and WSL. The two need different native binaries, so they cannot share one `node_modules` folder.
 
+A warning such as `AI answer cut off: plan reached 32000 tokens` in the log of the web app means that a limit in `apps/web/src/lib/llm/limits.ts` is too small for the effort. Thinking counts toward these limits.
+
 ## Settings
 
 All processes read `.env.local` in the repository root, which git ignores. Each process validates only its own settings when it starts. Variables already set in your shell win over the file.
@@ -69,7 +71,7 @@ All processes read `.env.local` in the repository root, which git ignores. Each 
 | `STT_PROVIDER` | web, worker | S8 | Optional, default `deepgram`. Who writes down the speech of new uploads: `deepgram`, `sarvam` or `whisper`. With `whisper` the worker checks at start that it can run |
 | `LLM_PROVIDER`, `LLM_MODEL` | web | 3.1 | Optional. For prompt edits and the automatic edit. Without a model a video gets captions and cuts only. `anthropic`, `openai`, `google` or, in development, `local-cli`. `anthropic` and `local-cli` work without `LLM_MODEL`, and then offer Claude Sonnet 5.6 (the default) and Claude Opus 5.6 |
 | `LLM_MODELS` | web | S8 | Optional. Several models to choose from, see below. Wins over `LLM_PROVIDER` and `LLM_MODEL` |
-| `LLM_REASONING` | web | 3.1 | Optional, default `none`. Models that always think refuse `none`, so give those their lowest level |
+| `LLM_REASONING` | web | 3.1 | Optional, default `high`. How hard the model thinks. Claude, also in Claude Code, takes `low`, `medium`, `high`, `xhigh` and `max`. OpenAI also takes `none` and `minimal`, and Gemini all but `max`. One model may know fewer, and then the vendor refuses the call. `max` costs much more than `high` |
 | `LLM_VISION` | web | S8 | Optional, `true` or `false`: whether the one model can see. Default `true` for `anthropic` and `local-cli`, else `false` |
 | `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY` | web | 3.1, S8 | Only the keys of the chosen vendors are needed |
 | `ALLOW_LOCAL_CLI_LLM` | web, local AI | 3.2 | Development only. Must be exactly `true` for `LLM_PROVIDER=local-cli` |
@@ -88,7 +90,7 @@ A setting takes effect once its ticket adds it to `apps/web/src/lib/env.ts` or `
 LLM_MODELS='[{"id":"sonnet","name":"Claude Sonnet","provider":"anthropic","model":"claude-sonnet-5-6"},{"id":"opus","name":"Claude Opus","provider":"anthropic","model":"claude-opus-5-6","reasoning":"medium"},{"id":"gpt","name":"OpenAI","provider":"openai","model":"YOUR_MODEL","vision":true}]'
 ```
 
-Each entry has `id` (up to 40 letters, digits, `.`, `_` or `-`), `name`, `provider` and `model`, and may have `vision` and `reasoning` (default `none`). Each needs the key of its vendor. Recommended Claude models are `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`. Claude can see unless `vision` is `false`, the other hosted models only with `"vision": true`.
+Each entry has `id` (up to 40 letters, digits, `.`, `_` or `-`), `name`, `provider` and `model`, and may have `vision` and `reasoning` (default `high`, the same levels as `LLM_REASONING`). Each needs the key of its vendor. Recommended Claude models are `claude-opus-5-6`, `claude-sonnet-5-6` and `claude-haiku-5-5`. Claude can see unless `vision` is `false`, the other hosted models only with `"vision": true`.
 
 ### Session and worker keys
 
@@ -105,7 +107,7 @@ To change the signing key without signing anyone out:
 For development, prompts can go to the Claude Code program on this computer instead of a paid API. It uses your own Claude sign-in and counts toward its limits.
 
 1. Install Claude Code and run `claude` once to sign in. A native `claude.exe` is needed. The `.cmd` file of an npm install is refused.
-2. In `.env.local` set `LLM_PROVIDER=local-cli` and `ALLOW_LOCAL_CLI_LLM=true`. The dashboard then offers Claude Sonnet 5.6 and Claude Opus 5.6. Set `LLM_MODEL`, such as `haiku`, to use only that model. If `claude.exe` is not on PATH, also set `LOCAL_CLI_PATH`.
+2. In `.env.local` set `LLM_PROVIDER=local-cli` and `ALLOW_LOCAL_CLI_LLM=true`. The dashboard then offers Claude Sonnet 5.6 and Claude Opus 5.6. Set `LLM_MODEL`, such as `haiku`, to use only that model. If `claude.exe` is not on PATH, also set `LOCAL_CLI_PATH`. `LLM_REASONING` and the limits of each call reach the program as they are set.
 3. Run `pnpm dev`. It then also starts the local AI server on `127.0.0.1:4101`.
 
 The tool runs without tools, settings, MCP servers or your project folder, and an answer is refused if it reports any of them as active. The web app does not start in production with this provider.

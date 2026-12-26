@@ -3,6 +3,8 @@
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import { APICallError, generateText, type ModelMessage } from "ai";
 import { z } from "zod";
+import type { ReasoningLevel } from "./effort";
+import { UNSTREAMED_TIME_MS, within } from "./limits";
 import {
   type LlmAnswer,
   LlmError,
@@ -16,13 +18,6 @@ import {
 
 export const API_PROVIDERS = ["openai", "google"] as const;
 export type ApiProviderName = (typeof API_PROVIDERS)[number];
-/** Some models always think, and refuse "none". Those need a low level. */
-export const REASONING_LEVELS = ["none", "minimal", "low", "medium", "high"] as const;
-export type ReasoningLevel = (typeof REASONING_LEVELS)[number];
-
-/** Unless a request asks for more. Thinking counts toward this. */
-const MAX_OUTPUT_TOKENS = 4_096;
-const TIMEOUT_MS = 60_000;
 
 interface Vendor {
   baseURL: string;
@@ -90,9 +85,8 @@ export interface ApiProviderOptions {
   reasoning: ReasoningLevel;
   /** Whether the model can see pictures. */
   vision?: boolean;
-  /** Tests replace these. */
+  /** Tests replace this. */
   fetch?: typeof fetch;
-  timeoutMs?: number;
 }
 
 export function createApiProvider({
@@ -102,7 +96,6 @@ export function createApiProvider({
   reasoning,
   vision = false,
   fetch,
-  timeoutMs = TIMEOUT_MS,
 }: ApiProviderOptions): LlmProvider {
   const vendor = VENDORS[provider];
   const chatFor = (maxTokens: number) => createOpenAICompatible({
@@ -123,15 +116,16 @@ export function createApiProvider({
   return {
     name: provider,
     model,
+    effort: reasoning,
     canSee: vision,
-    async generate({ system, messages, signal, maxOutputTokens = MAX_OUTPUT_TOKENS, ...limits }: LlmRequest): Promise<LlmAnswer> {
+    async generate({ system, messages, signal, maxOutputTokens, timeoutMs }: LlmRequest): Promise<LlmAnswer> {
       const start = performance.now();
       const elapsed = () => Math.round(performance.now() - start);
-      const timeout = AbortSignal.timeout(limits.timeoutMs ?? timeoutMs);
+      const timeout = AbortSignal.timeout(Math.min(timeoutMs, UNSTREAMED_TIME_MS));
       let result;
       try {
         result = await generateText({
-          model: chatFor(maxOutputTokens),
+          model: chatFor(within(model, maxOutputTokens)),
           instructions: system,
           messages: messages.map(toModelMessage),
           abortSignal: signal ? AbortSignal.any([signal, timeout]) : timeout,

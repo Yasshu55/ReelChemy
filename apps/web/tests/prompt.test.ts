@@ -27,6 +27,7 @@ function model(...replies: Reply[]) {
   const llm: LlmProvider = {
     name: "stand-in",
     model: "m-1",
+    effort: "high",
     async generate(request) {
       // The list grows later, so keep it as it was.
       calls.push({ ...request, messages: [...request.messages] });

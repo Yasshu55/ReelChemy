@@ -45,7 +45,7 @@ export function getLlmProvider(env: WebEnv, choiceId?: string): LlmProvider | nu
   const sees = vision === undefined ? {} : { vision };
   // Never a fallback. It is used only if chosen, and throws outside development.
   if (provider === "local-cli") {
-    const client = createLocalClient(env, { model });
+    const client = createLocalClient(env, { model, reasoning });
     return vision === false ? { ...client, canSee: false } : client;
   }
   const keys: Record<typeof provider, string | undefined> = {

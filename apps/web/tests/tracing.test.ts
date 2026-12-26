@@ -6,6 +6,7 @@ import { buildTrace, getTracer, type ModelReport } from "../src/lib/llm/tracing.
 import { fakeEnv } from "./fixtures.ts";
 
 const call = (values: Partial<ModelCall> = {}): ModelCall => ({
+  step: "chat",
   startedAt: 1_766_448_000_000,
   latencyMs: 100,
   usage: { inputTokens: 900, outputTokens: 40, thinkingTokens: 30, costUsd: 0.0004 },
@@ -16,7 +17,7 @@ const report = (calls: ModelCall[], errorCode: ModelReport["errorCode"] = null):
   stage: "ai_patch",
   attemptId: randomUUID(),
   projectId: randomUUID(),
-  llm: { name: "stand-in", model: "m-1" },
+  llm: { name: "stand-in", model: "m-1", effort: "high" },
   run: { calls, latencyMs: 100, usage: calls[0]!.usage, schemaValidFirstPass: true, repairs: 0 },
   errorCode,
 });
@@ -54,6 +55,8 @@ it("counts thinking tokens once, and says what the vendor did not report", () =>
   const [root, first, second] = spansOf(report([call(), call({ usage })]));
   expect(first!.values).toMatchObject({
     type: "generation",
+    "metadata.step": "chat",
+    "metadata.effort": "high",
     usage_details: '{"input":900,"output":10,"output_reasoning_tokens":30}',
     cost_details: '{"total":0.0004}',
   });

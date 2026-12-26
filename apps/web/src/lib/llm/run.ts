@@ -1,4 +1,5 @@
 // Asks a model, once or with one repair, and keeps what every call used.
+import type { CallStep } from "./limits";
 import {
   LlmError,
   type LlmErrorCode,
@@ -10,6 +11,7 @@ import {
 
 /** One question to the model, for the trace. */
 export interface ModelCall {
+  step: CallStep;
   /** Unix milliseconds. */
   startedAt: number;
   latencyMs: number;
@@ -86,7 +88,7 @@ export async function askModel<T extends { isValid: boolean }>(
 ): Promise<RunAnswer<T>> {
   const startedAt = Date.now();
   const record = (latencyMs: number, usage: LlmUsage, errorCode: LlmErrorCode | null) => {
-    run.calls.push({ startedAt, latencyMs, usage, errorCode });
+    run.calls.push({ step: request.step, startedAt, latencyMs, usage, errorCode });
     run.latencyMs += latencyMs;
     run.usage = add(run.usage, usage);
   };
@@ -99,6 +101,8 @@ export async function askModel<T extends { isValid: boolean }>(
   } catch (error) {
     if (!(error instanceof LlmError)) throw error;
     record(error.latencyMs, error.usage, error.code);
+    // Says which limit in limits.ts is too small.
+    if (error.code === "llm_truncated") console.warn(`AI answer cut off: ${request.step} reached ${request.maxOutputTokens} tokens`);
     return { ok: false, code: error.code };
   }
 }

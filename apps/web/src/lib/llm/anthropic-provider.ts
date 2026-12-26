@@ -1,15 +1,11 @@
-// Calls Claude through Anthropic's Messages API with plain fetch.
+// Calls Claude through Anthropic's Messages API with plain fetch. The answer
+// comes as a stream, so a long one cannot time out on the way.
 import { z } from "zod";
-import { codeOf, type ReasoningLevel, unfence } from "./api-provider";
-import { type LlmAnswer, LlmError, type LlmMessage, type LlmProvider, type LlmRequest, type LlmUsage, NO_USAGE } from "./types";
+import { codeOf, unfence } from "./api-provider";
+import { claudeEffort, type ReasoningLevel } from "./effort";
+import { type LlmAnswer, LlmError, type LlmErrorCode, type LlmMessage, type LlmProvider, type LlmRequest, type LlmUsage, NO_USAGE } from "./types";
 
 const ENDPOINT = "https://api.anthropic.com/v1/messages";
-/** Claude thinks within this limit, so a small one can leave no answer. */
-const MIN_OUTPUT_TOKENS = 16_000;
-const TIMEOUT_MS = 60_000;
-
-/** Claude always thinks. Its lowest level stands for "none" too. */
-const EFFORT: Record<ReasoningLevel, "low" | "medium" | "high"> = { none: "low", minimal: "low", low: "low", medium: "medium", high: "high" };
 
 /** The pictures come before the text that names them. */
 const toWire = ({ role, content, images = [] }: LlmMessage) => ({
@@ -29,21 +25,97 @@ const UsageSchema = z.object({
   output_tokens: count,
   cache_read_input_tokens: count,
   cache_creation_input_tokens: count,
+  output_tokens_details: z.object({ thinking_tokens: count }).nullish().catch(null),
 });
-const AnswerSchema = z.object({
-  stop_reason: z.string().nullable(),
-  content: z.array(z.object({ type: z.string(), text: z.string().optional() })),
-  usage: UsageSchema.nullish().catch(null),
-});
+type RawUsage = z.infer<typeof UsageSchema>;
+
+/** The events that matter here. All others, such as "ping", are left out. */
+const EVENTS = {
+  message_start: z.object({ type: z.literal("message_start"), message: z.object({ usage: UsageSchema.nullish().catch(null) }) }),
+  content_block_start: z.object({ type: z.literal("content_block_start"), content_block: z.object({ type: z.string(), text: z.string().optional() }) }),
+  content_block_delta: z.object({ type: z.literal("content_block_delta"), delta: z.object({ type: z.string(), text: z.string().optional() }) }),
+  message_delta: z.object({
+    type: z.literal("message_delta"),
+    delta: z.object({ stop_reason: z.string().nullable() }),
+    usage: UsageSchema.nullish().catch(null),
+  }),
+  message_stop: z.object({ type: z.literal("message_stop") }),
+  error: z.object({ type: z.literal("error"), error: z.object({ type: z.string() }).catch({ type: "unknown" }) }),
+};
+type StreamEvent = z.infer<(typeof EVENTS)[keyof typeof EVENTS]>;
+
+class BadStream extends Error {}
+
+/** Null for an event that does not matter. */
+function readEvent(data: string): StreamEvent | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(data);
+  } catch {
+    throw new BadStream();
+  }
+  const type = z.object({ type: z.string() }).safeParse(value).data?.type;
+  if (type === undefined) throw new BadStream();
+  if (!Object.hasOwn(EVENTS, type)) return null;
+  const event = EVENTS[type as keyof typeof EVENTS].safeParse(value);
+  if (!event.success) throw new BadStream();
+  return event.data;
+}
+
+/** Server-sent events: lines of "data:", and an empty line after each event. */
+async function* readStream(body: ReadableStream<Uint8Array>): AsyncGenerator<StreamEvent> {
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  let data: string[] = [];
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      // An event without its empty line was cut off, so it does not count.
+      if (done) return;
+      const lines = (rest + decoder.decode(value, { stream: true })).split("\n");
+      rest = lines.pop() ?? "";
+      for (const line of lines.map((one) => one.replace(/\r$/, ""))) {
+        if (line.startsWith("data:")) data.push(line.slice(5).trimStart());
+        if (line !== "" || data.length === 0) continue;
+        const event = readEvent(data.join("\n"));
+        data = [];
+        if (event) yield event;
+      }
+    }
+  } finally {
+    // Ends the call if the answer is of no use any more.
+    await reader.cancel().catch(() => undefined);
+  }
+}
+
+/** What Anthropic reports in the middle of an answer, after it said 200. */
+const STREAM_ERRORS: Record<string, LlmErrorCode> = {
+  rate_limit_error: "llm_limited",
+  billing_error: "llm_limited",
+  invalid_request_error: "llm_rejected",
+  authentication_error: "llm_rejected",
+  permission_error: "llm_rejected",
+  not_found_error: "llm_rejected",
+  request_too_large: "llm_rejected",
+};
+const STOPS: Record<string, LlmErrorCode> = {
+  max_tokens: "llm_truncated",
+  model_context_window_exceeded: "llm_truncated",
+  refusal: "llm_filtered",
+};
+
+/** Counts arrive at the start and at the end. The later one is the total. */
+const merge = (known: RawUsage, more: RawUsage | null | undefined): RawUsage =>
+  more ? { ...known, ...Object.fromEntries(Object.entries(more).filter(([, value]) => value != null)) } : known;
 
 /** Cached input counts as input too. Anthropic does not send the price. */
-function readUsage(usage: z.infer<typeof UsageSchema> | null | undefined): LlmUsage {
-  if (!usage) return NO_USAGE;
+function readUsage(usage: RawUsage): LlmUsage {
   const { input_tokens: input, output_tokens: output, cache_read_input_tokens: read, cache_creation_input_tokens: written } = usage;
   return {
     inputTokens: input == null ? null : input + (read ?? 0) + (written ?? 0),
     outputTokens: output ?? null,
-    thinkingTokens: null,
+    thinkingTokens: usage.output_tokens_details?.thinking_tokens ?? null,
     costUsd: null,
   };
 }
@@ -53,41 +125,41 @@ export interface AnthropicProviderOptions {
   apiKey: string;
   reasoning: ReasoningLevel;
   vision?: boolean;
-  /** Tests replace these. */
+  /** Tests replace this. */
   fetch?: typeof fetch;
-  timeoutMs?: number;
 }
 
-export function createAnthropicProvider({
-  model,
-  apiKey,
-  reasoning,
-  vision = true,
-  fetch: send,
-  timeoutMs = TIMEOUT_MS,
-}: AnthropicProviderOptions): LlmProvider {
+export function createAnthropicProvider({ model, apiKey, reasoning, vision = true, fetch: send }: AnthropicProviderOptions): LlmProvider {
+  const effort = claudeEffort(reasoning);
   return {
     name: "anthropic",
     model,
+    effort,
     canSee: vision,
-    async generate({ system, messages, signal, maxOutputTokens = 0, ...limits }: LlmRequest): Promise<LlmAnswer> {
+    async generate({ system, messages, signal, maxOutputTokens, timeoutMs }: LlmRequest): Promise<LlmAnswer> {
       const start = performance.now();
       const elapsed = () => Math.round(performance.now() - start);
-      const timeout = AbortSignal.timeout(limits.timeoutMs ?? timeoutMs);
+      const timeout = AbortSignal.timeout(timeoutMs);
       let status: number | undefined;
-      let value: unknown;
+      let usage: LlmUsage = NO_USAGE;
+      let raw: RawUsage = {};
+      let hasStarted = false;
+      let isComplete = false;
+      let stop: string | null = null;
+      let text = "";
       try {
         // Never a second try. It could bill twice without a trace in telemetry.
         const response = await (send ?? fetch)(ENDPOINT, {
           method: "POST",
           headers: { "x-api-key": apiKey, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-          // Current models refuse sampling settings and a `thinking` field for this.
+          // Current models refuse sampling settings, and need no `thinking` field.
           body: JSON.stringify({
             model,
-            max_tokens: Math.max(MIN_OUTPUT_TOKENS, maxOutputTokens),
+            max_tokens: maxOutputTokens,
+            stream: true,
             system,
             messages: messages.map(toWire),
-            output_config: { effort: EFFORT[reasoning] },
+            output_config: { effort },
           }),
           // The key must not follow a redirect.
           redirect: "manual",
@@ -95,25 +167,44 @@ export function createAnthropicProvider({
         });
         status = response.status;
         // The body of a failure is never read, because it can repeat the request.
-        if (status === 200) value = await response.json();
-      } catch {
-        if (signal?.aborted) throw new LlmError("llm_cancelled", elapsed());
-        if (timeout.aborted) throw new LlmError("llm_timeout", elapsed());
-        throw new LlmError(codeOf(status), elapsed(), { status: status ?? null });
+        if (status !== 200 || !response.body) {
+          await response.body?.cancel();
+          throw new LlmError(codeOf(status), elapsed(), { status });
+        }
+        for await (const event of readStream(response.body)) {
+          if (event.type === "message_start") {
+            hasStarted = true;
+            // The output that is named here is only the beginning.
+            raw = { ...event.message.usage, output_tokens: null, output_tokens_details: null };
+            usage = readUsage(raw);
+          } else if (event.type === "content_block_start") {
+            // Only the answer counts, never the thoughts.
+            if (event.content_block.type === "text") text += event.content_block.text ?? "";
+          } else if (event.type === "content_block_delta") {
+            if (event.delta.type === "text_delta") text += event.delta.text ?? "";
+          } else if (event.type === "message_delta") {
+            stop = event.delta.stop_reason;
+            raw = merge(raw, event.usage);
+            usage = readUsage(raw);
+          } else if (event.type === "error") {
+            throw new LlmError(STREAM_ERRORS[event.error.type] ?? "llm_unavailable", elapsed(), { usage });
+          } else {
+            isComplete = true;
+            break;
+          }
+        }
+      } catch (error) {
+        if (error instanceof LlmError) throw error;
+        if (signal?.aborted) throw new LlmError("llm_cancelled", elapsed(), { usage });
+        if (timeout.aborted) throw new LlmError("llm_timeout", elapsed(), { usage });
+        // The connection ended in the middle, or before it answered.
+        throw new LlmError(error instanceof BadStream ? "llm_bad_answer" : "llm_unavailable", elapsed(), { usage });
       }
-      if (status !== 200) throw new LlmError(codeOf(status), elapsed(), { status });
-      const answer = AnswerSchema.safeParse(value).data;
-      if (!answer) throw new LlmError("llm_bad_answer", elapsed());
-      const usage = readUsage(answer.usage);
-      // Only the answer counts, never the thoughts.
-      const text = answer.content.map((block) => (block.type === "text" ? (block.text ?? "") : "")).join("");
-      if (answer.stop_reason === "end_turn" && text.trim() !== "") {
-        // The editor's chat reads bare JSON only.
-        return { text: unfence(text), usage, latencyMs: elapsed() };
-      }
-      const code =
-        answer.stop_reason === "max_tokens" ? "llm_truncated" : answer.stop_reason === "refusal" ? "llm_filtered" : "llm_bad_answer";
-      throw new LlmError(code, elapsed(), { usage });
+      // The end is missing, so this is no answer, however good it looks.
+      if (!isComplete) throw new LlmError(hasStarted ? "llm_unavailable" : "llm_bad_answer", elapsed(), { usage });
+      // The editor's chat reads bare JSON only.
+      if (stop === "end_turn" && text.trim() !== "") return { text: unfence(text), usage, latencyMs: elapsed() };
+      throw new LlmError(STOPS[stop ?? ""] ?? "llm_bad_answer", elapsed(), { usage });
     },
   };
 }

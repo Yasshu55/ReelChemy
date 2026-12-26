@@ -27,7 +27,7 @@ const dev = {
   ...required,
 };
 
-const defaults = { INGEST_DEADLINE_SECONDS: 900, RENDER_DEADLINE_SECONDS: 1800, LLM_REASONING: "none", LOCAL_CLI_PORT: 4101 };
+const defaults = { INGEST_DEADLINE_SECONDS: 900, RENDER_DEADLINE_SECONDS: 1800, LLM_REASONING: "high", LOCAL_CLI_PORT: 4101 };
 
 describe("web settings", () => {
   it("requires a loopback worker, separate keys and a sane deadline", () => {

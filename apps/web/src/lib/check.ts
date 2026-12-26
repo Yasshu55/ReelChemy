@@ -6,13 +6,10 @@ import { applyPatch, type EdlPatchResponse, type EdlV1 } from "@reelchemy/edl";
 import type { LlmProvider } from "./llm";
 import type { LlmImage } from "./llm/types";
 import { requestAnotherIdea } from "./llm/director";
+import { CHECK_TIME_MS, MIN_REPAIR_MS, SECOND_LOOK_MS } from "./llm/limits";
 import { findFaults } from "./llm/look";
 import { addCalls, type ModelRun } from "./llm/run";
 
-/** For everything here. Whatever is not done by then is left out. */
-export const CHECK_TIME_MS = 660_000;
-/** The second look needs at least this. */
-const SECOND_LOOK_MS = 120_000;
 /** Other ideas cost a call each. Beyond this the speaker is shown. */
 const MAX_FIXES = 6;
 const FIXES_AT_ONCE = 3;
@@ -104,7 +101,7 @@ export async function checkEdit(
       const { fault, group } = one;
       const until = endsAt - SECOND_LOOK_MS;
       const wish = `Somebody looked at the finished video, and this is wrong with the scene: ${fault.what} Show the same thought in another way, so that this cannot happen again.`;
-      const result = until - Date.now() < 20_000 ? null : await requestAnotherIdea(llm, context, next, group, wish, until);
+      const result = until - Date.now() < MIN_REPAIR_MS ? null : await requestAnotherIdea(llm, context, next, group, wish, { step: "fix", endsAt: until });
       if (result) addCalls(run, result.run);
       const better = result?.ok ? { ...result.value, uncertain: false } : null;
       const tried = better && settle(context, replace(next, group.id, better));

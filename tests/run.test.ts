@@ -8,6 +8,7 @@ import { respond } from "../apps/web/src/lib/http.ts";
 import type { LlmProvider, LlmRequest } from "../apps/web/src/lib/llm/types.ts";
 import { showProject } from "../apps/web/src/lib/project-view.ts";
 import { driveRun, requestRun, retryRun, type RunContext } from "../apps/web/src/lib/run.ts";
+import { LEASE_RENEWAL_MS } from "../apps/web/src/db/runs.ts";
 import { STOCK_HOSTS } from "../apps/web/src/lib/stock.ts";
 import { eq } from "../apps/web/tests/drizzle.ts";
 import { fakeEnv } from "../apps/web/tests/fixtures.ts";
@@ -49,7 +50,7 @@ const kinds = () => asked.map(kindOf);
 const plans = () => asked.filter((one) => kindOf(one) === "plan");
 const story = () => ({ about: "Invoices take too long", promise: "p", payoff: "q", parts: [], beats: [{ from: words[0]!.id, to: words.at(-1)!.id, does: "claim", show: "the pile" }] });
 const llm: LlmProvider = {
-  name: "stand-in", model: "m-1", canSee: true,
+  name: "stand-in", model: "m-1", effort: "high", canSee: true,
   async generate(request) {
     asked.push(request);
     if (request.system === LOOK_SYSTEM) {
@@ -96,7 +97,7 @@ const send: typeof fetch = async (input, init) => {
 };
 const context: RunContext = { env, db, send, chooseLlm: () => llm };
 /** The models that a request may name. */
-const models = ["sonnet", "opus"].map((id) => ({ id, name: id, provider: "anthropic" as const, model: id, reasoning: "none" as const }));
+const models = ["sonnet", "opus"].map((id) => ({ id, name: id, provider: "anthropic" as const, model: id, reasoning: "high" as const }));
 
 const post = (project: Pick<Project, "id" | "user">, body: object = {}, origin = env.APP_ORIGIN) =>
   new Request(`${env.APP_ORIGIN}/api/projects/${project.id}/run`, { method: "POST", headers: { origin, cookie: project.user.cookie }, body: JSON.stringify(body) });
@@ -333,6 +334,34 @@ describe("the run", () => {
     expect(goOn).toHaveBeenCalledWith(lost.id);
     await driveRun(context, lost.id);
     expect(await runOf(lost)).toMatchObject({ step: "rendering", note: null });
+  });
+
+  it("keeps its lease as long as it works, however long a step takes", async () => {
+    const project = await processed();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"], now: Date.now() });
+    try {
+      let finish = () => {};
+      const slow = new Promise<void>((resolve) => void (finish = resolve));
+      const working = driveRun({ ...context, chooseLlm: () => ({ ...llm, generate: async (question) => (await slow, llm.generate(question)) }) }, project.id);
+      await vi.waitFor(async () => expect((await runOf(project)).leaseUntil).not.toBeNull());
+      const first = (await runOf(project)).leaseUntil!.getTime();
+      // Longer than the lease was at first.
+      for (let minute = 0; minute < 20; minute += 1) {
+        await vi.advanceTimersByTimeAsync(LEASE_RENEWAL_MS);
+        await vi.waitFor(async () => expect((await runOf(project)).leaseUntil!.getTime()).toBeGreaterThan(Date.now() + LEASE_RENEWAL_MS));
+      }
+      expect((await runOf(project)).leaseUntil!.getTime()).toBeGreaterThan(first + 15 * 60_000);
+      // Nobody else takes it meanwhile.
+      const { attempts } = await runOf(project);
+      await driveRun(context, project.id);
+      expect((await runOf(project)).attempts).toBe(attempts);
+      finish();
+      await working;
+      expect(await runOf(project)).toMatchObject({ step: "rendering", leaseUntil: null });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   /** Names a fault in the still of the scene that shows this. */
